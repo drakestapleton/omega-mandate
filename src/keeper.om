@@ -1,0 +1,63 @@
+note Offline demonstration of creation and re-import. Accepts exactly two
+note commands and a fixed sample file. There is no passphrase or secret input.
+text vkCreate "sample\n"
+text vkCheck "verify\n"
+text vkDone "Synthetic package created. Keep the original manager.\n"
+text vkVerified "Matched all fields of three sample records. Ten exceptions remain.\n"
+text vkFail "Verification failed. No automatic repair or replacement.\n"
+text vkUsage "Use sample or verify with an empty exercise folder. Fictional records only.\n"
+fn vk_read b edit uchar 7 to bool
+n = ulong 0
+while lt n 7 bound 7
+ k = read 0 b n sub 7 n
+ if le k 0
+  ret false
+ end
+ n = add n ulong k
+end
+tail = new uchar 1 0
+ret eq read 0 tail 0 1 0
+end
+
+fn main to int
+cmd = new uchar 7 0
+inv = new ulong 156 0
+name = new uchar 12 0
+b = new uchar 336 0
+if not vk_read cmd
+ md_print vkUsage
+ ret 21
+end
+createfile = j_equal cmd vkCreate
+if not or createfile j_equal cmd vkCheck
+ md_print vkUsage
+ ret 21
+end
+for i ulong 12
+ put name i get v_file i
+end
+if createfile
+ if not v_batch b
+  ret 36
+ end
+ rc = j_create name b
+ if ne rc 0
+  md_print vkFail
+  ret int rc
+ end
+end
+v_input inv
+if ne j_read name b 0
+ md_print vkFail
+ ret 36
+end
+if not v_verify inv b
+ md_print vkFail
+ ret 36
+end
+if createfile
+ md_print vkDone
+end
+md_print vkVerified
+ret 0
+end

@@ -1,0 +1,162 @@
+note Synthetic transfer inventory. The format contains no real login data.
+note [vault, id, kind, revision, exact origin, account, opaque sample payload,
+note  folder, shared, attachments, unknown extensions, destination conflict]
+const V_SIZE ulong 13
+const V_OK ulong 0
+const V_DUPLICATE ulong 1
+const V_INCOMPLETE ulong 2
+const V_PASSKEY ulong 3
+const V_FACTOR ulong 4
+const V_FILE ulong 5
+const V_SHARED ulong 6
+const V_UNKNOWN ulong 7
+const V_ORIGIN ulong 8
+const V_CONFLICT ulong 9
+text v_origin "https://orbit.example"
+text v_second "https://cedar.example"
+text v_test "Private examples with fixed public inputs. Never enter a password.\n"
+
+fn v_demo row ulong a edit ulong 12 to void
+for i ulong 12
+ put a i 0
+end
+put a 0 51
+put a 1 add 9001 row
+put a 2 1
+put a 3 1
+put a 4 1
+put a 5 add 5001 row
+put a 6 add 100001 row
+put a 7 71
+if eq row 1
+ put a 2 2
+ put a 4 0
+ put a 5 0
+end
+if eq row 3
+ put a 1 9003
+end
+if eq row 4
+ put a 0 52
+ put a 1 9001
+ put a 4 2
+end
+if eq row 5
+ put a 6 0
+end
+if eq row 6
+ put a 2 3
+end
+if eq row 7
+ put a 2 4
+end
+if eq row 8
+ put a 9 1
+end
+if eq row 9
+ put a 8 1
+end
+if eq row 10
+ put a 10 1
+end
+if eq row 11
+ put a 4 17
+end
+if eq row 12
+ put a 11 1
+end
+end
+
+fn v_input inv edit ulong 156 to void
+a = new ulong 12 0
+for row ulong V_SIZE
+ v_demo row a
+ for j ulong 12
+  put inv add mul row 12 j get a j
+ end
+end
+end
+
+fn v_get inv view ulong 156 row ulong item edit ulong 12 to void
+for i ulong 12
+ put item i get inv add mul row 12 i
+end
+end
+
+fn v_class inv view ulong 156 row ulong to ulong
+if ge row V_SIZE
+ ret V_UNKNOWN
+end
+a = new ulong 12 0
+v_get inv row a
+for j ulong V_SIZE
+ if ne j row
+  o = mul j 12
+  if and eq get inv o get a 0 eq get inv add o 1 get a 1
+   ret V_DUPLICATE
+  end
+ end
+end
+if or eq get a 0 0 or eq get a 1 0 or eq get a 3 0 eq get a 6 0
+ ret V_INCOMPLETE
+end
+if ne get a 11 0
+ ret V_CONFLICT
+end
+if ne get a 10 0
+ ret V_UNKNOWN
+end
+if ne get a 8 0
+ ret V_SHARED
+end
+if ne get a 9 0
+ ret V_FILE
+end
+kind = get a 2
+if eq kind 3
+ ret V_PASSKEY
+end
+if eq kind 4
+ ret V_FACTOR
+end
+if eq kind 1
+ if eq get a 5 0
+  ret V_INCOMPLETE
+ end
+ if not or eq get a 4 1 eq get a 4 2
+  ret V_ORIGIN
+ end
+ ret V_OK
+end
+if and eq kind 2 and eq get a 4 0 eq get a 5 0
+ ret V_OK
+end
+ret V_UNKNOWN
+end
+
+fn v_inventory inv view ulong 156 counts edit ulong 10 to ulong
+for i ulong 10
+ put counts i 0
+end
+for r ulong V_SIZE
+ disposition = v_class inv r
+ put counts disposition add get counts disposition 1
+end
+ret get counts 0
+end
+
+fn v_can_route a view ulong 12 origin view uchar * who ulong presence ulong locked ulong to bool
+if or ne who 1 or ne presence 1 ne locked 0
+ ret false
+end
+if or ne get a 2 1 or eq get a 5 0 eq get a 6 0
+ ret false
+end
+if eq get a 4 1
+ ret j_equal v_origin origin
+end
+if eq get a 4 2
+ ret j_equal v_second origin
+end
+ret false
+end

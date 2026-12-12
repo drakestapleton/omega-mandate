@@ -1,0 +1,128 @@
+note Known-answer fixture only. The bytes below are public and cannot protect
+note a secret. There is no API to supply a credential, arbitrary message or key.
+note The input of each seal is the immutable built-in sample for that slot.
+text v_context "MND-TEST"
+text v_file "example1.vlt"
+fn v_index k ulong to ulong
+if eq k 2
+ ret 4
+end
+ret k
+end
+
+fn v_inputs row ulong aad edit uchar 40 kn edit uchar 44 to void
+a = new ulong 12 0
+v_demo row a
+for i ulong 8
+ put aad i get v_context i
+end
+j_word aad 8 get a 0
+j_word aad 16 get a 1
+j_word aad 24 get a 3
+j_word aad 32 get a 2
+for i ulong 32
+ put kn i uchar i
+end
+for j ulong 4
+ put kn add 32 j uchar add 100 j
+end
+j_word kn 36 add row 1
+end
+
+fn v_seal_fixed row ulong cipher edit uchar 112 to bool
+if not or le row 1 eq row 4
+ ret false
+end
+a = new ulong 12 0
+aad = new uchar 40 0
+kn = new uchar 44 0
+v_inputs row aad kn
+v_demo row a
+for i ulong 12
+ j_word cipher mul i 8 get a i
+ put a i 0
+end
+status = aead_chacha_seal kn aad cipher
+aead_chacha_zero kn
+if ne status 0
+ aead_chacha_zero cipher
+ ret false
+end
+ret true
+end
+
+fn v_batch outbuf edit uchar 336 to bool
+inv = new ulong 156 0
+counts = new ulong 10 0
+b = new uchar 112 0
+v_input inv
+if ne v_inventory inv counts 3
+ ret false
+end
+for i ulong 3
+ row = v_index i
+ if ne v_class inv row V_OK
+  ret false
+ end
+ if not v_seal_fixed row b
+  ret false
+ end
+ for j ulong 112
+  put outbuf add mul 112 i j get b j
+ end
+end
+ret true
+end
+
+fn v_open row ulong cipher view uchar * item edit ulong 12 who ulong unlocked ulong to bool
+for i ulong 12
+ put item i 0
+end
+if or ne who 1 ne unlocked 1
+ ret false
+end
+if or ne len cipher 112 not or le row 1 eq row 4
+ ret false
+end
+aad = new uchar 40 0
+kn = new uchar 44 0
+tmp = new uchar 112 0
+v_inputs row aad kn
+for i ulong 112
+ put tmp i get cipher i
+end
+r = aead_chacha_open kn aad tmp
+aead_chacha_zero kn
+if ne r 0
+ aead_chacha_zero tmp
+ ret false
+end
+for j ulong 12
+ put item j j_readword tmp mul 8 j
+end
+aead_chacha_zero tmp
+ret true
+end
+
+note Return verification matches every typed field and the original (vault,id)
+note pair, so a duplicate cannot hide a missing item behind the right count.
+fn v_verify inv view ulong 156 bundle view uchar 336 to bool
+a = new ulong 12 0
+for i ulong 3
+ row = v_index i
+ if ne v_class inv row V_OK
+  ret false
+ end
+ if not v_open row part bundle mul i 112 112 a 1 1
+  ret false
+ end
+ for j ulong 12
+  if ne get a j get inv add mul row 12 j
+   ret false
+  end
+  put a j 0
+ end
+end
+counts = new ulong 10 0
+ret eq v_inventory inv counts 3
+end

@@ -1,0 +1,96 @@
+text v_bad1 "https://orbit.example.invalid"
+text v_bad2 "http://orbit.example"
+text v_bad3 "https://orbit.example@other.example"
+text v_bad4 "https://orbit.example:444"
+text v_passed "OK inventory reconciliation, authenticated examples, owner routing and no silent overwrite\n"
+fn va cond bool to void
+if cond
+ md_assert 1 1
+else
+ md_assert 0 1
+end
+end
+
+fn v_checkaccess sealed view uchar 336 to void
+item = new ulong 12 0
+va not v_open 0 part sealed 0 112 item 301 1
+va not v_open 0 part sealed 0 112 item 1 0
+va not v_open 1 part sealed 0 112 item 1 1
+va not v_open 0 part sealed 0 111 item 1 1
+va v_open 0 part sealed 0 112 item 1 1
+va v_can_route item v_origin 1 1 0
+va not v_can_route item v_bad1 1 1 0
+va not v_can_route item v_bad2 1 1 0
+va not v_can_route item v_bad3 1 1 0
+va not v_can_route item v_bad4 1 1 0
+va not v_can_route item v_origin 301 1 0
+va not v_can_route item v_origin 1 0 0
+va not v_can_route item v_origin 1 1 1
+va v_open 1 part sealed 112 112 item 1 1
+va not v_can_route item v_origin 1 1 0
+va v_open 4 part sealed 224 112 item 1 1
+va v_can_route item v_second 1 1 0
+va not v_can_route item v_origin 1 1 0
+end
+
+fn v_changes inv edit ulong 156 b edit uchar 336 to void
+a = new ulong 12 0
+for i ulong 336
+ old = get b i
+ put b i xor old 1
+ va not v_verify inv b
+ slot = div i 112
+ put a 6 333
+ va not v_open v_index slot part b mul slot 112 112 a 1 1
+ for j ulong 12
+  md_assert get a j 0
+ end
+ put b i old
+end
+for k ulong 3
+ for j ulong 12
+  idx = add mul v_index k 12 j
+  old = get inv idx
+  put inv idx xor old 1
+  va not v_verify inv b
+  put inv idx old
+ end
+end
+for i ulong 112
+ put b add i 224 get b i
+end
+va not v_verify inv b
+end
+
+fn main to int
+inv = new ulong 156 0
+counts = new ulong 10 0
+b = new uchar 336 0
+copybuf = new uchar 336 0
+name = new uchar 12 0
+v_input inv
+md_assert v_inventory inv counts 3
+md_assert get counts 1 2
+for i ulong 8
+ md_assert get counts add i 2 1
+end
+md_assert v_class inv 0 V_OK
+md_assert v_class inv 1 V_OK
+md_assert v_class inv 4 V_OK
+md_assert v_class inv 13 V_UNKNOWN
+va v_batch b
+va v_verify inv b
+v_checkaccess b
+for i ulong 12
+ put name i get v_file i
+end
+md_assert j_create name b 0
+md_assert j_create name b P_BUSY
+md_assert j_read name copybuf 0
+va j_equal b copybuf
+va v_verify inv copybuf
+v_changes inv copybuf
+md_print v_passed
+md_number get checked 0
+ret 0
+end
