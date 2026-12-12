@@ -33,6 +33,8 @@ const P_CEILING ulong 4000
 const P_FAMILY ulong 5000
 const P_UNTIL ulong 100
 const P_MAX_EVENTS ulong 256
+note Forty final positions are reserved for closing already issued requests.
+const P_CLOSE_AT ulong 216
 note Success results below P_DENY correspond to durable transitions.
 const P_CHANGED ulong 1
 const P_REVIEW ulong 2
@@ -74,7 +76,8 @@ const P_CONFIRMED ulong 4
 const P_CANCELLED ulong 5
 
 note State 0..5 = format, last revision, paused, recovery stage, household limit,
-note example logical clock. Each of four slots starts at 16 + 64 * id.
+note example logical clock. Word 6 marks a recovery started in closeout.
+note Each of four slots starts at 16 + 64 * id.
 note Slot 0..31 = action, 32 id, 33 grant enabled, 34 actor, 35 generation,
 note 36 automatic limit, 37 review id, 38 lifecycle, 39 provider effect,
 note 40 settlement, 41 exception flag, 42 hold revision, 43 fulfillment, 44 dispute.

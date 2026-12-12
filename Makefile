@@ -16,7 +16,7 @@ CLIENT := $(CHECK_TEXT) $(ENGINE) $(STORAGE) src/protocol.om $(ASSERT) src/cli.o
 ACTORS := owner broker provider scout nova pip relay successor clock directory backup
 VAULT := $(CHECK_TEXT) src/schema.om src/bytes.om vendor/omega/chacha.om src/inventory.om src/capsule.om src/files.om $(ASSERT)
 ORACLES := vendor/omega/vectors/rfc8439-vectors.txt vendor/omega/vectors/wycheproof-chacha20-counter.txt vendor/omega/vectors/wycheproof-chacha20-poly1305.txt
-CHECKS := terms flow journal anchor admission profiles capsule
+CHECKS := terms flow journal anchor admission profiles capsule capacity
 PROGRAMS = $(ACTORS) audit examples keeper vectors $(CHECKS)
 
 .PHONY: all check pins inspect
@@ -36,6 +36,7 @@ $(OUT)/vectors.om: vendor/omega/chacha.om vendor/omega/driver.om
 $(OUT)/profiles.om: $(CHECK_TEXT) $(ENGINE) $(ASSERT) tests/profiles/check.om
 $(OUT)/examples.om: $(CHECK_TEXT) $(TERMS) $(PROOF_LIB) vendor/halo/ed_sign.om src/bytes.om src/profile.om $(ASSERT) tests/profiles/generate.om
 $(OUT)/terms.om: $(CHECK_TEXT) $(TERMS) $(ASSERT) tests/terms.om
+$(OUT)/capacity.om: $(CHECK_TEXT) $(ENGINE) $(ASSERT) tests/capacity.om
 $(OUT)/flow.om: $(CHECK_TEXT) $(ENGINE) $(ASSERT) tests/flow.om
 $(OUT)/admission.om: $(CHECK_TEXT) $(ENGINE) src/protocol.om $(ASSERT) tests/admission.om
 $(OUT)/journal.om: $(CHECK_TEXT) $(ENGINE) $(STORAGE) $(ASSERT) tests/journal.om

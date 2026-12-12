@@ -139,6 +139,9 @@ ret P_HELD
 end
 
 fn p_remaining p view ulong 272 slot ulong to ulong
+if ge get p 1 P_CLOSE_AT
+ ret 0
+end
 s = new ulong 64 0
 q = new ulong 32 0
 p_load p slot s

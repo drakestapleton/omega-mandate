@@ -179,7 +179,7 @@ p_bound p e 601 P_ACCEPT 0
 a_untouched p e
 md_assert p_total p true 2400
 a_begin p 0 3000
-for j ulong 255
+for j ulong sub P_CLOSE_AT 1 bound 255
  p_header e p P_OWNER P_CHANGE 0 0
  md_assert p_step p e P_CHANGED
  id = p_member p 0

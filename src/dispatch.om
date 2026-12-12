@@ -43,6 +43,30 @@ end
 ret p_payment s q verb
 end
 
+note Bound a closeout even with all four jobs pending. Each slot permits
+note at most one withdrawal, one provider result, one missing reply and one
+note observation. Decline replaces the last three for an outstanding prompt.
+note The two payments allow four more transitions each. Allow a recovery
+note already in progress, one new loss, and at most two pauses. Total <= 33.
+fn p_closeout p view ulong 272 slot ulong verb ulong to bool
+if eq verb P_STOP
+ ret eq get p add p_offset slot 33 1
+end
+if eq verb P_LOSS
+ ret eq get p 6 0
+end
+if or eq verb P_NO eq verb P_PAUSE
+ ret true
+end
+if and ge verb P_PROVE le verb P_RESTORE
+ ret true
+end
+if and ge verb P_ACCEPT le verb P_OBSERVE
+ ret true
+end
+ret and ge verb P_CAPTURE le verb P_DISPUTE
+end
+
 fn p_transition p edit ulong 272 e view ulong 40 to ulong
 if or ne get e 0 1 ne get e 7 0
  ret P_INVALID
@@ -61,6 +85,11 @@ slot = get e 3
 if or ge slot 4 or eq verb 0 gt verb P_DISPUTE
  ret P_INVALID
 end
+if ge get p 1 P_CLOSE_AT
+ if not p_closeout p slot verb
+  ret P_FULL
+ end
+end
 q = new ulong 32 0
 s = new ulong 64 0
 p_body e q
@@ -70,6 +99,9 @@ if and ge verb P_PAUSE le verb P_ADVANCE
  end
  rc = p_wide p get e 1 verb get e 5
  if lt rc P_DENY
+  if and eq verb P_LOSS ge get p 1 P_CLOSE_AT
+   put p 6 1
+  end
   put p 1 add get p 1 1
  end
  ret rc

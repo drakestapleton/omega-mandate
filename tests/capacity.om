@@ -1,0 +1,86 @@
+text capacityOK "OK closeout leaves room for four obligations, settlement and recovery\n"
+fn limit_job p edit ulong 272 slot ulong verb ulong expected ulong to void
+e = new ulong 40 0
+who = add 601 slot
+if or eq verb P_OBSERVE eq verb P_LOST
+ who = P_BROKER
+end
+p_bound p e who verb slot
+md_assert p_step p e expected
+end
+
+fn limit_global p edit ulong 272 who ulong verb ulong expected ulong to void
+e = new ulong 40 0
+p_header e p who verb 0 0
+md_assert p_step p e expected
+end
+
+fn main to int
+p = new ulong 272 0
+e = new ulong 40 0
+p_start p
+for i ulong sub P_CLOSE_AT 8 bound 256
+ p_header e p P_OWNER P_ALLOW 0 2000
+ md_assert p_step p e P_CHANGED
+end
+for k ulong 4
+ cost = ulong 2000
+ if ge k 2
+  cost = 0
+ end
+ p_header e p P_OWNER P_ALLOW k cost
+ md_assert p_step p e P_CHANGED
+ p_offer p e k cost
+ md_assert p_step p e P_HELD
+end
+md_assert get p 1 P_CLOSE_AT
+md_assert p_total p true 4000
+p_offer p e 1 100
+md_assert p_step p e P_FULL
+for k ulong 4
+ limit_job p k P_ACCEPT P_APPLIED
+ limit_job p k P_LOST P_UNCERTAIN
+ p_header e p P_OWNER P_STOP k 0
+ md_assert p_step p e P_CHANGED
+ p_header e p P_OWNER P_STOP k 0
+ md_assert p_step p e P_FULL
+end
+limit_global p P_OWNER P_PAUSE P_CHANGED
+limit_global p P_OWNER P_RESUME P_FULL
+limit_global p P_OWNER P_LOSS P_CHANGED
+limit_global p P_BACKUP P_PROVE P_CHANGED
+limit_global p P_DIRECTORY P_REVOKE P_CHANGED
+limit_global p P_OWNER P_RESTORE P_CHANGED
+limit_global p P_OWNER P_LOSS P_FULL
+limit_global p P_OWNER P_PAUSE P_CHANGED
+for k ulong 4
+ limit_job p k P_OBSERVE P_COMMITTED
+ limit_job p k P_OBSERVE P_COMPLETE
+ if lt k 2
+  limit_job p k P_CAPTURE P_SETTLED
+  limit_job p k P_FULFILL P_SETTLED
+  limit_job p k P_DISPUTE P_SETTLED
+  limit_job p k P_REFUND P_SETTLED
+ end
+end
+md_assert p_total p true 0
+md_assert p_total p false 4000
+md_assert p_room p 1000
+md_assert get p 1 add P_CLOSE_AT 30
+p_start p
+put p 1 sub P_CLOSE_AT 2
+p_header e p P_OWNER P_ALLOW 0 3000
+md_assert p_step p e P_CHANGED
+md_assert p_remaining p 0 3000
+p_offer p e 0 3500
+md_assert p_step p e P_REVIEW
+p_bound p e P_OWNER P_YES 0
+md_assert p_step p e P_FULL
+p_bound p e P_OWNER P_NO 0
+md_assert p_step p e P_CHANGED
+md_assert p_remaining p 0 0
+md_assert p_room p 5000
+md_print capacityOK
+md_number get checked 0
+ret 0
+end
