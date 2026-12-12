@@ -68,3 +68,82 @@ check: $(addprefix $(OUT)/,$(CHECKS)) $(OUT)/examples $(OUT)/vectors
 	  (cd "$$dir" && timeout 35 "$(abspath $(OUT))/$$item") > "$$dir/result"; \
 	  cmp "tests/fixtures/$$item.stdout" "$$dir/result"; cat "$$dir/result"; \
 	done
+
+# AppKit requires the pinned ng back end. The Linux seed rejects target macos.
+MAC_FILE := $(CHECK_TEXT) baseline/src/cocoa-names.om mac/bridge.om $(ENGINE) src/record.om $(ASSERT) baseline/src/cocoa.om mac/files.om src/journal.om
+MAC_SESSION := $(MAC_FILE) vendor/omega/chacha.om src/inventory.om src/capsule.om mac/session.om
+DESKTOP := $(MAC_SESSION) baseline/src/appkit.om mac/language.om mac/frame.om mac/job.om mac/activity.om mac/owner.om mac/window.om mac/tour.om mac/main.om
+NATIVE := macstorage macsession desktop
+NG_SRC := 1a76a2091720d1074dde58f53db377db66d000de2f29b3b9cb2a3859166cc297
+NG_MAC := c986c0fc64d193ac08a466d7cde9d4f6705776d725308fadfae504cc356d9fd4
+BUNDLE = $(abspath $(OUT))/Omega Mandate Pilot.app
+
+.PHONY: pilot check-native verify-app
+$(OUT)/ng: baseline/ng.units Makefile | pins $(OUT)
+	@git -C "$(MV)" show "$(SEED_REV):seed/ng/ng.units" > "$(OUT)/ng.units"
+	@cmp "$<" "$(OUT)/ng.units"
+	@set -eu; { printf 'target a64macos\n'; while read -r digest part; do \
+	  git -C "$(MV)" show "$(SEED_REV):$$part" > "$(OUT)/compiler-part.om"; \
+	  test "$$digest" = "$$(shasum -a 256 "$(OUT)/compiler-part.om" | cut -d ' ' -f1)"; \
+	  cat "$(OUT)/compiler-part.om"; done < "$<"; } > "$(OUT)/compiler.om"
+	@test "$$(shasum -a 256 "$(OUT)/compiler.om" | cut -d ' ' -f1)" = "$(NG_SRC)"
+	@timeout 90 nice -n 15 "$(OMC)" < "$(OUT)/compiler.om" > "$@"
+	@chmod 700 "$@"
+	@codesign --force --sign - "$@"
+	@codesign --verify --strict "$@"
+	@test "$$(shasum -a 256 "$@" | cut -d ' ' -f1)" = "$(NG_MAC)"
+
+$(OUT)/macstorage.om: $(MAC_FILE) tests/mac-storage.om
+$(OUT)/macsession.om: $(MAC_SESSION) tests/mac-session.om
+$(OUT)/desktop.om: $(DESKTOP)
+$(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE))): Makefile | $(OUT)
+	@{ printf 'target macos\nom2\n'; grep -hE '^(text|global|const) ' $(filter %.om,$^); grep -hvE '^(text|global|const) ' $(filter %.om,$^); } > "$@.new"
+	@mv "$@.new" "$@"
+
+$(addprefix $(OUT)/,$(NATIVE)): $(OUT)/%: $(OUT)/%.om $(OUT)/ng
+	@test "$$(shasum -a 256 "$(OUT)/ng" | cut -d ' ' -f1)" = "$(NG_MAC)"
+	@omega-inspector scan "$<" --strict --json > "$@.scan"
+	@{ printf '@ng front-ir\n'; cat "$<"; } | timeout 45 "$(OUT)/ng" > "$@.ir"
+	@{ printf '@ng opt\n'; cat "$@.ir"; } | timeout 45 "$(OUT)/ng" > "$@.opt"
+	@{ printf '@ng a64 macho\n'; cat "$@.opt"; } | timeout 45 "$(OUT)/ng" > "$@.new"
+	@chmod 700 "$@.new"
+	@codesign --force --sign - "$@.new"
+	@codesign --verify --strict "$@.new"
+	@mv "$@.new" "$@"
+
+$(OUT)/Mandate.icns: baseline/src/icon.om Makefile | pins $(OUT)
+	@{ printf 'target a64macos\n'; cat "$<"; } | timeout 35 "$(OMC)" > "$(OUT)/icon"
+	@chmod 700 "$(OUT)/icon"
+	@codesign --force --sign - "$(OUT)/icon"
+	@codesign --verify --strict "$(OUT)/icon"
+	@timeout 30 "$(OUT)/icon" > "$(OUT)/icon.tga"
+	@sips -s format png "$(OUT)/icon.tga" --out "$(OUT)/icon.png" >/dev/null
+	@mkdir -p "$(OUT)/Mandate.iconset"
+	@set -eu; for w in 16 32 128 256 512; do \
+	  sips -z "$$w" "$$w" "$(OUT)/icon.png" --out "$(OUT)/Mandate.iconset/icon_$$w"x"$$w.png" >/dev/null; \
+	  sips -z "$$((w*2))" "$$((w*2))" "$(OUT)/icon.png" --out "$(OUT)/Mandate.iconset/icon_$$w"x"$$w@2x.png" >/dev/null; \
+	done
+	@iconutil -c icns "$(OUT)/Mandate.iconset" -o "$@"
+
+pilot: $(OUT)/desktop $(OUT)/Mandate.icns mac/Info.plist
+	@mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Resources"
+	@cp "$(OUT)/desktop" "$(BUNDLE)/Contents/MacOS/MandatePilot"
+	@cp "$(OUT)/Mandate.icns" "$(BUNDLE)/Contents/Resources/Mandate.icns"
+	@cp mac/Info.plist "$(BUNDLE)/Contents/"
+	@plutil -lint "$(BUNDLE)/Contents/Info.plist"
+	@codesign --force --sign - "$(BUNDLE)"
+	@codesign --verify --deep --strict "$(BUNDLE)"
+
+verify-app: pilot
+	@set -eu; dir=$$(mktemp -d "$(abspath $(OUT))/bundle.XXXXXXXX"); \
+	  (cd "$$dir" && OMEGA_MANDATE_PILOT_CHECK=1 timeout 45 "$(BUNDLE)/Contents/MacOS/MandatePilot") > "$$dir/result"; \
+	  cmp tests/fixtures/desktop.stdout "$$dir/result"; cat "$$dir/result"; \
+	  (cd "$$dir" && OMEGA_MANDATE_PILOT_CHECK=1 timeout 45 "$(BUNDLE)/Contents/MacOS/MandatePilot") && exit 1 || test "$$?" = 86; \
+	  echo "Existing test directory refused"
+
+check-native: $(addprefix $(OUT)/,$(NATIVE)) verify-app
+	@set -eu; for item in $(NATIVE); do \
+	  dir=$$(mktemp -d "$(abspath $(OUT))/native.XXXXXXXX"); \
+	  (cd "$$dir" && OMEGA_MANDATE_PILOT_CHECK=1 timeout 45 "$(abspath $(OUT))/$$item") > "$$dir/result"; \
+	  cmp "tests/fixtures/$$item.stdout" "$$dir/result"; cat "$$dir/result"; \
+	done

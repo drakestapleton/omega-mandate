@@ -1,0 +1,302 @@
+note Darwin file adapter for the ng AppKit target. Reads of a missing slot
+note are distinct from reads that failed. Publish synced temporary records
+note with link(2), so competing writers can never replace an existing event.
+text df_open "open"
+text df_close "close"
+text df_read "read"
+text df_write "write"
+text df_temp "mkstemp"
+text df_link "link"
+text df_unlink "unlink"
+text df_sync "fsync"
+text df_error "__error"
+text df_copy "memcpy"
+text df_mkdir "mkdir"
+text df_move "chdir"
+text df_movefd "fchdir"
+text df_home "HOME"
+text df_support "Library/Application Support"
+text df_project "Omega Mandate Pilot"
+text df_dot "."
+text df_tmp ".pending-XXXXXX"
+text df_template "run-000"
+global df_f ulong 14
+global df_io uchar 433
+global df_path uchar 64
+global df_tmpbuf uchar 32
+global df_err uchar 4
+global df_info ulong 4
+
+fn df_bind to bool
+put df_f 0 sym df_open
+put df_f 1 sym df_close
+put df_f 2 sym df_read
+put df_f 3 sym df_write
+put df_f 4 sym df_temp
+put df_f 5 sym df_link
+put df_f 6 sym df_unlink
+put df_f 7 sym df_sync
+put df_f 8 sym df_error
+put df_f 9 sym df_copy
+put df_f 10 sym df_mkdir
+put df_f 11 sym df_move
+put df_f 12 sym df_movefd
+put df_f 13 sym s_getenv
+for i ulong 14
+ if eq get df_f i 0
+  ret false
+ end
+end
+ret true
+end
+
+fn df_errno to ulong
+p = ulong libcall get df_f 8 g_rg 0 128
+if eq p 0
+ ret 0
+end
+p64 0 ulong libptr df_err 0 4
+p64 8 p
+p64 16 4
+x = libcall get df_f 9 g_rg 0 128
+v = ulong 0
+for i ulong 4
+ v = or v shl ulong get df_err i mul i 8
+end
+ret v
+end
+
+fn df_one slot ulong value ulong to long
+p64 0 value
+ret libcall get df_f slot g_rg 0 128
+end
+
+fn df_name name view uchar * to void
+for i ulong len name bound 63
+ put df_path i get name i
+end
+put df_path len name 0
+end
+
+fn df_try flags ulong to long
+p64 0 ulong libptr df_path 0 64
+p64 8 flags
+rc = libcall get df_f 0 g_rg 0 128
+if or lt rc 0 gt rc 2147483647
+ if eq df_errno 2
+  ret -2
+ end
+ ret -1
+end
+ret rc
+end
+
+fn df_read_all fd ulong buf edit uchar * to ulong
+used = ulong 0
+limit = add len buf 1
+while lt used limit bound 434
+ p64 0 fd
+ p64 8 add ulong libptr df_io 0 433 used
+ p64 16 sub limit used
+ n = libcall get df_f 2 g_rg 0 128
+ if lt n 0
+  ret P_IO
+ end
+ if eq n 0
+  break
+ end
+ used = add used ulong n
+end
+if ne used len buf
+ ret P_CORRUPT
+end
+for j ulong used bound 432
+ put buf j get df_io j
+end
+ret 0
+end
+
+fn j_read name view uchar 12 buf edit uchar * to ulong
+df_name name
+fd = df_try 260
+if eq fd long -2
+ ret P_MISSING
+end
+if lt fd 0
+ ret P_IO
+end
+rc = df_read_all ulong fd buf
+if ne df_one 1 ulong fd 0
+ ret P_IO
+end
+ret rc
+end
+
+fn df_send fd ulong buf view uchar * to bool
+for i ulong len buf bound 432
+ put df_io i get buf i
+end
+off = ulong 0
+while lt off len buf bound 432
+ p64 0 fd
+ p64 8 add ulong libptr df_io 0 433 off
+ p64 16 sub len buf off
+ n = libcall get df_f 3 g_rg 0 128
+ if le n 0
+  ret false
+ end
+ off = add off ulong n
+end
+ret eq df_one 7 fd 0
+end
+
+fn j_create name view uchar 12 buf view uchar * to ulong
+for i ulong len df_tmp
+ put df_tmpbuf i get df_tmp i
+end
+put df_tmpbuf len df_tmp 0
+temp = ulong libptr df_tmpbuf 0 32
+fd = df_one 4 temp
+if or lt fd 0 gt fd 2147483647
+ ret P_IO
+end
+sent = df_send ulong fd buf
+done = df_one 1 ulong fd
+rc = ulong P_IO
+if and sent eq done 0
+ df_name name
+ p64 0 temp
+ p64 8 ulong libptr df_path 0 64
+ v = libcall get df_f 5 g_rg 0 128
+ if eq v 0
+  rc = 0
+ else
+  if eq df_errno 17
+   rc = P_BUSY
+  end
+ end
+end
+if ne df_one 6 temp 0
+ ret P_IO
+end
+ret rc
+end
+
+fn df_folder to long
+ret df_try 1048836
+end
+
+fn df_make to bool
+p64 0 ulong libptr df_path 0 64
+p64 8 448
+rc = libcall get df_f 10 g_rg 0 128
+ret eq rc 0
+end
+
+fn df_switch fd long to bool
+if lt fd 0
+ ret false
+end
+ok = df_one 12 ulong fd
+c = df_one 1 ulong fd
+ret and eq ok 0 eq c 0
+end
+
+fn df_start quiet bool to bool
+if not df_bind
+ ret false
+end
+if not quiet
+ df_name df_home
+ home = ulong df_one 13 ulong libptr df_path 0 64
+ if eq home 0
+  ret false
+ end
+ if ne df_one 11 home 0
+  ret false
+ end
+ df_name df_support
+ if not df_switch df_folder
+  ret false
+ end
+ df_name df_project
+ created = df_make
+ if not created
+  if ne df_errno 17
+   ret false
+  end
+ end
+ if not df_switch df_folder
+  ret false
+ end
+end
+df_name df_dot
+fd = df_folder
+if lt fd 0
+ ret false
+end
+put df_info 0 ulong fd
+ret true
+end
+
+fn df_select_name num ulong to void
+df_name df_template
+put df_path 4 uchar add 48 div num 100
+put df_path 5 uchar add 48 rem div num 10 10
+put df_path 6 uchar add 48 rem num 10
+end
+
+fn df_choose num ulong create bool to ulong
+if or eq num 0 gt num 999
+ ret P_FULL
+end
+if ne df_one 12 get df_info 0 0
+ ret P_IO
+end
+df_select_name num
+if create
+ if not df_make
+  ret P_BUSY
+ end
+end
+if not df_switch df_folder
+ ret P_IO
+end
+put df_info 1 num
+if create
+ put df_info 2 num
+ ret j_init
+end
+ret 0
+end
+
+fn df_recent to ulong
+if ne df_one 12 get df_info 0 0
+ ret P_IO
+end
+latest = ulong 0
+gap = false
+for i ulong 999
+ df_select_name add i 1
+ d = df_folder
+ if eq d long -2
+  gap = true
+ else
+  if lt d 0
+   ret P_IO
+  end
+  if ne df_one 1 ulong d 0
+   ret P_IO
+  end
+  if gap
+   ret P_CORRUPT
+  end
+  latest = add i 1
+ end
+end
+put df_info 2 latest
+if eq latest 0
+ ret df_choose 1 true
+end
+ret df_choose latest false
+end

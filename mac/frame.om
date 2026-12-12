@@ -1,0 +1,193 @@
+text xQuiet "You can still check an old result. A pause preserves every existing hold."
+text xDisabledNow "Action needed"
+text xExpected "Expected refusal"
+text xMaxNow "Up to "
+text xFinishHeld "Open a reserved job to check its result. A missing reply never permits a second charge."
+
+fn du_nav y ulong k ulong title view uchar * to void
+bg = ulong C_NAVBG
+u = get g_page 0
+if ge u 10
+ u = 1
+end
+if eq u 6
+ u = 2
+end
+if eq u 9
+ u = 3
+end
+if eq u k
+ bg = C_NAV
+ box 10 add y 5 3 24 C_NEON 1
+end
+btn 20 y 178 k bg nsstr title
+end
+
+fn du_side p view ulong 272 to void
+box 0 0 218 FRAME_H C_NIGHT 0
+lab 23 42 37 14 xMark
+lab 60 47 140 10 xProduct
+lab 25 83 172 11 xPilot
+box 25 126 167 1 C_NAV 0
+lab 25 144 172 11 xSideHelp
+if eq get g_page 2 0
+ du_nav 173 1 xHome
+ du_nav 216 2 xLog
+ du_nav 259 3 xVault
+ du_nav 302 4 xRecovery
+ du_nav 345 5 xRuns
+else
+ lab 25 180 170 15 xHistoryBad
+end
+box 25 408 167 1 C_NAV 0
+lab 25 428 168 11 xSide
+label 24 454 174 21 ui_join nsstr xRun ui_str get df_info 1
+if eq get g_page 2 0
+ label 25 484 170 12 ui_join nsstr xRev ui_str get p 1
+ btn 20 518 178 6 C_NAV nsstr xRefresh
+end
+lab 25 589 173 17 xTraining
+lab 25 612 175 12 xLocal
+lab 25 634 175 12 xSafe
+end
+
+fn du_heading p view ulong 272 title ulong detail ulong to void
+label 247 28 587 0 title
+label 249 72 764 1 detail
+if ne get p 3 0
+ lab 854 39 150 9 xPaused
+else
+ if eq get p 2 1
+  if or ge get p 1 P_CLOSE_AT ge get p 5 P_UNTIL
+   lab 854 39 150 9 xLimit
+  else
+   btn 855 31 156 52 C_MINT nsstr xResume
+  end
+ else
+  btn 855 31 156 51 C_ROSE nsstr xPause
+ end
+end
+end
+
+fn du_bottom hint ulong to void
+r = get g_page 1
+head = nsstr xTry
+bg = ulong C_SOFTBLUE
+style = ulong 18
+body = hint
+if ne r 0
+ head = nsstr xOK
+ body = du_result r get g_page 5
+ bg = C_MINT
+ style = 7
+ if or or and ge r P_DENY lt r D_SAMPLE eq r P_INVALIDATED eq r D_SAMPLE_BAD
+  head = nsstr xBlock
+  bg = C_ROSE
+  style = 9
+ end
+ if or or eq r P_REVIEW eq r P_UNCERTAIN eq r P_NO_EVIDENCE
+  head = nsstr xDisabledNow
+  bg = C_GOLD
+  style = 8
+ end
+ if and ge r D_WRONG le r D_LOCKED
+  head = nsstr xExpected
+  bg = C_SOFTBLUE
+  style = 18
+ end
+end
+box 248 578 763 75 bg 12
+label 265 590 722 style head
+label 265 614 728 5 body
+end
+
+fn du_metric x ulong name ulong num ulong detail ulong to void
+card x 116 245 104
+label add x 16 129 216 6 name
+label add x 15 150 213 13 du_cash num
+label add x 16 186 222 4 detail
+end
+
+fn du_row p view ulong 272 k ulong to void
+s = new ulong 64 0
+p_load p k s
+y = add 285 mul k 66
+box 267 sub y 5 725 1 C_LINE 0
+label 266 add y 14 184 5 du_which k true
+label 452 add y 14 106 4 du_actor get s 34
+remains = p_remaining p k
+status = get s 38
+style = ulong 4
+if ne remains 0
+ style = 7
+end
+if and gt status P_EMPTY le status P_UNKNOWN
+ style = 8
+end
+label 564 add y 14 150 style du_state p s
+left = nsstr xNothing
+if ne remains 0
+ if lt k 2
+  left = ui_join nsstr xMaxNow du_cash remains
+ else
+  left = nsstr xFact
+  if eq k 3
+   left = nsstr xBase
+  end
+ end
+end
+label 724 add y 14 137 5 left
+ct = nsstr xVisit
+bg = ulong C_MINT
+if eq status P_WAITING
+ ct = nsstr xDecide
+ bg = C_GO
+end
+if p_held status
+ ct = nsstr xCheck
+ bg = C_GOLD
+end
+btn 885 add y 8 105 add 10 k bg ct
+b = get g_press add 10 k
+accessible = du_both ct du_which k false
+x = umsg1 b usl m_name accessible
+end
+
+fn du_overview p view ulong 272 to void
+du_heading p nsstr xAccess nsstr xIntro
+du_metric 248 nsstr xAutomatic p_exposure p nsstr xCan
+du_metric 507 nsstr xHeld p_total p true nsstr xStill
+du_metric 766 nsstr xBooked p_total p false nsstr xPosted
+card 248 236 763 324
+lab 266 250 168 6 xJob
+lab 452 250 98 6 xWho
+lab 564 250 135 6 xStatus
+lab 724 250 149 6 xLeft
+for i ulong 4
+ du_row p i
+end
+hint = nsstr xGuide
+if eq get p 1 0
+ hint = nsstr xExplore
+end
+if ne p_total p true 0
+ hint = nsstr xFinishHeld
+end
+if ne get p 2 0
+ hint = nsstr xQuiet
+end
+if ge get p 1 P_CLOSE_AT
+ hint = nsstr xLimited
+end
+du_bottom hint
+end
+
+fn du_failure to void
+lab 247 42 735 0 xHistoryBad
+lab 249 92 739 1 xHoldMsg
+card 248 139 763 232
+lab 270 164 709 3 xBadStorage
+lab 270 204 707 4 xNoReset
+label 270 243 706 9 du_result get g_page 2 0
+btn 270 301 160 6 C_GO nsstr xRefresh
+end

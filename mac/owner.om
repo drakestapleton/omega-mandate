@@ -1,0 +1,264 @@
+text vTitle "Accounts stay with you"
+text vIntro "Only the 13 built-in examples are used. Your password manager stays separate."
+text vReport "TRANSFER REHEARSAL"
+text vGood "Can restore"
+text vBad "Stay at source"
+text vView "View all 13"
+text vHelp "Two logins and a note can be restored with their original fields."
+text vNew "Create examples"
+text vVerify "Verify again"
+text vSaved "3 records verified"
+text vNotCreated "No records created"
+text vStopped "Owner unavailable"
+text vBroken "File check failed"
+text vRoute "Who may use a saved login?"
+text vWhere "orbit.example   ·   Owner present   ·   Exact site required"
+text vRouteHelp "Try a device lock, another site or a droid request. Each test checks the same saved record."
+text vNoneYet "Create the example file first. Its public test values are unsuitable for real secrets."
+text vBlocked "Complete the recovery exercise before using an owner record."
+text vOwnerTry "Owner at right site"
+text vSiteTry "Different site"
+text vDroidTry "Droid request"
+text vLockedTry "Locked device"
+text vFooter "This rehearsal uses public test values. Keep your real vault and recovery method in place."
+text vInventory "Every example accounted for"
+text vInvDesc "The vault plus the item number identifies a record. Both copies of a duplicate stay out."
+text vRecord "   /   "
+text vLogin "Login"
+text vNote "Note"
+text vDup "Duplicate ID"
+text vPart "Incomplete field"
+text vPass "Passkey"
+text vCode "Verification code"
+text vAttachment "Attachment"
+text vShared "Shared item"
+text vUnset "Unknown format"
+text vOrigin "Unverified site"
+text vConflict "Existing item"
+text vAllGood "Ready"
+text vHeld "Held"
+text vInvHint "Keep unsupported items at the source. Never replace an existing record without a decision."
+text vBack "Back to accounts"
+text rTitle "Recover control"
+text rSub "Practice losing an owner device. This drill only changes the current exercise."
+text rStep "STEP "
+text rSuffix "  /  4"
+text rName0 "Report a lost device"
+text rName1 "Prove control from a backup"
+text rName2 "Remove the lost device"
+text rName3 "Restore owner control"
+text rDesc0 "New work stops and all prior grants are withdrawn. Outstanding commitments stay on record."
+text rDesc1 "Only the example backup can prove control. A droid cannot use that recovery path."
+text rDesc2 "The test directory must confirm removal before the replacement can control this exercise."
+text rDesc3 "The example owner can return. Old permissions remain off, and pending requests stay on hold."
+text rLoss "Simulate loss"
+text rProve "Use test backup"
+text rRevoke "Confirm removal"
+text rRestore "Restore control"
+text rAttack "Try as a droid"
+text rDetails "What survives a lost device?"
+text rKeep "All previous activity, outstanding holds and accepted obligations."
+text rRemove "Pending approvals are cleared. Every new permission must come from the restored owner."
+text rKeepCost "Unresolved amount "
+text rOther "Confirmed amount "
+text rGuide "Test a lost reply first. Recover control, then check that job’s original result."
+text rCheck "Recovery is simulated. No real device or recovery credential will change."
+text eTitle "Saved exercises"
+text eIntro "Each exercise has separate permissions, activity and example records. Reopen an earlier one at any point."
+text eNow "CURRENT EXERCISE"
+text eStart "Start a new exercise"
+text ePrior "Previous"
+text eNext "Next"
+text eFresh "A new exercise keeps the earlier one intact. The app opens the most recent exercise on launch."
+text eExpiry "Test expiry"
+text eExpire "Expire these grants"
+text eWhat "Advance the example clock to the end of this exercise. Existing holds remain available for review."
+text eEnd "New work is closed. Start another exercise to try a new job."
+text eOver "Exercise expired"
+text eID "Exercise "
+text eBanner "New exercises do not cancel unresolved requests in earlier ones."
+
+fn dv_reason code ulong kind ulong to ulong
+if eq code V_OK
+ if eq kind 1
+  ret nsstr vLogin
+ end
+ ret nsstr vNote
+end
+if eq code V_DUPLICATE
+ ret nsstr vDup
+end
+if eq code V_INCOMPLETE
+ ret nsstr vPart
+end
+if eq code V_PASSKEY
+ ret nsstr vPass
+end
+if eq code V_FACTOR
+ ret nsstr vCode
+end
+if eq code V_FILE
+ ret nsstr vAttachment
+end
+if eq code V_SHARED
+ ret nsstr vShared
+end
+if eq code V_ORIGIN
+ ret nsstr vOrigin
+end
+if eq code V_CONFLICT
+ ret nsstr vConflict
+end
+ret nsstr vUnset
+end
+
+fn dv_inventory p view ulong 272 to void
+du_heading p nsstr vInventory nsstr vInvDesc
+inv = new ulong 156 0
+v_input inv
+card 248 116 373 360
+card 638 116 373 360
+for i ulong V_SIZE
+ x = add 265 mul div i 7 390
+ y = add 135 mul rem i 7 48
+ o = mul i 12
+ c = v_class inv i
+ id = ui_join ui_join ui_str get inv o nsstr vRecord ui_str get inv add o 1
+ label x y 103 22 id
+ label add x 119 y 141 5 dv_reason c get inv add o 2
+ if eq c V_OK
+  lab add x 276 y 66 7 vAllGood
+ else
+  lab add x 276 y 66 8 vHeld
+ end
+ if and ne i 6 ne i 12
+  box x add y 34 336 1 C_LINE 0
+ end
+end
+btn 248 510 177 3 C_SOFTBLUE nsstr vBack
+du_bottom nsstr vInvHint
+end
+
+fn dv_accounts p view ulong 272 to void
+du_heading p nsstr vTitle nsstr vIntro
+inv = new ulong 156 0
+counts = new ulong 10 0
+v_input inv
+ready = v_inventory inv counts
+card 248 116 763 197
+lab 268 134 626 6 vReport
+label 268 162 237 13 du_both ui_str ready nsstr vGood
+label 541 162 310 13 du_both ui_str sub V_SIZE ready nsstr vBad
+btn 853 158 136 75 C_SOFTBLUE nsstr vView
+lab 269 207 712 4 vHelp
+status = get g_page 4
+if ne get p 3 0
+ lab 269 259 410 9 vStopped
+else
+ if eq status D_PARTIAL
+  btn 269 249 181 70 C_GO nsstr vNew
+  lab 469 256 440 4 vNotCreated
+ else
+  btn 269 249 181 D_AGAIN C_SOFTBLUE nsstr vVerify
+  if eq status D_SAMPLE_BAD
+   lab 469 256 440 9 vBroken
+  else
+   lab 469 256 440 7 vSaved
+  end
+ end
+end
+card 248 330 763 229
+lab 268 350 700 13 vRoute
+lab 269 395 710 5 vWhere
+if ne get p 3 0
+ lab 269 429 715 4 vBlocked
+ btn 269 479 169 4 C_GO nsstr xRecovery
+else
+ if or eq status D_PARTIAL eq status D_SAMPLE_BAD
+  if eq status D_PARTIAL
+   lab 269 429 715 4 vNoneYet
+  else
+   lab 269 429 715 9 xFileBad
+  end
+ else
+  lab 269 429 722 4 vRouteHelp
+  btn 269 479 178 71 C_GO nsstr vOwnerTry
+  btn 460 479 152 72 C_SOFT nsstr vSiteTry
+  btn 625 479 157 73 C_SOFT nsstr vDroidTry
+  btn 795 479 169 74 C_SOFT nsstr vLockedTry
+ end
+end
+du_bottom nsstr vFooter
+end
+
+fn dv_restore p view ulong 272 to void
+du_heading p nsstr rTitle nsstr rSub
+stage = get p 3
+caption = nsstr rName0
+body = nsstr rDesc0
+button = nsstr rLoss
+color = ulong C_ROSE
+if ne stage 0
+ color = C_GO
+end
+if eq stage 1
+ caption = nsstr rName1
+ body = nsstr rDesc1
+ button = nsstr rProve
+end
+if eq stage 2
+ caption = nsstr rName2
+ body = nsstr rDesc2
+ button = nsstr rRevoke
+end
+if eq stage 3
+ caption = nsstr rName3
+ body = nsstr rDesc3
+ button = nsstr rRestore
+end
+card 248 116 763 229
+label 268 136 686 6 ui_join ui_join nsstr rStep ui_str add stage 1 nsstr rSuffix
+label 268 168 710 13 caption
+label 269 214 717 4 body
+btn 269 270 197 add 53 stage color button
+if eq stage 1
+ btn 480 270 177 57 C_SOFT nsstr rAttack
+end
+card 248 362 763 197
+lab 269 382 708 3 rDetails
+lab 269 419 718 4 rKeep
+lab 269 446 714 4 rRemove
+label 269 501 716 5 du_both ui_join nsstr rKeepCost du_cash p_total p true ui_join nsstr rOther du_cash p_total p false
+if eq stage 0
+ du_bottom nsstr rGuide
+else
+ du_bottom nsstr rCheck
+end
+end
+
+fn dv_runs p view ulong 272 to void
+du_heading p nsstr eTitle nsstr eIntro
+card 248 116 763 220
+lab 268 134 619 6 eNow
+label 268 165 709 13 ui_join ui_join ui_join nsstr eID ui_str get df_info 1 nsstr xOf ui_str get df_info 2
+lab 269 210 712 4 eFresh
+if lt get df_info 2 999
+ btn 269 265 213 7 C_GO nsstr eStart
+end
+if gt get df_info 1 1
+ btn 496 265 121 8 C_SOFTBLUE nsstr ePrior
+end
+if lt get df_info 1 get df_info 2
+ btn 631 265 121 9 C_SOFTBLUE nsstr eNext
+end
+card 248 353 763 206
+if or ge get p 5 P_UNTIL ge get p 1 P_CLOSE_AT
+ lab 268 376 713 13 eOver
+ lab 269 425 709 4 eEnd
+else
+ lab 268 376 713 13 eExpiry
+ lab 269 425 716 4 eWhat
+ btn 269 486 197 58 C_GOLD nsstr eExpire
+end
+du_bottom nsstr eBanner
+end

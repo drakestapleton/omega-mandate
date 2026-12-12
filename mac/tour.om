@@ -1,0 +1,198 @@
+note Exercise actual AppKit buttons using dispatcher callbacks in a fresh directory.
+text uNoControl "Missing control "
+fn ua tag ulong to void
+if eq get g_press tag 0
+ md_print uNoControl
+ md_number tag
+ exit 82
+end
+x = umsg1 get g_press tag usl m_press 0
+md_assert get g_page 2 0
+end
+
+fn ue tag ulong rc ulong to void
+ua tag
+md_assert get g_page 1 rc
+end
+
+fn uv id ulong to void
+ua id
+md_assert get g_page 0 id
+end
+
+fn ux slot ulong stage ulong to void
+md_assert get g_orders add p_offset slot 38 stage
+end
+
+fn ua_payment to void
+p = new ulong 272 0
+uv 10
+ue 20 P_CHANGED
+ue 26 P_PRICE
+ue 28 P_OUTSIDE
+ue 29 P_OUTSIDE
+ue 30 P_MANUAL
+ue 25 P_REVIEW
+old = retain_obj get g_press 33
+ue 35 P_INVALIDATED
+ux 0 P_EMPTY
+ue 25 P_REVIEW
+n = get g_page 8
+x = libback 0 0 0 old 0 0
+x = umsg0 old usl m_rel
+md_assert get g_page 8 n
+ux 0 P_WAITING
+ue 34 P_CHANGED
+ue 25 P_REVIEW
+ue 33 P_HELD
+ue 45 P_MISMATCH
+ux 0 P_PENDING
+ue 39 P_NO_EVIDENCE
+ue 36 P_APPLIED
+ue 38 P_UNCERTAIN
+ux 0 P_UNKNOWN
+ue 36 P_REPLAY
+uv 1
+uv 11
+ue 20 P_CHANGED
+ue 24 P_LIMIT
+d_fetch p
+md_assert p_exposure p 1500
+md_assert p_total p true 3500
+ue 51 P_CHANGED
+d_fetch p
+md_assert p_exposure p 0
+uv 1
+uv 10
+ue 39 P_COMMITTED
+ux 0 P_CONFIRMED
+ue 40 P_SETTLED
+ue 43 P_SETTLED
+ue 44 P_SETTLED
+ue 41 P_SETTLED
+ue 24 P_USED
+d_fetch p
+md_assert p_total p false 3500
+md_assert p_room p 1500
+ue 52 P_CHANGED
+uv 1
+uv 11
+ue 31 P_HELD
+ue 22 P_CHANGED
+md_assert get g_press 36 0
+ue 37 P_ABSENT
+ue 39 P_RELEASED
+ux 1 P_CANCELLED
+uv 2
+md_assert get g_rows 0 get g_page 8
+md_assert get g_rows 5 P_RELEASED
+ua 14
+md_assert get g_page 3 6
+ua 15
+md_assert get g_page 3 0
+ua 100
+md_assert get g_page 0 6
+md_assert get g_rows 5 P_RELEASED
+ua 16
+md_assert get g_page 0 2
+end
+
+fn ua_proofs to void
+uv 5
+ua 7
+md_assert get df_info 1 2
+md_assert get g_page 8 0
+uv 12
+ue 20 P_CHANGED
+ue 28 P_OUTSIDE
+ue 32 P_ROLE
+ue 24 P_HELD
+ue 36 P_APPLIED
+ue 39 P_COMMITTED
+ux 2 P_CONFIRMED
+uv 1
+uv 13
+ue 20 P_CHANGED
+ue 28 P_OUTSIDE
+ue 30 P_MANUAL
+ue 24 P_HELD
+ue 36 P_APPLIED
+ue 38 P_UNCERTAIN
+ux 3 P_UNKNOWN
+end
+
+fn ua_owner to void
+uv 3
+md_assert get g_page 4 D_PARTIAL
+ua 75
+md_assert get g_page 0 9
+uv 3
+ue 70 D_SAVED
+ue D_AGAIN D_SAVED
+ue 71 D_OWNER
+ue 72 D_WRONG
+ue 73 D_DROID
+ue 74 D_LOCKED
+uv 4
+ue 53 P_CHANGED
+md_assert get g_press 52 0
+ue 57 P_ROLE
+md_assert get g_orders 3 1
+uv 3
+md_assert get g_press 71 0
+uv 4
+ue 54 P_CHANGED
+ue 55 P_CHANGED
+ue 56 P_CHANGED
+md_assert get g_orders 3 0
+uv 1
+uv 13
+ue 39 P_COMMITTED
+ux 3 P_CONFIRMED
+uv 3
+md_assert get g_page 4 D_SAVED
+uv 5
+ua 8
+md_assert get df_info 1 1
+ux 0 P_CONFIRMED
+ux 1 P_CANCELLED
+uv 5
+ua 9
+md_assert get df_info 1 2
+ux 2 P_CONFIRMED
+ux 3 P_CONFIRMED
+uv 5
+ua 7
+uv 10
+ue 21 P_CHANGED
+ue 23 P_CHANGED
+md_assert get g_orders add p_offset 0 34 1301
+ue 20 P_CHANGED
+ue 27 P_HELD
+ue 38 P_UNCERTAIN
+ue 39 P_NO_EVIDENCE
+ue 37 P_ABSENT
+ue 39 P_RELEASED
+uv 1
+uv 11
+ue 20 P_CHANGED
+ue 24 P_HELD
+ue 36 P_APPLIED
+ue 39 P_COMMITTED
+ue 42 P_SETTLED
+uv 5
+ue 58 P_CHANGED
+md_assert get g_orders 5 P_UNTIL
+md_assert get g_press 52 0
+ua 6
+md_assert get g_page 0 1
+end
+
+fn ui_exercise to void
+md_assert get g_page 2 0
+md_assert get df_info 1 1
+md_assert get g_page 8 0
+ua_payment
+ua_proofs
+ua_owner
+end

@@ -1,0 +1,395 @@
+note Owner language is fixed by the trusted local catalog.
+text xMark "Ω"
+text xProduct "Mandate"
+text xPilot "PRIVATE PILOT  /  MAC"
+text xHome "Permissions"
+text xLog "Activity"
+text xVault "Accounts"
+text xRecovery "Recovery"
+text xRuns "Exercises"
+text xRun "Exercise "
+text xRev "Revision "
+text xSide "ON THIS MAC"
+text xSideHelp "YOUR CONTROL"
+text xTraining "FICTIONAL DATA"
+text xLocal "No live connections."
+text xSafe "Keep your current vault."
+text xPause "Pause all jobs"
+text xResume "Resume jobs"
+text xPaused "New work paused"
+text xLimit "Closeout only"
+text xLimited "New jobs are closed. Finish existing jobs here or start another exercise."
+text xRefresh "Refresh"
+text xWithdraw "Withdraw"
+text xDisabled "Off"
+text xActive "Allowed"
+text xReview "Needs your decision"
+text xReserved "Reserved"
+text xMissing "Reply missing"
+text xAccepted "Confirmed"
+text xRefused "Refused"
+text xReceived "Result ready"
+text xWithdrawn "Withdrawn"
+text xCapture "Captured"
+text xVoid "Voided"
+text xRefund "Refunded"
+text xFulfilled "Delivered"
+text xDispute "Disputed"
+text xOne "Once"
+text xNothing "None"
+text xBlank "—"
+text xBullet "   ·   "
+text xOf " of "
+text xUSD "$"
+text xDot "."
+text xZero "0"
+text xRule "Rule "
+text xNumber "#"
+text xOwner "You"
+text xBroker "Broker"
+text xProvider "Service"
+text xBackup "Backup"
+text xRegistry "Directory"
+text xClock "Test clock"
+text xScout "Scout"
+text xNova "Nova"
+text xPip "Pip"
+text xRelay "Relay"
+text xOther "Droid "
+text xOrbit "Renew orbit.example"
+text xMeadow "Renew meadow.example"
+text xReader "Prove membership"
+text xHalo "Join Halo Base"
+text xA "orbit.example"
+text xB "meadow.example"
+text xC "Membership"
+text xD "Halo Base"
+text xAll "All jobs"
+text xRenewScope "Cedar Domains   ·   One renewal   ·   USD total with tax and fees"
+text xRenewEnd "Hard limit $40. No change of recipient. No automatic renewal."
+text xProofScope "reader.example   ·   Entry check   ·   Member = yes"
+text xProofEnd "The reader sees the fact and actor reference. No name or address."
+text xHaloScope "Private OMEN01 test realm   ·   One Base admission"
+text xHaloEnd "No Express upgrade, network change or general account access."
+text xHistoryBad "History unavailable"
+text xHoldMsg "Mandate stopped before it could trust this exercise."
+text xBadStorage "Keep the saved files intact. Close any other writer, then refresh."
+text xNoReset "A missing, partial or conflicting record cannot authorize a new job."
+text xAccess "What can my droids do?"
+text xIntro "Limit each job separately. Both renewals draw from the same $50 household budget."
+text xAutomatic "AUTOMATIC SPEND"
+text xHeld "ON HOLD"
+text xBooked "COMMITTED"
+text xCan "Maximum additional spend"
+text xStill "Unresolved renewals"
+text xPosted "Confirmed, even if refunded"
+text xJob "JOB"
+text xWho "DROID"
+text xStatus "STATUS"
+text xLeft "CAN STILL DO"
+text xFact "Share one fact"
+text xBase "Base only"
+text xVisit "Open"
+text xDecide "Review"
+text xCheck "Resolve"
+text xExplore "Start with Scout. Allow $30, then try a $35 quote to see the exact decision."
+text xGuide "Open any job to see its scope, test a change or withdraw permission."
+text xGoBack "All permissions"
+text xOK "Recorded"
+text xBlock "Blocked"
+text xTry "Good to know"
+text xChanged "The current rule and its history have been updated."
+text xAsk "The quote exceeds your rule. Only your decision on these exact terms can proceed."
+text xHold "Reserved once. The service must still check the exact terms."
+text xApply "The test service accepted this job. Read its result or simulate a lost reply."
+text xAbsent "The test service refused. Check the result to release the reservation."
+text xUncertain "The result is unknown. The reservation stays in place until the service answers."
+text xCommit "The service result matches the reserved job. A second attempt stays blocked."
+text xRelease "The service confirmed no effect. The reservation has been released."
+text xInvalidated "The price changed. Even a lower total requires a fresh decision."
+text xSettle "The payment record changed. No new spending permission was created."
+text xRole "The wrong actor tried to take this action. No change was allowed."
+text xRecoveryRole "A droid cannot recover control. Only the example backup may take this step."
+text xStale "The exercise changed in another process. Review the latest state before acting."
+text xSuspended "No new service action is allowed. You can still reconcile an earlier result."
+text xNoGrant "This droid has no permission for this job."
+text xUsed "This job already has a request or a final answer. It cannot be sent twice."
+text xOut "The request changes the agreed terms. It cannot use this permission."
+text xBadPrice "This quote exceeds the $40 hard limit. There is no approval override."
+text xBadPool "This would exceed $50 across both jobs. Unresolved amounts count too."
+text xMatch "The service request differs from the approved terms. The reservation stays put."
+text xNoProof "The service has no final result yet. A missing response cannot release a hold."
+text xExpiry "The exercise has expired. Start a new one to test another permission."
+text xNeedProof "This example requires a new signed proof. Start a new exercise."
+text xBusy "Another window already wrote this step. Check the current state before acting."
+text xUnavailable "The record could not be verified. Review the saved exercise before continuing."
+text xHandoff "This service asks for a broad session. Sign in yourself. No session was shared."
+text xGeneric "Mandate refused this request. No new permission was created."
+text xSealed "Verified three example records against their original fields."
+text xPerson "The owner can use this example at orbit.example. No browser session was created."
+text xSite "A different site cannot receive this record, even for the owner."
+text xHuman "Droid access refused. It can request a job without opening the example."
+text xLock "The owner record stays closed while the example vault is locked."
+text xFileBad "The account sample is incomplete or changed. It has been left untouched."
+text xFirstCreate "Create the built-in sample first."
+text xStopNote "Rule withdrawn. Any earlier hold still requires a verified service result."
+text xPauseNote "New actions paused. Prior obligations remain visible and can be resolved."
+text xResumeNote "Review each permission. Previously prepared requests may require a new proof."
+text xLostNote "Prior grants were withdrawn. The recovery drill keeps outstanding holds."
+text xRestoreNote "Control restored. Previous grants stay off. Check Activity for prior obligations."
+text xLimitNote "Closeout reserves space for prior outcomes. Start a new exercise for new work."
+text xDenyPrompt "You declined. No reservation was made. The original rule is unchanged."
+text xNewActor "A different actor has no inherited authority. Set a new rule to continue."
+
+fn du_cash n ulong to ulong
+s = ui_join nsstr xUSD ui_str div n 100
+c = rem n 100
+if eq c 0
+ ret s
+end
+s = ui_join s nsstr xDot
+if lt c 10
+ s = ui_join s nsstr xZero
+end
+ret ui_join s ui_str c
+end
+
+fn du_both first ulong second ulong to ulong
+ret ui_join ui_join first nsstr xBullet second
+end
+
+fn du_which k ulong shortName bool to ulong
+if shortName
+ if eq k 0
+  ret nsstr xA
+ end
+ if eq k 1
+  ret nsstr xB
+ end
+ if eq k 2
+  ret nsstr xC
+ end
+ ret nsstr xD
+end
+if eq k 0
+ ret nsstr xOrbit
+end
+if eq k 1
+ ret nsstr xMeadow
+end
+if eq k 2
+ ret nsstr xReader
+end
+ret nsstr xHalo
+end
+
+fn du_actor id ulong to ulong
+if eq id 301
+ ret nsstr xScout
+end
+if eq id 302
+ ret nsstr xNova
+end
+if eq id 303
+ ret nsstr xPip
+end
+if eq id 304
+ ret nsstr xRelay
+end
+if eq id P_OWNER
+ ret nsstr xOwner
+end
+if eq id P_BROKER
+ ret nsstr xBroker
+end
+if eq id P_DIRECTORY
+ ret nsstr xRegistry
+end
+if eq id P_BACKUP
+ ret nsstr xBackup
+end
+if eq id P_CLOCK
+ ret nsstr xClock
+end
+if and ge id 601 le id 604
+ ret nsstr xProvider
+end
+ret ui_join nsstr xOther ui_str id
+end
+
+fn du_state p view ulong 272 s view ulong 64 to ulong
+v = get s 38
+if eq v P_WAITING
+ ret nsstr xReview
+end
+if eq v P_UNKNOWN
+ ret nsstr xMissing
+end
+if eq v P_PENDING
+ if ne get s 39 0
+  ret nsstr xReceived
+ end
+ ret nsstr xReserved
+end
+if eq v P_CONFIRMED
+ if eq get s 40 2
+  ret nsstr xRefund
+ end
+ if eq get s 40 3
+  ret nsstr xVoid
+ end
+ if eq get s 44 1
+  ret nsstr xDispute
+ end
+ if eq get s 43 1
+  ret nsstr xFulfilled
+ end
+ if eq get s 40 1
+  ret nsstr xCapture
+ end
+ ret nsstr xAccepted
+end
+if eq v P_CANCELLED
+ ret nsstr xRefused
+end
+if ge get p 1 P_CLOSE_AT
+ ret nsstr xLimit
+end
+if eq get s 33 0
+ ret nsstr xDisabled
+end
+if eq get p 2 1
+ ret nsstr xPaused
+end
+if and ge get s 32 2 ne get s 35 2
+ ret nsstr xWithdrawn
+end
+ret nsstr xActive
+end
+
+fn du_result rc ulong k ulong to ulong
+if eq rc P_CHANGED
+ if eq k 22
+  ret nsstr xStopNote
+ end
+ if eq k 23
+  ret nsstr xNewActor
+ end
+ if eq k 34
+  ret nsstr xDenyPrompt
+ end
+ if eq k 51
+  ret nsstr xPauseNote
+ end
+ if eq k 52
+  ret nsstr xResumeNote
+ end
+ if eq k 53
+  ret nsstr xLostNote
+ end
+ if eq k 56
+  ret nsstr xRestoreNote
+ end
+ ret nsstr xChanged
+end
+if eq rc P_REVIEW
+ ret nsstr xAsk
+end
+if eq rc P_HELD
+ ret nsstr xHold
+end
+if eq rc P_APPLIED
+ ret nsstr xApply
+end
+if eq rc P_ABSENT
+ ret nsstr xAbsent
+end
+if eq rc P_UNCERTAIN
+ ret nsstr xUncertain
+end
+if eq rc P_COMMITTED
+ ret nsstr xCommit
+end
+if eq rc P_RELEASED
+ ret nsstr xRelease
+end
+if eq rc P_INVALIDATED
+ ret nsstr xInvalidated
+end
+if eq rc P_SETTLED
+ ret nsstr xSettle
+end
+if eq rc P_ROLE
+ if eq k 57
+  ret nsstr xRecoveryRole
+ end
+ ret nsstr xRole
+end
+if eq rc P_STALE
+ ret nsstr xStale
+end
+if eq rc P_SUSPENDED
+ ret nsstr xSuspended
+end
+if eq rc P_NO_GRANT
+ ret nsstr xNoGrant
+end
+if or or eq rc P_USED eq rc P_REPLAY eq rc P_COMPLETE
+ ret nsstr xUsed
+end
+if eq rc P_OUTSIDE
+ ret nsstr xOut
+end
+if eq rc P_PRICE
+ ret nsstr xBadPrice
+end
+if eq rc P_LIMIT
+ ret nsstr xBadPool
+end
+if eq rc P_MISMATCH
+ ret nsstr xMatch
+end
+if eq rc P_NO_EVIDENCE
+ ret nsstr xNoProof
+end
+if eq rc P_EXPIRED
+ ret nsstr xExpiry
+end
+if eq rc P_INELIGIBLE
+ ret nsstr xNeedProof
+end
+if eq rc P_FULL
+ ret nsstr xLimitNote
+end
+if eq rc P_BUSY
+ ret nsstr xBusy
+end
+if or or eq rc P_IO eq rc P_MISSING eq rc P_CORRUPT
+ ret nsstr xUnavailable
+end
+if eq rc P_MANUAL
+ ret nsstr xHandoff
+end
+if eq rc D_SAVED
+ ret nsstr xSealed
+end
+if eq rc D_OWNER
+ ret nsstr xPerson
+end
+if eq rc D_WRONG
+ ret nsstr xSite
+end
+if eq rc D_DROID
+ ret nsstr xHuman
+end
+if eq rc D_LOCKED
+ ret nsstr xLock
+end
+if eq rc D_SAMPLE_BAD
+ ret nsstr xFileBad
+end
+if eq rc D_PARTIAL
+ ret nsstr xFirstCreate
+end
+ret nsstr xGeneric
+end

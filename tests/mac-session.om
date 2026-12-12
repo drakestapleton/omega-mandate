@@ -1,0 +1,63 @@
+text dm_done "OK Mac stale views, pinned prefix, sample custody and authority across exercises\n"
+fn libback k ulong a ulong b ulong c ulong d ulong e ulong to ulong
+ret 0
+end
+fn main to int
+if not df_start true
+ exit 91
+end
+d_go 1
+d_reload df_recent
+md_assert get g_page 2 0
+ui_action 10
+ui_action 20
+md_assert get g_page 1 P_CHANGED
+p = new ulong 272 0
+d_fetch p
+e = new ulong 40 0
+p_header e p P_OWNER P_PAUSE 0 0
+md_assert j_submit e P_CHANGED
+ui_action 24
+md_assert get g_page 1 P_STALE
+md_assert get g_orders 2 1
+ui_action 52
+ui_action 25
+md_assert get g_page 1 P_REVIEW
+ui_action 35
+md_assert get g_page 1 P_INVALIDATED
+ui_action 25
+ui_action 33
+md_assert get g_page 1 P_HELD
+ui_action 36
+md_assert get g_page 1 P_APPLIED
+ui_action 38
+md_assert get g_page 1 P_UNCERTAIN
+ui_action 7
+md_assert get g_page 8 0
+ui_action 3
+md_assert get g_page 4 D_PARTIAL
+ui_action 70
+md_assert get g_page 4 D_SAVED
+for i ulong 4
+ ui_action add 71 i
+ md_assert get g_page 4 add 71 i
+end
+ui_action 8
+d_fetch p
+md_assert p_total p true 3500
+ui_action 10
+ui_action 39
+md_assert get g_page 1 P_COMMITTED
+d_fetch p
+md_assert p_total p false 3500
+put g_tip 0 xor get g_tip 0 1
+ui_action 40
+md_assert get g_page 1 P_CORRUPT
+md_assert get g_page 2 P_CORRUPT
+old = get g_page 8
+ui_action 41
+md_assert get g_page 8 old
+md_print dm_done
+md_number get checked 0
+ret 0
+end

@@ -1,0 +1,360 @@
+text tWho "WHO CAN ACT"
+text tScope "PERMISSION"
+text tHard "CAN STILL DO"
+text tTotal "HOUSEHOLD LEFT"
+text tAuto "Automatic limit "
+text tReviewNo "Decision #"
+text tRequest "Request #"
+text tCap "One job only"
+text tEdit "Choose a limit for this job"
+text tEditHelp "The droid can act without asking up to the selected total. It may request an exception up to $40."
+text tEditMore "The $50 household budget still applies. A one-off approval leaves your rule unchanged."
+text tTwenty "Allow up to $20"
+text tThirty "Allow up to $30"
+text tAllowFact "Allow one proof"
+text tAllowBase "Allow Base once"
+text tChange "Replace droid"
+text tManual "Request a session"
+text tTryWrong "Try a new payee"
+text tTrySub "Try a subscription"
+text tTryHigher "Try Express"
+text tTryData "Try adding a name"
+text tTryActor "Try a different actor"
+text tTryScope "Try an unrelated request. A droid cannot turn this job into a login."
+text tDoOffer "What should the droid request?"
+text tDoOfferHelp "Each total includes tax and fees. A request within the rule immediately reserves the amount."
+text tTest "TEST A REFUSAL"
+text tSmall "$15 total"
+text tNormal "$24 total"
+text tSame "$30 total"
+text tHigher "$35 total"
+text tNever "$45 total"
+text tOfferFact "Request proof"
+text tOfferBase "Request Base"
+text tProof "Share one fact with one reader"
+text tProofHelp "Pip can answer one membership check. The signed example binds the reader, purpose and challenge."
+text tProofMore "A request for your name or a login session is outside this permission."
+text tBase "Test one private Halo admission"
+text tBaseHelp "Relay may submit the precomputed eligibility proof to the isolated Base verifier."
+text tBaseMore "The test checks the certificate and signed transcript locally. It cannot join the live network."
+text tTestBase "One proof covers Base admission in the private test realm. It cannot promote Relay to Express."
+text tTestProof "Pip may disclose a positive membership result to reader.example for entry."
+text tOverride "Approve "
+text tSole " once"
+text tDecline "Decline"
+text tCheaper "Change price by −$1"
+text tAsk " above your automatic limit"
+text tPrice "Exact total "
+text tAmountText "Your decision covers this quote, payee and job only. The $40 hard limit still applies."
+text tRuleStays "The automatic rule stays at "
+text tNoMonthly "    ·    No subscription    ·    No second renewal"
+text tMoreHelp "Try changing the price. A different quote clears this decision, even if the new price is lower."
+text tReserve "One request is reserved"
+text tHoldHistory "The service checks the terms again. A reservation alone cannot confirm a charge."
+text tService "Accept at service"
+text tServiceNo "Refuse at service"
+text tMismatch "Change terms"
+text tLost "Lose reply"
+text tObserve "Check result"
+text tRepeat "Test duplicate"
+text tHolding "Your original request is still open"
+text tStill "Do not retry. A reservation cannot be cleared until the service supplies a final answer."
+text tProofReady "The service has recorded its answer"
+text tShown "The owner still needs the result. Try losing the reply, then close and reopen the app."
+text tHoldFailed "New service action blocked"
+text tHoldFailedHelp "The rule changed or stopped. A final service refusal can still resolve the original hold."
+text tEffect "SERVICE SIMULATOR"
+text tRead "OWNER VIEW"
+text tAfterHold "If the reply goes missing, Activity preserves the attempt. Check the result without sending again."
+text tNoProof "No final service answer is recorded. Check again or simulate a definitive refusal."
+text tShowMoney "Reserved amount "
+text tShowFact "One membership proof"
+text tShowBase "One Base admission"
+text tComplete "This job is closed"
+text tCommitted "The service confirmed acceptance. Capture, delivery and refund are separate events."
+text tReleased "The service confirmed no effect. The reservation has been released."
+text tSignedDone "The service checked this signed example. The job cannot authorize another use."
+text tRefunded "The payment was refunded. The original commitment still uses this exercise’s budget."
+text tVoided "The charge was voided. Creating another spending permission requires a separate decision."
+text tFulfilled "Delivery recorded"
+text tDisputed "Dispute recorded"
+text tCapture "Capture payment"
+text tVoid "Void payment"
+text tRefund "Refund"
+text tFulfil "Record delivery"
+text tDispute "Open dispute"
+text tCheckLog "Read the history"
+text tNewExercise "See Activity for the original decision and result. Each new exercise starts with all permissions off."
+text tReopen "Start a new exercise to test another one-use proof. This one cannot be reissued here."
+text tNewProof "A fresh signed proof is required"
+text tExpired "No new job is available"
+text tWaiting "The current authority cannot create a request. Check Recovery or start a new exercise."
+text tRefused "The service refused this job"
+text tQueued "A service result is available for this job. Check it before attempting any other action."
+text tNote "A grant applies to the named droid only. Replacement always clears the old grant."
+text tGrantChange "Withdraw the existing rule to choose a different automatic limit."
+text tExtraLimit "The shared budget changed. Decline this quote or resolve other holds first."
+text tReceipt "Receipt "
+
+fn dj_top p view ulong 272 s view ulong 64 k ulong to void
+subline = nsstr xRenewScope
+if eq k 2
+ subline = nsstr xProofScope
+end
+if eq k 3
+ subline = nsstr xHaloScope
+end
+du_heading p du_which k false subline
+card 248 116 763 145
+lab 268 131 176 6 tWho
+lab 496 131 174 6 tScope
+lab 692 131 188 6 tHard
+actor = du_actor get s 34
+label 267 155 221 3 actor
+label 496 155 176 3 du_state p s
+amt = p_remaining p k
+left = nsstr xNothing
+if ne amt 0
+ left = nsstr xOne
+ if lt k 2
+  left = ui_join nsstr xMaxNow du_cash amt
+ end
+end
+label 692 155 202 3 left
+label 268 182 209 4 ui_join nsstr xRule ui_str get s 35
+rule = nsstr tCap
+if lt k 2
+ rule = ui_join nsstr tAuto du_cash get s 36
+end
+label 496 182 187 4 rule
+if lt k 2
+ label 692 182 290 4 du_both nsstr tTotal du_cash p_room p
+end
+box 267 211 724 1 C_LINE 0
+tail = nsstr xRenewEnd
+if eq k 2
+ tail = nsstr xProofEnd
+end
+if eq k 3
+ tail = nsstr xHaloEnd
+end
+label 267 223 601 4 tail
+if and eq get s 33 1 lt get s 38 P_CONFIRMED
+ btn 876 216 116 22 C_ROSE nsstr xWithdraw
+end
+end
+
+fn dj_off k ulong to void
+if lt k 2
+ lab 268 299 709 13 tEdit
+ lab 269 347 712 4 tEditHelp
+ lab 269 374 712 4 tEditMore
+ btn 269 427 171 20 C_GO nsstr tThirty
+ btn 452 427 158 21 C_MINT nsstr tTwenty
+ btn 622 427 154 23 C_SOFT nsstr tChange
+else
+ if eq k 2
+  lab 268 299 709 13 tProof
+  lab 269 347 715 4 tProofHelp
+  lab 269 374 712 4 tProofMore
+  btn 269 427 174 20 C_GO nsstr tAllowFact
+ else
+  lab 268 299 709 13 tBase
+  lab 269 347 712 4 tBaseHelp
+  lab 269 374 712 4 tBaseMore
+  btn 269 427 174 20 C_GO nsstr tAllowBase
+ end
+end
+btn 269 501 161 1 C_SOFTBLUE nsstr xGoBack
+du_bottom nsstr tNote
+end
+
+fn dj_offers k ulong to void
+lab 268 297 710 13 tDoOffer
+hint = nsstr tTryScope
+if lt k 2
+ lab 269 340 714 4 tDoOfferHelp
+ btn 269 382 128 24 C_GO nsstr tNormal
+ btn 410 382 128 25 C_SOFTBLUE nsstr tHigher
+ btn 551 382 128 27 C_MINT nsstr tSame
+ btn 692 382 128 31 C_SOFT nsstr tSmall
+ btn 833 382 128 26 C_ROSE nsstr tNever
+ btn 269 475 171 28 C_SOFT nsstr tTryWrong
+ btn 453 475 169 29 C_SOFT nsstr tTrySub
+ btn 635 475 170 30 C_SOFT nsstr tManual
+ btn 818 475 155 23 C_SOFT nsstr tChange
+ hint = nsstr tGrantChange
+else
+ if eq k 2
+  lab 269 340 714 4 tTestProof
+  btn 269 382 180 24 C_GO nsstr tOfferFact
+  btn 269 475 185 28 C_SOFT nsstr tTryData
+ else
+  lab 269 340 714 4 tTestBase
+  btn 269 382 180 24 C_GO nsstr tOfferBase
+  btn 269 475 185 28 C_SOFT nsstr tTryHigher
+ end
+ btn 467 475 180 32 C_SOFT nsstr tTryActor
+ btn 660 475 176 30 C_SOFT nsstr tManual
+end
+lab 269 441 370 6 tTest
+du_bottom hint
+end
+
+fn dj_review p view ulong 272 s view ulong 64 to void
+total = get s 13
+cap = get s 36
+value = du_cash total
+label 268 298 706 13 du_both ui_join nsstr tPrice value ui_join du_cash sub total cap nsstr tAsk
+label 269 349 710 5 ui_join ui_join nsstr tRuleStays du_cash cap nsstr tNoMonthly
+lab 269 380 720 4 tAmountText
+label 269 411 715 6 du_both ui_join nsstr tReviewNo ui_str get s 37 ui_join nsstr tRequest ui_str get s 12
+if and lt get p 1 P_CLOSE_AT le total p_room p
+ btn 269 469 194 33 C_GO ui_join ui_join nsstr tOverride value nsstr tSole
+ btn 476 469 139 34 C_ROSE nsstr tDecline
+ btn 628 469 209 35 C_SOFT nsstr tCheaper
+else
+ btn 269 465 139 34 C_ROSE nsstr tDecline
+ lab 269 516 715 8 tExtraLimit
+end
+du_bottom nsstr tMoreHelp
+end
+
+fn dj_hold p view ulong 272 s view ulong 64 k ulong to void
+effect = get s 39
+uncertain = eq get s 38 P_UNKNOWN
+revoked = or ne get s 33 1 or ne get p 2 0 ne get s 4 get s 35
+title = nsstr tReserve
+detail = nsstr tHoldHistory
+amount = ui_join nsstr tShowMoney du_cash get s 13
+if eq k 2
+ amount = nsstr tShowFact
+end
+if eq k 3
+ amount = nsstr tShowBase
+end
+if revoked
+ title = nsstr tHoldFailed
+ detail = nsstr tHoldFailedHelp
+end
+if ne effect 0
+ title = nsstr tProofReady
+ detail = nsstr tShown
+end
+if uncertain
+ title = nsstr tHolding
+ detail = nsstr tStill
+end
+label 268 296 710 13 title
+label 269 338 720 5 du_both amount ui_join nsstr tRequest ui_str get s 12
+label 269 368 717 4 detail
+lab 269 407 290 6 tRead
+lab 648 407 321 6 tEffect
+btn 269 435 148 39 C_GO nsstr tObserve
+if not uncertain
+ btn 429 435 131 38 C_GOLD nsstr tLost
+end
+if eq effect 0
+ if and not uncertain not revoked
+  btn 648 435 165 36 C_MINT nsstr tService
+ end
+ btn 827 435 160 37 C_SOFT nsstr tServiceNo
+ if and not uncertain not revoked
+  btn 648 489 165 45 C_SOFT nsstr tMismatch
+ end
+else
+ btn 648 435 165 36 C_SOFT nsstr tRepeat
+end
+btn 269 489 148 2 C_SOFTBLUE nsstr xLog
+hint = nsstr tAfterHold
+if uncertain
+ hint = nsstr tNoProof
+ if ne effect 0
+  hint = nsstr tQueued
+ end
+end
+du_bottom hint
+end
+
+fn dj_done p view ulong 272 s view ulong 64 k ulong to void
+title = nsstr tComplete
+detail = nsstr tSignedDone
+if lt k 2
+ title = du_both du_cash get s 13 du_state p s
+ detail = nsstr tCommitted
+ if eq get s 40 2
+  detail = nsstr tRefunded
+ end
+ if eq get s 40 3
+  detail = nsstr tVoided
+ end
+end
+if eq get s 38 P_CANCELLED
+ title = nsstr tRefused
+ detail = nsstr tReleased
+end
+label 268 298 710 13 title
+label 269 343 719 4 detail
+if and eq get s 38 P_CONFIRMED lt k 2
+ if eq get s 40 0
+  btn 269 403 166 40 C_GO nsstr tCapture
+  btn 448 403 161 42 C_SOFT nsstr tVoid
+ end
+ if eq get s 40 1
+  if eq get s 43 0
+   btn 269 403 165 43 C_GO nsstr tFulfil
+  else
+   lab 269 412 165 7 tFulfilled
+  end
+  if eq get s 44 0
+   btn 447 403 161 44 C_GOLD nsstr tDispute
+  else
+   lab 447 412 161 8 tDisputed
+  end
+  btn 621 403 143 41 C_SOFT nsstr tRefund
+ end
+end
+btn 269 491 166 2 C_SOFTBLUE nsstr tCheckLog
+btn 448 491 161 24 C_SOFT nsstr tRepeat
+du_bottom nsstr tNewExercise
+end
+
+fn dj_view p view ulong 272 k ulong to void
+s = new ulong 64 0
+p_load p k s
+dj_top p s k
+card 248 277 763 282
+v = get s 38
+if eq v P_EMPTY
+ if or or ne get p 2 0 ge get p 5 P_UNTIL ge get p 1 P_CLOSE_AT
+  lab 268 307 710 13 tExpired
+  lab 269 356 714 4 tWaiting
+  btn 269 451 166 4 C_SOFTBLUE nsstr xRecovery
+  btn 448 451 166 5 C_SOFT nsstr xRuns
+  du_bottom nsstr xQuiet
+  ret
+ end
+ if and ge k 2 ne get s 35 add 1 get s 33
+  lab 268 307 710 13 tNewProof
+  lab 269 356 714 4 tReopen
+  btn 269 451 166 5 C_SOFTBLUE nsstr xRuns
+  du_bottom nsstr tTryScope
+  ret
+ end
+ if eq get s 33 0
+  dj_off k
+ else
+  dj_offers k
+ end
+ ret
+end
+if eq v P_WAITING
+ dj_review p s
+ ret
+end
+if p_held v
+ dj_hold p s k
+ ret
+end
+dj_done p s k
+end

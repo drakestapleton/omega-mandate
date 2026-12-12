@@ -1,0 +1,381 @@
+note Keep only six verified receipt projections. Build each page by replaying
+note the chain to the same head the owner saw. Never read a receipt in isolation.
+global g_rows ulong 108
+global g_hash uchar 192
+text aTitle "What happened?"
+text aIntro "Each row is a recorded change. Open it to see the rule, result and budget at that step."
+text aEmpty "No decisions yet"
+text aEmptyMore "Permissions, service answers and recovery steps will appear here in order."
+text aEmptyHint "Try a $35 quote under a $30 rule, then decline it and inspect the record."
+text aFooter "Only state changes appear here. A refused attempt that changes nothing stays off the ledger."
+text aWho "WHO"
+text aEvent "EVENT"
+text aTotal "TOTAL"
+text aStep "STEP"
+text aDetails "Details"
+text aAll "All activity"
+text aNext "Older"
+text aPrev "Newer"
+text aReceipt "Record #"
+text aHeader "Verified against this exercise’s local history. This record alone cannot establish a real payment."
+text aGranted "Grant created"
+text aStopped "Grant withdrawn"
+text aNew "Actor replaced"
+text aReviewed "Review requested"
+text aChanged "Review cancelled"
+text aHeld "Reserved under rule"
+text aApproved "Approved once"
+text aNo "Owner declined"
+text aYes "Service accepted"
+text aReject "Service refused"
+text aMissing "Reply lost"
+text aAccepted "Result confirmed"
+text aCleared "Hold released"
+text aPaused "Paused"
+text aRestart "Resumed"
+text aLost "Device loss"
+text aProved "Backup checked"
+text aRevoke "Device removed"
+text aRestore "Control restored"
+text aExpire "Clock advanced"
+text aPaid "Captured"
+text aBack "Refunded"
+text aVoid "Voided"
+text aSent "Delivered"
+text aDispute "Disputed"
+text aRule "Rule version "
+text aUpon "AFTER THIS STEP"
+text aRoom "Automatic spend "
+text aHold "On hold "
+text aSpend "Committed "
+text aProof "RECORD SHA-256"
+text aProofGuide "The digest links this step to its predecessor. Keep a separate checkpoint to detect a removed tail."
+text aBound "Exact quote #"
+text aConsent "Decision #"
+text aWhy "WHY THIS HAPPENED"
+text aAllowed "The recorded total fit both the automatic rule and the remaining household budget."
+text aReviewedYes "The owner approved this exact quote. Its amount was reserved against the household budget."
+text aYesFact "The job matched one reader, one signed membership claim and one stated purpose."
+text aYesBase "The job covered one Base admission in the isolated Halo fixture."
+text aRuleChange "The named droid received one permission. Another droid cannot use it."
+text aReplacement "The new actor inherited no permissions. A fresh rule is required."
+text aWithdrawal "The grant ended. An existing hold can still be resolved with service evidence."
+text aNoDecision "The pending quote was declined. No money was reserved."
+text aLoss "New requests stopped. Prior grants ended. An existing reservation survives recovery."
+text aDisputeNote "The service recorded a dispute. No refund was inferred."
+text aPauseDesc "The pause blocks new commitments. Existing obligations stay on the ledger."
+text aVerifyNote "A matching service answer confirmed the original job. It cannot authorize a second use."
+text aLimitLabel "Limit "
+text aTotalLabel "Total "
+text aPayee "Cedar Domains"
+text aAudience "reader.example"
+text aRealm "Private realm"
+text aControl "Owner or recovery step"
+
+fn da_store n ulong p view ulong 272 b view uchar 432 tip view uchar 32 to void
+o = mul n 18
+who = j_readword b 56
+verb = j_readword b 64
+k = j_readword b 72
+s = new ulong 64 0
+p_load p k s
+put g_rows o get p 1
+put g_rows add o 1 who
+put g_rows add o 2 verb
+put g_rows add o 3 k
+put g_rows add o 4 j_readword b 216
+put g_rows add o 5 j_readword b 8
+put g_rows add o 6 get s 36
+put g_rows add o 7 j_readword b 96
+put g_rows add o 8 p_total p true
+put g_rows add o 9 p_total p false
+put g_rows add o 10 p_exposure p
+put g_rows add o 11 get s 35
+put g_rows add o 12 get s 34
+put g_rows add o 13 j_readword b 208
+put g_rows add o 14 get s 37
+put g_rows add o 15 get s 41
+put g_rows add o 16 get s 4
+put g_rows add o 17 get s 42
+for j ulong 32
+ put g_hash add mul n 32 j get tip j
+end
+end
+
+fn da_load top ulong to bool
+p = new ulong 272 0
+b = new uchar 432 0
+tip = new uchar 32 0
+prev = new uchar 32 0
+high = get g_page 8
+if or gt top high gt high P_MAX_EVENTS
+ ret false
+end
+for i ulong add high 1 bound 257
+ if ne j_pair i b tip 0
+  ret false
+ end
+ if ne j_replay p prev i b tip 0
+  ret false
+ end
+ if and ge i 1 le i top
+  n = sub top i
+  if lt n 6
+   da_store n p b tip
+  end
+ end
+end
+for j ulong 32
+ if ne get prev j get g_tip j
+  ret false
+ end
+end
+ret true
+end
+
+fn da_title v ulong r ulong to ulong
+if eq v P_ALLOW
+ ret nsstr aGranted
+end
+if eq v P_STOP
+ ret nsstr aStopped
+end
+if eq v P_CHANGE
+ ret nsstr aNew
+end
+if eq r P_REVIEW
+ ret nsstr aReviewed
+end
+if eq r P_INVALIDATED
+ ret nsstr aChanged
+end
+if eq v P_OFFER
+ ret nsstr aHeld
+end
+if eq v P_YES
+ ret nsstr aApproved
+end
+if eq v P_NO
+ ret nsstr aNo
+end
+if eq v P_ACCEPT
+ ret nsstr aYes
+end
+if eq v P_REJECT
+ ret nsstr aReject
+end
+if eq v P_LOST
+ ret nsstr aMissing
+end
+if eq r P_COMMITTED
+ ret nsstr aAccepted
+end
+if eq r P_RELEASED
+ ret nsstr aCleared
+end
+if eq v P_PAUSE
+ ret nsstr aPaused
+end
+if eq v P_RESUME
+ ret nsstr aRestart
+end
+if eq v P_LOSS
+ ret nsstr aLost
+end
+if eq v P_PROVE
+ ret nsstr aProved
+end
+if eq v P_REVOKE
+ ret nsstr aRevoke
+end
+if eq v P_RESTORE
+ ret nsstr aRestore
+end
+if eq v P_ADVANCE
+ ret nsstr aExpire
+end
+if eq v P_CAPTURE
+ ret nsstr aPaid
+end
+if eq v P_REFUND
+ ret nsstr aBack
+end
+if eq v P_VOID
+ ret nsstr aVoid
+end
+if eq v P_FULFILL
+ ret nsstr aSent
+end
+ret nsstr aDispute
+end
+
+fn da_why verb ulong result ulong k ulong to ulong
+if eq result P_HELD
+ if eq verb P_YES
+  ret nsstr aReviewedYes
+ end
+ if eq k 2
+  ret nsstr aYesFact
+ end
+ if eq k 3
+  ret nsstr aYesBase
+ end
+ ret nsstr aAllowed
+end
+if eq result P_COMMITTED
+ ret nsstr aVerifyNote
+end
+if eq result P_INVALIDATED
+ ret nsstr xInvalidated
+end
+if eq verb P_ALLOW
+ ret nsstr aRuleChange
+end
+if eq verb P_CHANGE
+ ret nsstr aReplacement
+end
+if eq verb P_STOP
+ ret nsstr aWithdrawal
+end
+if eq verb P_NO
+ ret nsstr aNoDecision
+end
+if eq verb P_LOSS
+ ret nsstr aLoss
+end
+if eq verb P_DISPUTE
+ ret nsstr aDisputeNote
+end
+if eq verb P_PAUSE
+ ret nsstr aPauseDesc
+end
+ret du_result result 0
+end
+
+fn da_global verb ulong to bool
+ret and ge verb P_PAUSE le verb P_ADVANCE
+end
+
+fn da_row n ulong to void
+o = mul n 18
+y = add 163 mul n 54
+verb = get g_rows add o 2
+k = get g_rows add o 3
+title = da_title verb get g_rows add o 5
+job = du_which k true
+if da_global verb
+ job = nsstr xAll
+end
+box 266 sub y 3 728 1 C_LINE 0
+seq = ui_join nsstr xNumber ui_str get g_rows o
+label 267 add y 13 54 6 seq
+label 325 add y 12 101 4 du_actor get g_rows add o 1
+label 438 add y 12 143 4 job
+label 589 add y 12 177 5 title
+amount = get g_rows add o 4
+value = nsstr xBlank
+if ne amount 0
+ value = du_cash amount
+end
+label 785 add y 12 82 5 value
+btn 889 add y 6 102 add 100 n C_SOFTBLUE nsstr aDetails
+x = umsg1 get g_press add 100 n usl m_name du_both seq title
+end
+
+fn da_history p view ulong 272 to void
+du_heading p nsstr aTitle nsstr aIntro
+if eq get p 1 0
+ card 248 116 763 222
+ lab 267 146 700 13 aEmpty
+ lab 268 198 697 4 aEmptyMore
+ btn 268 257 167 1 C_GO nsstr xHome
+ du_bottom nsstr aEmptyHint
+ ret
+end
+card 248 116 763 444
+lab 267 130 52 6 aStep
+lab 325 130 96 6 aWho
+lab 438 130 125 6 xJob
+lab 589 130 168 6 aEvent
+lab 785 130 80 6 aTotal
+remain = sub get p 1 get g_page 3
+for n ulong 6
+ if lt n remain
+  da_row n
+ end
+end
+if gt remain 6
+ btn 268 505 122 14 C_SOFT nsstr aNext
+end
+if ne get g_page 3 0
+ btn 408 505 122 15 C_SOFT nsstr aPrev
+end
+label 790 510 201 4 ui_join nsstr xRev ui_str get p 1
+du_bottom nsstr aFooter
+end
+
+fn da_digest to ulong
+hex = new uchar 64 0
+for i ulong 32
+ v = uint get g_hash i
+ put hex mul i 2 sh_hexd shr v 4
+ put hex add mul i 2 1 sh_hexd and v 15
+end
+ret nsstr hex
+end
+
+fn da_receipt p view ulong 272 to void
+v = get g_rows 2
+k = get g_rows 3
+r = get g_rows 5
+t = du_both ui_join nsstr aReceipt ui_str get g_rows 0 da_title v r
+du_heading p t nsstr aHeader
+card 248 116 763 247
+job = du_which k false
+if da_global v
+ job = nsstr xAll
+end
+label 268 135 715 13 du_both du_actor get g_rows 1 job
+detail = nsstr aControl
+if not da_global v
+ detail = du_both du_actor get g_rows 12 ui_join nsstr aRule ui_str get g_rows 11
+ if ne get g_rows 6 0
+  detail = du_both detail ui_join nsstr aLimitLabel du_cash get g_rows 6
+ end
+ if ne get g_rows 4 0
+  detail = du_both detail ui_join nsstr aTotalLabel du_cash get g_rows 4
+ end
+ service = nsstr aPayee
+ if eq k 2
+  service = nsstr aAudience
+ end
+ if eq k 3
+  service = nsstr aRealm
+ end
+ detail = du_both detail service
+end
+label 269 177 711 5 detail
+lab 269 216 710 6 aWhy
+label 269 238 714 4 da_why v r k
+if ne get g_rows 13 0
+ q = ui_join nsstr aBound ui_str get g_rows 13
+ if ne get g_rows 7 0
+  q = du_both q ui_join nsstr aConsent ui_str get g_rows 7
+ end
+ if ne get g_rows 17 0
+  q = du_both q ui_join nsstr tReceipt ui_str get g_rows 17
+ end
+ label 269 271 702 6 q
+end
+btn 269 305 149 16 C_SOFTBLUE nsstr aAll
+if not da_global v
+ btn 430 305 225 add 10 k C_MINT du_which k false
+end
+card 248 379 763 181
+lab 269 397 706 6 aUpon
+amounts = du_both ui_join nsstr aRoom du_cash get g_rows 10 ui_join nsstr aHold du_cash get g_rows 8
+label 269 423 711 3 du_both amounts ui_join nsstr aSpend du_cash get g_rows 9
+lab 269 469 705 6 aProof
+label 269 494 710 22 da_digest
+du_bottom nsstr aProofGuide
+end

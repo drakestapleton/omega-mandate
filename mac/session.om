@@ -1,0 +1,381 @@
+note The window retains the head it has actually displayed. Re-read and
+note compare that prefix before changing anything in the same exercise.
+note A separate external witness is required across restarts or a different run.
+global g_tip uchar 32
+note page 0 view, 1 last decision, 2 storage health, 3 receipt offset, 4 account result,
+note 5 last control, 6 receipt number, 7 loaded exercise, 8 displayed revision.
+const D_SAMPLE ulong 70
+const D_OWNER ulong 71
+const D_WRONG ulong 72
+const D_DROID ulong 73
+const D_LOCKED ulong 74
+const D_ALT ulong 75
+const D_SAVED ulong 76
+const D_SAMPLE_BAD ulong 77
+const D_PARTIAL ulong 78
+const D_CHECK ulong 79
+const D_AGAIN ulong 81
+
+fn d_fetch p edit ulong 272 to void
+for i ulong 272
+ put p i get g_orders i
+end
+end
+
+fn d_prefix p view ulong 272 to bool
+if ne get g_page 7 get df_info 1
+ ret true
+end
+r = get g_page 8
+if lt get p 1 r
+ ret false
+end
+b = new uchar 432 0
+tip = new uchar 32 0
+if ne j_pair r b tip 0
+ ret false
+end
+for i ulong 32
+ if ne get g_tip i get tip i
+  ret false
+ end
+end
+ret true
+end
+
+fn d_read p edit ulong 272 tip edit uchar 32 to ulong
+r = j_load p tip
+if ne r 0
+ ret r
+end
+if not d_prefix p
+ ret P_CORRUPT
+end
+ret 0
+end
+
+fn d_reload startCode ulong to void
+p = new ulong 272 0
+tip = new uchar 32 0
+rc = startCode
+if eq rc 0
+ rc = d_read p tip
+end
+put g_page 2 rc
+if ne rc 0
+ ret
+end
+for i ulong 272
+ put g_orders i get p i
+end
+for i ulong 32
+ put g_tip i get tip i
+end
+put g_page 7 get df_info 1
+put g_page 8 get p 1
+end
+
+fn d_commit e view ulong 40 to ulong
+p = new ulong 272 0
+tip = new uchar 32 0
+rc = d_read p tip
+if ne rc 0
+ ret rc
+end
+result = p_step p e
+if ge result P_DENY
+ ret result
+end
+ok = j_publish p e tip result
+if ne ok 0
+ ret ok
+end
+ret result
+end
+
+fn d_vault tag ulong to ulong
+name = new uchar 12 0
+for i ulong 12
+ put name i get v_file i
+end
+b = new uchar 336 0
+inv = new ulong 156 0
+a = new ulong 12 0
+v_input inv
+rc = j_read name b
+if eq rc P_MISSING
+ if ne tag D_SAMPLE
+  ret D_PARTIAL
+ end
+ if not v_batch b
+  ret D_SAMPLE_BAD
+ end
+ if ne j_create name b 0
+  ret D_SAMPLE_BAD
+ end
+ rc = j_read name b
+end
+if ne rc 0
+ ret D_SAMPLE_BAD
+end
+if not v_verify inv b
+ ret D_SAMPLE_BAD
+end
+if eq tag D_DROID
+ if v_open 0 part b 0 112 a 301 1
+  ret D_SAMPLE_BAD
+ end
+ ret D_DROID
+end
+if eq tag D_LOCKED
+ if v_open 0 part b 0 112 a 1 0
+  ret D_SAMPLE_BAD
+ end
+ ret D_LOCKED
+end
+if not v_open 0 part b 0 112 a 1 1
+ ret D_SAMPLE_BAD
+end
+if eq tag D_WRONG
+ if v_can_route a v_second 1 1 0
+  ret D_SAMPLE_BAD
+ end
+ ret D_WRONG
+end
+if eq tag D_OWNER
+ if not v_can_route a v_origin 1 1 0
+  ret D_SAMPLE_BAD
+ end
+ ret D_OWNER
+end
+ret D_SAVED
+end
+
+fn d_global p view ulong 272 e edit ulong 40 tag ulong to bool
+if and ge tag 51 le tag 56
+ role = ulong P_OWNER
+ if eq tag 54
+  role = P_BACKUP
+ end
+ if eq tag 55
+  role = P_DIRECTORY
+ end
+ p_header e p role sub tag 40 0 0
+ ret true
+end
+if eq tag 57
+ p_header e p 301 P_PROVE 0 0
+ ret true
+end
+if eq tag 58
+ p_header e p P_CLOCK P_ADVANCE 0 P_UNTIL
+ ret true
+end
+ret false
+end
+
+fn d_candidate p view ulong 272 e edit ulong 40 k ulong tag ulong to bool
+if or lt tag 24 gt tag 32
+ ret false
+end
+amount = ulong 2400
+if eq tag 25
+ amount = 3500
+end
+if eq tag 26
+ amount = 4500
+end
+if eq tag 27
+ amount = 3000
+end
+if eq tag 31
+ amount = 1500
+end
+if ge k 2
+ amount = 0
+end
+p_offer p e k amount
+if eq tag 28
+ if eq k 2
+  put e 27 7
+ else
+  put e 26 999
+ end
+end
+if eq tag 29
+ put e 23 1
+end
+if eq tag 30
+ put e 29 2
+end
+if eq tag 32
+ put e 19 add get e 19 1
+end
+ret true
+end
+
+fn d_prepare p view ulong 272 e edit ulong 40 k ulong tag ulong to bool
+if d_global p e tag
+ ret true
+end
+if ge k 4
+ ret false
+end
+if or eq tag 20 eq tag 21
+ limit = ulong 3000
+ if eq tag 21
+  limit = 2000
+ end
+ if ge k 2
+  limit = 0
+ end
+ p_header e p P_OWNER P_ALLOW k limit
+ ret true
+end
+if or eq tag 22 eq tag 23
+ p_header e p P_OWNER sub tag 20 k 0
+ ret true
+end
+if d_candidate p e k tag
+ ret true
+end
+if and ge tag 33 le tag 35
+ v = ulong P_YES
+ if eq tag 34
+  v = P_NO
+ end
+ p_bound p e P_OWNER v k
+ if eq tag 35
+  put e 21 sub get e 21 100
+ end
+ ret true
+end
+if and ge tag 36 le tag 37
+ p_bound p e add 601 k sub tag 29 k
+ ret true
+end
+if and ge tag 38 le tag 39
+ p_bound p e P_BROKER sub tag 29 k
+ ret true
+end
+if and ge tag 40 le tag 44
+ p_bound p e add 601 k sub tag 22 k
+ ret true
+end
+if eq tag 45
+ p_bound p e add 601 k P_ACCEPT k
+ put e 26 998
+ ret true
+end
+ret false
+end
+
+fn d_go viewNo ulong to void
+put g_page 0 viewNo
+put g_page 1 0
+put g_page 5 0
+end
+
+fn d_change_run tag ulong to void
+n = get df_info 1
+rc = ulong P_INVALID
+if eq tag 7
+ rc = df_choose add get df_info 2 1 true
+end
+if eq tag 8
+ rc = df_choose sub n 1 false
+end
+if eq tag 9
+ rc = df_choose add n 1 false
+end
+put g_page 3 0
+put g_page 4 0
+put g_page 6 0
+d_go 1
+d_reload rc
+end
+
+fn ui_action tag ulong to void
+if eq tag 6
+ d_go 1
+ put g_page 3 0
+ if eq get g_page 2 0
+  d_reload 0
+ else
+  if ne get df_info 0 0
+   d_reload df_recent
+  end
+ end
+ ret
+end
+if ne get g_page 2 0
+ ret
+end
+if or and ge tag 1 le tag 5 and ge tag 10 le tag 13
+ put g_page 3 0
+ d_go tag
+ d_reload 0
+ if and and eq tag 3 eq get g_page 2 0 eq get g_orders 3 0
+  put g_page 4 d_vault D_CHECK
+ end
+ ret
+end
+if and ge tag 7 le tag 9
+ d_change_run tag
+ ret
+end
+if eq tag 14
+ put g_page 3 add get g_page 3 6
+ ret
+end
+if eq tag 15
+ put g_page 3 sub get g_page 3 6
+ ret
+end
+if eq tag 16
+ d_go 2
+ ret
+end
+if and ge tag 100 le tag 105
+ put g_page 6 sub sub get g_page 8 get g_page 3 sub tag 100
+ d_go 6
+ ret
+end
+put g_page 5 tag
+if eq tag D_ALT
+ d_go 9
+ ret
+end
+if or and ge tag D_SAMPLE le tag D_LOCKED eq tag D_AGAIN
+ rev = get g_page 8
+ d_reload 0
+ if ne get g_page 2 0
+  ret
+ end
+ if ne rev get g_page 8
+  put g_page 1 P_STALE
+  ret
+ end
+ if ne get g_orders 3 0
+  put g_page 1 P_SUSPENDED
+  ret
+ end
+ result = d_vault tag
+ put g_page 4 result
+ put g_page 1 result
+ ret
+end
+k = ulong 4
+if ge get g_page 0 10
+ k = sub get g_page 0 10
+end
+p = new ulong 272 0
+d_fetch p
+e = new ulong 40 0
+if not d_prepare p e k tag
+ put g_page 1 P_INVALID
+ ret
+end
+put g_page 1 d_commit e
+d_reload 0
+end

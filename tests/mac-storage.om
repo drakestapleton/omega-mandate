@@ -1,0 +1,33 @@
+text dm_pass "OK native file publication, restart and exercise isolation\n"
+fn libback k ulong a ulong b ulong c ulong d ulong e ulong to ulong
+ret 0
+end
+fn main to int
+if not df_start true
+ exit 91
+end
+md_assert df_recent 0
+md_assert get df_info 1 1
+e = new ulong 40 0
+p = new ulong 272 0
+tip = new uchar 32 0
+md_assert j_load p tip 0
+p_header e p P_OWNER P_ALLOW 0 3000
+md_assert j_submit e P_CHANGED
+md_assert j_submit e P_STALE
+md_assert j_publish p e tip 0 P_BUSY
+md_assert df_choose 2 true 0
+md_assert j_load p tip 0
+md_assert get p 1 0
+md_assert df_choose 1 false 0
+md_assert j_load p tip 0
+md_assert get p 1 1
+md_assert p_exposure p 3000
+md_assert df_recent 0
+md_assert get df_info 1 2
+md_assert df_choose 4 true 0
+md_assert df_recent P_CORRUPT
+md_print dm_pass
+md_number get checked 0
+ret 0
+end

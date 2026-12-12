@@ -1,0 +1,47 @@
+fn ui_redraw to void
+p = new ulong 272 0
+d_fetch p
+viewNo = get g_page 0
+if eq get g_page 2 0
+ if or eq viewNo 2 eq viewNo 6
+  top = get g_page 6
+  if eq viewNo 2
+   top = sub get p 1 get g_page 3
+  end
+  if not da_load top
+   put g_page 2 P_CORRUPT
+  end
+ end
+end
+ui_root
+du_side p
+if ne get g_page 2 0
+ du_failure
+else
+ if eq viewNo 1
+  du_overview p
+ end
+ if eq viewNo 2
+  da_history p
+ end
+ if eq viewNo 3
+  dv_accounts p
+ end
+ if eq viewNo 4
+  dv_restore p
+ end
+ if eq viewNo 5
+  dv_runs p
+ end
+ if eq viewNo 9
+  dv_inventory p
+ end
+ if eq viewNo 6
+  da_receipt p
+ end
+ if ge viewNo 10
+  dj_view p sub viewNo 10
+ end
+end
+ui_show
+end
