@@ -72,8 +72,23 @@ put p 1 sub P_CLOSE_AT 2
 p_header e p P_OWNER P_ALLOW 0 3000
 md_assert p_step p e P_CHANGED
 md_assert p_remaining p 0 3000
+p_header e p P_OWNER P_ALLOW 1 2000
+md_assert p_step p e P_FULL
+p_offer p e 0 3500
+md_assert p_step p e P_FULL
+md_assert p_code p 0 P_EMPTY
+p_offer p e 0 3000
+md_assert p_step p e P_HELD
+limit_job p 0 P_REJECT P_ABSENT
+limit_job p 0 P_OBSERVE P_RELEASED
+p_start p
+put p 1 sub P_CLOSE_AT 3
+p_header e p P_OWNER P_ALLOW 0 3000
+md_assert p_step p e P_CHANGED
 p_offer p e 0 3500
 md_assert p_step p e P_REVIEW
+p_header e p P_CLOCK P_ADVANCE 0 2
+md_assert p_step p e P_CHANGED
 p_bound p e P_OWNER P_YES 0
 md_assert p_step p e P_FULL
 p_bound p e P_OWNER P_NO 0

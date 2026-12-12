@@ -271,3 +271,7 @@ check-coverage: $(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE)))
 	    echo "OK $$name  $$n declarations covered across two scans"; \
 	  fi; \
 	done
+
+.PHONY: verify
+verify: all check-native check-controls check-proof check-isolation check-restart check-races check-damage check-oracle
+	@echo "OK private pilot suite"

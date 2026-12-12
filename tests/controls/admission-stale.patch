@@ -1,5 +1,5 @@
 --- admission.om
 +++ admission-stale.om
-@@ -841,1 +841,1 @@
+@@ -849,1 +849,1 @@
 -if or ne get s 38 P_WAITING ne get s 37 refno
 +if ne get s 38 P_WAITING

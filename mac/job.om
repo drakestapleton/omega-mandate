@@ -217,7 +217,11 @@ if and lt get p 1 P_CLOSE_AT le total p_room p
  btn 628 469 209 35 C_SOFT nsstr tCheaper
 else
  btn 269 465 139 34 C_ROSE nsstr tDecline
- lab 269 516 715 8 tExtraLimit
+ if ge get p 1 P_CLOSE_AT
+  lab 269 516 715 8 xLimitNote
+ else
+  lab 269 516 715 8 tExtraLimit
+ end
 end
 du_bottom nsstr tMoreHelp
 end
@@ -334,6 +338,13 @@ if eq v P_EMPTY
   btn 269 451 166 4 C_SOFTBLUE nsstr xRecovery
   btn 448 451 166 5 C_SOFT nsstr xRuns
   du_bottom nsstr xQuiet
+  ret
+ end
+ if and eq get s 33 0 ge add get p 1 1 P_CLOSE_AT
+  lab 268 307 710 13 tExpired
+  lab 269 356 714 4 xLimitNote
+  btn 269 451 166 5 C_SOFTBLUE nsstr xRuns
+  du_bottom nsstr xLimited
   ret
  end
  if and ge k 2 ne get s 35 add 1 get s 33

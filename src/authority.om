@@ -125,6 +125,10 @@ end
 if ne verb P_ALLOW
  ret P_INVALID
 end
+note Leave at least one general position to use the new rule.
+if ge add get p 1 1 P_CLOSE_AT
+ ret P_FULL
+end
 if lt get s 32 2
  if or eq val 0 gt val P_CEILING
   ret P_PRICE
@@ -178,6 +182,10 @@ if gt get q 13 p_room p
  ret P_LIMIT
 end
 if eq rc P_REVIEW
+ note Never issue a prompt if no approval can still fit.
+ if ge add get p 1 1 P_CLOSE_AT
+  ret P_FULL
+ end
  for i ulong 32
   put s i get q i
  end

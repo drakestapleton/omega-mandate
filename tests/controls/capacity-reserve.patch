@@ -1,5 +1,5 @@
 --- capacity.om
 +++ capacity-reserve.om
-@@ -3221,1 +3221,1 @@
+@@ -3229,1 +3229,1 @@
 - if not p_closeout p slot verb
 + if and ne verb P_OFFER not p_closeout p slot verb
