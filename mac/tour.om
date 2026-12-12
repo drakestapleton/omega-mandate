@@ -188,6 +188,65 @@ ua 6
 md_assert get g_page 0 1
 end
 
+fn ua_preview to void
+p = new ulong 272 0
+test = new ulong 272 0
+uv 5
+ua 7
+uv 10
+ua 60
+md_assert get g_page 0 7
+ua 85
+md_assert get g_draft 2 3001
+d_fetch p
+ua 96
+md_assert dp_forecast p test P_HELD
+ua 97
+md_assert dp_forecast p test P_REVIEW
+ua 98
+md_assert dp_forecast p test P_PRICE
+md_assert get g_page 8 0
+ua 94
+md_assert get g_page 8 0
+ua 60
+ua 85
+ue 95 P_CHANGED
+d_fetch p
+md_assert p_remaining p 0 3001
+md_assert p_total p true 0
+md_assert get g_page 8 1
+ua 61
+md_assert get g_press 85 0
+ua 97
+md_assert dp_forecast p test P_REVIEW
+ue 95 P_REVIEW
+md_assert get g_orders add p_offset 0 13 3002
+ue 35 P_INVALIDATED
+ux 0 P_EMPTY
+ua 61
+ua 98
+ue 95 P_PRICE
+ua 61
+ua 96
+ue 95 P_HELD
+d_fetch p
+md_assert p_total p true 3001
+uv 1
+uv 11
+ua 60
+ua 96
+md_assert dp_forecast p test P_LIMIT
+ue 95 P_CHANGED
+ua 61
+ue 95 P_LIMIT
+d_fetch p
+md_assert p_room p 1999
+ua 61
+ue 51 P_CHANGED
+md_assert get g_page 0 1
+md_assert get g_press 95 0
+end
+
 fn ui_exercise to void
 md_assert get g_page 2 0
 md_assert get df_info 1 1
@@ -195,4 +254,5 @@ md_assert get g_page 8 0
 ua_payment
 ua_proofs
 ua_owner
+ua_preview
 end

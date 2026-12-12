@@ -16,7 +16,7 @@ CLIENT := $(CHECK_TEXT) $(ENGINE) $(STORAGE) src/protocol.om $(ASSERT) src/cli.o
 ACTORS := owner broker provider scout nova pip relay successor clock directory backup
 VAULT := $(CHECK_TEXT) src/schema.om src/bytes.om vendor/omega/chacha.om src/inventory.om src/capsule.om src/files.om $(ASSERT)
 ORACLES := vendor/omega/vectors/rfc8439-vectors.txt vendor/omega/vectors/wycheproof-chacha20-counter.txt vendor/omega/vectors/wycheproof-chacha20-poly1305.txt
-CHECKS := terms flow journal anchor admission profiles capsule capacity request
+CHECKS := terms flow journal anchor admission profiles capsule capacity request preview
 DROID = scout nova pip relay successor
 REQUESTS = $(addprefix ask-,$(DROID))
 PROGRAMS = $(ACTORS) $(REQUESTS) boundary audit examples keeper vectors $(CHECKS)
@@ -41,6 +41,7 @@ $(OUT)/vectors.om: vendor/omega/chacha.om vendor/omega/driver.om
 $(OUT)/profiles.om: $(CHECK_TEXT) $(ENGINE) $(ASSERT) tests/profiles/check.om
 $(OUT)/examples.om: $(CHECK_TEXT) $(TERMS) $(PROOF_LIB) vendor/halo/ed_sign.om src/bytes.om src/profile.om $(ASSERT) tests/profiles/generate.om
 $(OUT)/terms.om: $(CHECK_TEXT) $(TERMS) $(ASSERT) tests/terms.om
+$(OUT)/preview.om: $(CHECK_TEXT) $(ENGINE) src/preview.om $(ASSERT) tests/preview.om
 $(OUT)/capacity.om: $(CHECK_TEXT) $(ENGINE) $(ASSERT) tests/capacity.om
 $(OUT)/flow.om: $(CHECK_TEXT) $(ENGINE) $(ASSERT) tests/flow.om
 $(OUT)/admission.om: $(CHECK_TEXT) $(ENGINE) src/protocol.om $(ASSERT) tests/admission.om
@@ -76,8 +77,8 @@ check: $(addprefix $(OUT)/,$(CHECKS)) $(OUT)/examples $(OUT)/vectors
 
 # AppKit requires the pinned ng back end. The Linux seed rejects target macos.
 MAC_FILE := $(CHECK_TEXT) baseline/src/cocoa-names.om mac/bridge.om $(ENGINE) src/record.om $(ASSERT) baseline/src/cocoa.om mac/files.om src/journal.om
-MAC_SESSION := $(MAC_FILE) vendor/omega/chacha.om src/inventory.om src/capsule.om mac/session.om
-DESKTOP := $(MAC_SESSION) baseline/src/appkit.om mac/language.om mac/frame.om mac/job.om mac/activity.om mac/owner.om mac/window.om mac/tour.om mac/main.om
+MAC_SESSION := $(MAC_FILE) vendor/omega/chacha.om src/inventory.om src/capsule.om src/preview.om mac/session.om mac/preview.om
+DESKTOP := $(MAC_SESSION) baseline/src/appkit.om mac/language.om mac/frame.om mac/job.om mac/activity.om mac/owner.om mac/editor.om mac/window.om mac/tour.om mac/main.om
 NATIVE := macstorage macsession backstop desktop
 NG_SRC := 1a76a2091720d1074dde58f53db377db66d000de2f29b3b9cb2a3859166cc297
 NG_MAC := c986c0fc64d193ac08a466d7cde9d4f6705776d725308fadfae504cc356d9fd4
@@ -147,7 +148,7 @@ verify-app: pilot
 	  (cd "$$dir" && OMEGA_MANDATE_PILOT_CHECK=1 timeout 45 "$(BUNDLE)/Contents/MacOS/MandatePilot") && exit 1 || test "$$?" = 86; \
 	  echo "Existing test directory refused"
 
-check-native: $(addprefix $(OUT)/,$(NATIVE)) verify-app
+check-native: check-coverage $(addprefix $(OUT)/,$(NATIVE)) verify-app
 	@set -eu; for item in $(NATIVE); do \
 	  dir=$$(mktemp -d "$(abspath $(OUT))/native.XXXXXXXX"); \
 	  (cd "$$dir" && OMEGA_MANDATE_PILOT_CHECK=1 timeout 45 "$(abspath $(OUT))/$$item") > "$$dir/result"; \
@@ -243,3 +244,27 @@ check-restart: $(addprefix $(OUT)/,backstop scout broker provider audit owner)
 	  echo "LIMIT two local copies rolled back together. An external checkpoint detected the loss."
 
 include tests/process/check.mk
+
+# The inspector tracks 256 function entries on this host. Also scan two
+# overlapping source slices and require the reported counts to match.
+.PHONY: check-coverage
+check-coverage: $(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE)))
+	@set -eu; for name in $(NATIVE); do \
+	  base="$(abspath $(OUT))/$$name"; n=$$(grep -c '^fn ' "$$base.om"); \
+	  if test "$$n" -le 256; then \
+	    omega-inspector scan "$$base.om" --strict --json >"$$base.coverage"; \
+	    test "$$n" = "$$(jq -r .functions "$$base.coverage")"; \
+	    echo "OK $$name  $$n declarations checked"; \
+	  else \
+	    sed '/^fn dp_shift /,$$d' "$$base.om" >"$$base.leading.om"; \
+	    { head -n 2 "$$base.om"; grep -E '^(text|const|global) ' "$$base.om"; sed -n '/^fn v_batch /,$$p' "$$base.om"; } >"$$base.trailing.om"; \
+	    for side in leading trailing; do \
+	      omega-inspector scan "$$base.$$side.om" --strict --json >"$$base.$$side.scan"; \
+	      test "$$(grep -c '^fn ' "$$base.$$side.om")" = "$$(jq -r .functions "$$base.$$side.scan")"; \
+	    done; \
+	    grep '^fn ' "$$base.om" | LC_ALL=C sort >"$$base.functions"; \
+	    cat "$$base.leading.om" "$$base.trailing.om" | grep '^fn ' | LC_ALL=C sort -u >"$$base.covered"; \
+	    cmp "$$base.functions" "$$base.covered"; \
+	    echo "OK $$name  $$n declarations covered across two scans"; \
+	  fi; \
+	done

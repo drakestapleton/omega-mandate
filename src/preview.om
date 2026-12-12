@@ -1,0 +1,53 @@
+note Pure counterfactual over a private copy of an existing exercise.
+const DP_RULE ulong 60
+const DP_QUOTE ulong 61
+const DP_BACK ulong 94
+const DP_APPLY ulong 95
+
+fn dp_shift old ulong index ulong high ulong to ulong
+if ge index 6
+ ret old
+end
+distance = ulong 1
+if or eq index 0 eq index 5
+ distance = 500
+end
+if or eq index 1 eq index 4
+ distance = 100
+end
+if lt index 3
+ if le old distance
+  ret 1
+ end
+ ret sub old distance
+end
+if ge add old distance high
+ ret high
+end
+ret add old distance
+end
+
+note The preview executes the same transition as the durable path on a local
+note copy. Saving a rule never commits the separate hypothetical quote.
+fn dp_test p view ulong 272 after edit ulong 272 draft view ulong 5 to ulong
+e = new ulong 40 0
+k = get draft 1
+for i ulong 272
+ put after i get p i
+end
+if and ne get draft 0 DP_RULE ne get draft 0 DP_QUOTE
+ ret P_INVALID
+end
+if or ge k 2 ne get p 1 get draft 4
+ ret P_STALE
+end
+if eq get draft 0 DP_RULE
+ p_header e after P_OWNER P_ALLOW k get draft 2
+ rc = p_step after e
+ if ne rc P_CHANGED
+  ret rc
+ end
+end
+p_offer after e k get draft 3
+ret p_step after e
+end

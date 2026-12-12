@@ -269,6 +269,9 @@ end
 
 fn du_result rc ulong k ulong to ulong
 if eq rc P_CHANGED
+ if eq k DP_APPLY
+  ret nsstr edUpdated
+ end
  if eq k 22
   ret nsstr xStopNote
  end

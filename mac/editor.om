@@ -1,0 +1,117 @@
+text edTitle "Preview a rule"
+text edQuote "Test a custom quote"
+text edGrant "AUTOMATIC LIMIT"
+text edRequest "QUOTE WITH TAX AND FEES"
+text edFixed "The saved rule stays fixed."
+text edHard "USD   ·   one renewal   ·   $40 hard limit"
+text edMinus5 "−$5"
+text edMinus1 "−$1"
+text edMinusCent "−1¢"
+text edPlusCent "+1¢"
+text edPlus1 "+$1"
+text edPlus5 "+$5"
+text edLess5 "Decrease by five dollars"
+text edLess1 "Decrease by one dollar"
+text edLessCent "Decrease by one cent"
+text edMore5 "Increase by five dollars"
+text edMore1 "Increase by one dollar"
+text edMoreCent "Increase by one cent"
+text edExact "At the limit"
+text edOver "1¢ over limit"
+text edNever "Test $40.01"
+text edSave "Save rule only"
+text edSend "Send test quote"
+text edCancel "Cancel"
+text edYes "This quote would be reserved automatically."
+text edAsk "You would be asked once about this exact quote."
+text edNo "This quote would be blocked."
+text edRoom "Household left after this request "
+text edAvailable "The quote stays inside both limits."
+text edExtra " over the rule. No money would be reserved while you decide."
+text edSetup "Saving a rule lets the droid act within its limit. This sample quote stays here."
+text edQuoteHelp "Sending records a test request only if the current rule and household budget allow it."
+text edNoChange "Preview only. No change has been saved."
+text edForecast "PREVIEW"
+text edUpdated "Your new limit was saved. The example quote was never submitted."
+text edLimit "Choose a limit"
+text edCustom "Custom quote"
+text edWhite "Automatic up to "
+text edSide "Maximum $40.00"
+text edDraft "No change has been saved."
+text edZero "The displayed household balance counts existing holds and confirmed purchases."
+
+fn ed_step x ulong y ulong tag ulong textValue ulong accessible ulong to void
+btn x y 64 tag C_SOFT textValue
+which = nsstr edRequest
+if lt tag 88
+ which = nsstr edGrant
+end
+r = umsg1 get g_press tag usl m_name du_both which accessible
+end
+
+fn ed_strip y ulong start ulong to void
+ed_step 533 y start nsstr edMinus5 nsstr edLess5
+ed_step 609 y add start 1 nsstr edMinus1 nsstr edLess1
+ed_step 685 y add start 2 nsstr edMinusCent nsstr edLessCent
+ed_step 761 y add start 3 nsstr edPlusCent nsstr edMoreCent
+ed_step 837 y add start 4 nsstr edPlus1 nsstr edMore1
+ed_step 913 y add start 5 nsstr edPlus5 nsstr edMore5
+end
+
+fn ed_show p view ulong 272 to void
+isRule = eq get g_draft 0 DP_RULE
+k = get g_draft 1
+owner = du_actor p_member p k
+title = nsstr edQuote
+if isRule
+ title = nsstr edTitle
+end
+first = du_both owner du_which k true
+du_heading p title du_both du_both first nsstr aPayee nsstr edHard
+card 248 116 763 220
+lab 269 136 215 6 edGrant
+label 268 159 240 13 du_cash get g_draft 2
+if isRule
+ ed_strip 152 82
+else
+ lab 533 161 406 4 edFixed
+end
+box 268 205 714 1 C_LINE 0
+lab 269 219 238 6 edRequest
+label 268 242 237 13 du_cash get g_draft 3
+ed_strip 235 88
+btn 533 285 134 96 C_SOFTBLUE nsstr edExact
+btn 681 285 141 97 C_SOFTBLUE nsstr edOver
+btn 836 285 141 98 C_SOFTBLUE nsstr edNever
+forecast = new ulong 272 0
+result = dp_forecast p forecast
+bg = ulong C_ROSE
+style = ulong 9
+head = nsstr edNo
+reason = du_result result 0
+if eq result P_HELD
+ bg = C_MINT
+ style = 7
+ head = nsstr edYes
+ reason = du_both nsstr edAvailable ui_join nsstr edRoom du_cash p_room forecast
+end
+if eq result P_REVIEW
+ bg = C_GOLD
+ style = 8
+ head = nsstr edAsk
+ reason = ui_join du_cash sub get g_draft 3 get g_draft 2 nsstr edExtra
+end
+box 248 353 763 135 bg 13
+lab 269 368 599 style edForecast
+label 268 395 708 3 head
+label 269 432 720 5 reason
+btn 248 514 123 DP_BACK C_SOFT nsstr edCancel
+lab 393 521 331 4 edDraft
+if isRule
+ btn 815 514 196 DP_APPLY C_GO nsstr edSave
+ du_bottom nsstr edSetup
+else
+ btn 815 514 196 DP_APPLY C_GO nsstr edSend
+ du_bottom nsstr edQuoteHelp
+end
+end

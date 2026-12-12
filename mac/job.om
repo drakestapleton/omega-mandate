@@ -23,7 +23,7 @@ text tTryActor "Try a different actor"
 text tTryScope "Try an unrelated request. A droid cannot turn this job into a login."
 text tDoOffer "What should the droid request?"
 text tDoOfferHelp "Each total includes tax and fees. A request within the rule immediately reserves the amount."
-text tTest "TEST A REFUSAL"
+text tTest "MORE REQUESTS"
 text tSmall "$15 total"
 text tNormal "$24 total"
 text tSame "$30 total"
@@ -42,7 +42,7 @@ text tTestProof "Pip may disclose a positive membership result to reader.example
 text tOverride "Approve "
 text tSole " once"
 text tDecline "Decline"
-text tCheaper "Change price by −$1"
+text tCheaper "Lower price by 1¢"
 text tAsk " above your automatic limit"
 text tPrice "Exact total "
 text tAmountText "Your decision covers this quote, payee and job only. The $40 hard limit still applies."
@@ -151,7 +151,8 @@ if lt k 2
  lab 269 374 712 4 tEditMore
  btn 269 427 171 20 C_GO nsstr tThirty
  btn 452 427 158 21 C_MINT nsstr tTwenty
- btn 622 427 154 23 C_SOFT nsstr tChange
+ btn 622 427 169 DP_RULE C_SOFTBLUE nsstr edLimit
+ btn 804 427 157 23 C_SOFT nsstr tChange
 else
  if eq k 2
   lab 268 299 709 13 tProof
@@ -173,6 +174,7 @@ fn dj_offers k ulong to void
 lab 268 297 710 13 tDoOffer
 hint = nsstr tTryScope
 if lt k 2
+ btn 824 298 154 23 C_SOFT nsstr tChange
  lab 269 340 714 4 tDoOfferHelp
  btn 269 382 128 24 C_GO nsstr tNormal
  btn 410 382 128 25 C_SOFTBLUE nsstr tHigher
@@ -182,7 +184,7 @@ if lt k 2
  btn 269 475 171 28 C_SOFT nsstr tTryWrong
  btn 453 475 169 29 C_SOFT nsstr tTrySub
  btn 635 475 170 30 C_SOFT nsstr tManual
- btn 818 475 155 23 C_SOFT nsstr tChange
+ btn 818 475 155 DP_QUOTE C_SOFTBLUE nsstr edCustom
  hint = nsstr tGrantChange
 else
  if eq k 2

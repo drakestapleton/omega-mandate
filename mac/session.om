@@ -246,7 +246,7 @@ if and ge tag 33 le tag 35
  end
  p_bound p e P_OWNER v k
  if eq tag 35
-  put e 21 sub get e 21 100
+  put e 21 sub get e 21 1
  end
  ret true
 end
@@ -309,6 +309,9 @@ if eq tag 6
  ret
 end
 if ne get g_page 2 0
+ ret
+end
+if dp_act tag
  ret
 end
 if or and ge tag 1 le tag 5 and ge tag 10 le tag 13

@@ -1,0 +1,65 @@
+text previewOK "OK 16004 quote previews, exact cent boundaries, unchanged live balance and stale views\n"
+fn pv_sweep limit ulong preheld ulong to void
+p = new ulong 272 0
+nextp = new ulong 272 0
+e = new ulong 40 0
+draft = new ulong 5 0
+p_start p
+if ne preheld 0
+ p_header e p P_OWNER P_ALLOW 1 4000
+ md_assert p_step p e P_CHANGED
+ p_offer p e 1 preheld
+ md_assert p_step p e P_HELD
+end
+put draft 0 DP_RULE
+put draft 1 0
+put draft 2 limit
+original = get p 1
+put draft 4 original
+for i ulong 4001
+ cost = add i 1
+ put draft 3 cost
+ expected = ulong P_HELD
+ if gt cost limit
+  expected = P_REVIEW
+ end
+ if gt add cost preheld 5000
+  expected = P_LIMIT
+ end
+ if gt cost 4000
+  expected = P_PRICE
+ end
+ md_assert dp_test p nextp draft expected
+ md_assert get p 1 original
+ md_assert p_total p true preheld
+ md_assert p_remaining p 0 0
+ if eq expected P_HELD
+  md_assert p_total nextp true add preheld cost
+ else
+  md_assert p_total nextp true preheld
+ end
+end
+put draft 4 add original 1
+md_assert dp_test p nextp draft P_STALE
+put draft 4 original
+put draft 0 DP_QUOTE
+md_assert dp_test p nextp draft P_NO_GRANT
+put draft 0 P_OWNER
+md_assert dp_test p nextp draft P_INVALID
+end
+
+fn main to int
+pv_sweep 1 0
+pv_sweep 3000 0
+pv_sweep 4000 0
+pv_sweep 3000 3500
+md_assert dp_shift 1 2 4000 1
+md_assert dp_shift 14 1 4000 1
+md_assert dp_shift 4000 5 4000 4000
+md_assert dp_shift 9950 4 9999 9999
+md_assert dp_shift 3500 3 4000 3501
+md_assert dp_shift 139 0 4000 1
+md_print previewOK
+md_number get checked 0
+ret 0
+end

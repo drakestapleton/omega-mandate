@@ -1,0 +1,101 @@
+note No text input. Explore positive integer cents and closed jobs only.
+note g_draft = editor, slot, selected max, test amount, displayed revision.
+global g_draft ulong 5
+fn dp_begin kind ulong to void
+v = get g_page 0
+if or lt v 10 gt v 11
+ ret
+end
+k = sub v 10
+o = p_offset k
+if or ne get g_orders add o 38 P_EMPTY ne get g_orders 2 0
+ ret
+end
+cap = get g_orders add o 36
+if eq cap 0
+ if eq kind DP_QUOTE
+  ret
+ end
+ cap = 3000
+end
+put g_draft 0 kind
+put g_draft 1 k
+put g_draft 2 cap
+put g_draft 3 2400
+put g_draft 4 get g_page 8
+d_go 7
+end
+
+fn dp_edit tag ulong to void
+if and ge tag 82 le tag 87
+ if eq get g_draft 0 DP_RULE
+  put g_draft 2 dp_shift get g_draft 2 sub tag 82 P_CEILING
+ end
+end
+if and ge tag 88 le tag 93
+ put g_draft 3 dp_shift get g_draft 3 sub tag 88 9999
+end
+if eq tag 96
+ put g_draft 3 get g_draft 2
+end
+if eq tag 97
+ put g_draft 3 add get g_draft 2 1
+end
+if eq tag 98
+ put g_draft 3 add P_CEILING 1
+end
+end
+
+fn dp_forecast p view ulong 272 after edit ulong 272 to ulong
+request = new ulong 5 0
+for i ulong 5
+ put request i get g_draft i
+end
+ret dp_test p after request
+end
+
+fn dp_commit p view ulong 272 to ulong
+e = new ulong 40 0
+k = get g_draft 1
+if or ge k 2 ne get p 1 get g_draft 4
+ ret P_STALE
+end
+if eq get g_draft 0 DP_RULE
+ p_header e p P_OWNER P_ALLOW k get g_draft 2
+else
+ if ne get g_draft 0 DP_QUOTE
+  ret P_INVALID
+ end
+ p_offer p e k get g_draft 3
+end
+ret d_commit e
+end
+
+fn dp_act tag ulong to bool
+p = new ulong 272 0
+if or eq tag DP_RULE eq tag DP_QUOTE
+ dp_begin tag
+ ret true
+end
+if ne get g_page 0 7
+ ret false
+end
+if or lt tag 82 gt tag 98
+ if or eq tag 51 eq tag 52
+  d_go 1
+ end
+ ret false
+end
+if or eq tag DP_BACK eq tag DP_APPLY
+ d_fetch p
+ d_go add 10 get g_draft 1
+ if eq tag DP_APPLY
+  put g_page 5 tag
+  put g_page 1 dp_commit p
+ end
+ d_reload 0
+ ret true
+end
+dp_edit tag
+ret true
+end

@@ -7,7 +7,7 @@ text xFinishHeld "Open a reserved job to check its result. A missing reply never
 fn du_nav y ulong k ulong title view uchar * to void
 bg = ulong C_NAVBG
 u = get g_page 0
-if ge u 10
+if or ge u 10 eq u 7
  u = 1
 end
 if eq u 6

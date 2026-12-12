@@ -36,6 +36,9 @@ else
  if eq viewNo 9
   dv_inventory p
  end
+ if eq viewNo 7
+  ed_show p
+ end
  if eq viewNo 6
   da_receipt p
  end
