@@ -176,3 +176,14 @@ check-isolation: $(addprefix $(OUT)/,owner keeper scout ask-scout boundary)
 	  test ! -s rejected; echo 'OM1 status' | timeout 15 "$$bin/owner" >state; \
 	  grep -Fx 'revision 2' state; grep -Fx 'held_cents 2400' state; grep -Fx 'committed_cents 0' state; \
 	  echo 'OK isolated proposal, read and write probes, duplicate and forged approval'
+
+.PHONY: check-proof
+check-proof: | $(OUT)
+	@! grep -nE '(^|[^A-Za-z0-9_])(axiom|sorry|admit|native_decide|unsafe|opaque)([^A-Za-z0-9_]|$$)' proofs/Ledger.lean
+	@timeout 60 lean -DwarningAsError=true proofs/Ledger.lean > "$(OUT)/Ledger.lean.log"
+	@test "$$(grep -c "^'Pilot\\." "$(OUT)/Ledger.lean.log")" = "$$(grep -c '^theorem ' proofs/Ledger.lean)"
+	@! grep "^'Pilot\\." "$(OUT)/Ledger.lean.log" | grep -Ev '(does not depend on any axioms|depends on axioms: \[(propext|Quot.sound|Classical.choice)(, (propext|Quot.sound|Classical.choice))*\])$$'
+	@if timeout 60 lean -DwarningAsError=true proofs/Reject.lean > "$(OUT)/Reject.lean.log" 2>&1; then exit 1; else test "$$?" = 1; fi
+	@test "$$(grep -c 'is false' "$(OUT)/Reject.lean.log")" = 2
+	@test "$$(grep -c 'error:' "$(OUT)/Reject.lean.log")" = 2
+	@echo "OK proof, axiom reports and two rejected false claims"
