@@ -1,0 +1,307 @@
+fn ui_link to bool
+set_nm s_appkit
+p64 0 ulong libptr g_nm 0 1024
+p64 8 2
+v = libcall ulong libfn 0 g_rg 0 128
+if eq g64 0 0
+ ret false
+end
+put g_fn 0 sym s_gc
+put g_fn 1 sym s_sr
+put g_fn 2 sym s_ms
+put g_fn 3 sym s_acp
+put g_fn 4 sym s_cam
+put g_fn 5 sym s_rcp
+put g_fn 6 sym s_getenv
+for i ulong 7
+ if eq get g_fn i 0
+  ret false
+ end
+end
+put g_cls 0 ucl c_app
+put g_cls 1 ucl c_win
+put g_cls 2 ucl c_str
+put g_cls 3 ucl c_fld
+put g_cls 4 ucl c_clr
+put g_cls 5 ucl c_fnt
+put g_cls 6 ucl c_btn
+put g_cls 10 ucl c_as
+put g_cls 11 ucl c_mdict
+put g_cls 12 ucl c_para
+put g_cls 13 ucl c_appr
+put g_cls 14 ucl c_obj
+put g_cls 15 ucl c_pool
+put g_cls 16 ucl c_menu
+put g_cls 17 ucl c_mitem
+put g_cls 18 ucl c_view
+put g_cls 19 ucl c_num
+put g_cls 20 ucl c_list
+for j ulong 21
+ if or lt j 7 gt j 9
+  if eq get g_cls j 0
+   ret false
+  end
+ end
+end
+ret true
+end
+
+fn ui_checking to bool
+set_nm appTest
+p64 0 ulong libptr g_nm 0 1024
+v = libcall get g_fn 6 g_rg 0 128
+ret ne g64 0 0
+end
+
+fn ui_new idx ulong to ulong
+ret umsg0 umsg0 get g_cls idx usl m_alloc usl m_init
+end
+
+fn ui_delegate to bool
+set_nm c_del
+p64 0 get g_cls 14
+p64 8 ulong libptr g_nm 0 1024
+p64 16 0
+lr = libcall get g_fn 3 g_rg 0 128
+cl = g64 0
+if eq cl 0
+ ret false
+end
+if not add_method cl d_act 0 t_v1
+ ret false
+end
+if not add_method cl d_wcls 1 t_v1
+ ret false
+end
+if not add_method cl d_term 2 t_b1
+ ret false
+end
+p64 0 cl
+lr = libcall get g_fn 5 g_rg 0 128
+put g_ui 2 umsg0 umsg0 cl usl m_alloc usl m_init
+ret ne get g_ui 2 0
+end
+
+fn ui_menu to void
+bar = ui_new 16
+item = ui_new 17
+mainmenu = umsg1 umsg0 get g_cls 16 usl m_alloc usl m_initt nsstr appTitle
+add_menu_item mainmenu nsstr menuClose usl m_close nsstr keyClose get g_ui 1 0
+add_menu_item mainmenu nsstr menuQuit usl m_term nsstr keyQuit get g_ui 0 0
+x = umsg1 item usl m_setsubm mainmenu
+x = umsg1 bar usl m_additem item
+x = umsg1 get g_ui 0 usl m_setmenu bar
+end
+
+fn ui_sw index ulong rgb ulong to void
+r = div f64 and shr rgb 16 255 255.0f64
+g = div f64 and shr rgb 8 255 255.0f64
+b = div f64 and rgb 255 255.0f64
+put g_colors index retain_obj mkcolor r g b 1.0f64
+end
+
+fn ui_type id ulong size f64 weight f64 tone ulong height ulong mono ulong to void
+ff = ulong 0
+if eq mono 0
+ ff = mksysf size weight
+else
+ ff = mkmonof size weight
+end
+put g_fonts id retain_obj ff
+put g_style id get g_colors tone
+put g_height id height
+end
+
+fn ui_theme to void
+put g_ui 8 retain_obj nsstr k_font
+put g_ui 9 retain_obj nsstr k_color
+put g_ui 12 retain_obj nsstr k_para
+ui_sw C_INK 0x14272e
+ui_sw C_SUB 0x50646c
+ui_sw C_GO 0x046857
+ui_sw C_WHITE 0xffffff
+ui_sw C_NIGHT 0x0b181f
+ui_sw C_LINE 0xd9e2e4
+ui_sw C_AMBER 0x925208
+ui_sw C_RED 0xa33026
+ui_sw C_MINT 0xdcf5eb
+ui_sw C_NAV 0x24434a
+ui_sw C_SOFT 0xedf2f4
+ui_sw C_GOLD 0xffefd2
+ui_sw C_ROSE 0xffe8e3
+ui_sw C_BLUE 0x245d87
+ui_sw C_LIGHT 0xa6bcc6
+ui_sw C_BG 0xf3f6f7
+ui_sw C_NEON 0x7be8c1
+ui_sw C_NAVBG 0x12252d
+ui_sw C_AZURE 0xc2ddef
+ui_sw C_SOFTBLUE 0xe3effa
+ui_sw C_MAX 0x293a42
+ui_type 0 30.0f64 0.42f64 C_INK 41 0
+ui_type 1 14.0f64 0.0f64 C_SUB 23 0
+ui_type 2 11.0f64 0.36f64 C_GO 17 1
+ui_type 3 16.0f64 0.35f64 C_INK 24 0
+ui_type 4 13.0f64 0.0f64 C_SUB 21 0
+ui_type 5 13.0f64 0.33f64 C_INK 21 0
+ui_type 6 11.0f64 0.32f64 C_SUB 19 1
+ui_type 7 13.0f64 0.31f64 C_GO 21 0
+ui_type 8 13.0f64 0.31f64 C_AMBER 21 0
+ui_type 9 13.0f64 0.31f64 C_RED 21 0
+ui_type 10 21.0f64 0.49f64 C_WHITE 30 0
+ui_type 11 11.0f64 0.32f64 C_LIGHT 20 1
+ui_type 12 13.0f64 0.04f64 C_LIGHT 22 0
+ui_type 13 24.0f64 0.37f64 C_INK 34 0
+ui_type 14 28.0f64 0.59f64 C_NEON 38 0
+ui_type 15 15.0f64 0.22f64 C_WHITE 25 0
+ui_type 16 13.0f64 0.32f64 C_WHITE 21 0
+ui_type 17 12.0f64 0.27f64 C_NEON 20 1
+ui_type 18 13.0f64 0.30f64 C_BLUE 21 0
+ui_type 19 12.0f64 0.02f64 C_SUB 20 0
+ui_type 20 11.0f64 0.37f64 C_NEON 20 1
+ui_type 21 17.0f64 0.31f64 C_WHITE 25 0
+ui_type 22 12.0f64 0.17f64 C_INK 20 1
+ui_type 23 11.0f64 0.30f64 C_WHITE 18 1
+end
+
+fn ui_start quiet bool to bool
+app = umsg0 get g_cls 0 usl m_shared
+put g_ui 0 app
+pol = ulong 0
+if quiet
+ pol = ulong 1
+end
+x = umsg1 app usl m_policy pol
+if not ui_delegate
+ ret false
+end
+x = umsg1 app usl m_setdel get g_ui 2
+win = umsg0 get g_cls 1 usl m_alloc
+sel = usl m_initwi
+urect 0.0f64 0.0f64 f64 FRAME_W f64 FRAME_H
+win = umsg3 win sel 32775 2 0
+if eq win 0
+ ret false
+end
+put g_ui 1 win
+x = umsg1 win usl m_title nsstr appTitle
+x = umsg1 win usl m_titlev 1
+x = umsg1 win usl m_tbtrans 1
+x = umsg1 win usl m_undo 0
+x = umsg1 win usl m_setdel get g_ui 2
+appr = umsg1 get g_cls 13 usl m_apprn nsstr m_colorname
+if ne appr 0
+ x = umsg1 win usl m_setappr appr
+end
+x = umsg0 win usl m_center
+put g_ui 4 ui_new 20
+ui_theme
+ui_menu
+ret true
+end
+
+fn ui_join a ulong b ulong to ulong
+ret umsg1 a usl m_join b
+end
+
+fn ui_str n ulong to ulong
+ret umsg0 umsg1 get g_cls 19 usl m_numi n usl m_stringval
+end
+
+fn ui_view idx ulong x ulong y ulong w ulong h ulong to ulong
+v = umsg0 get g_cls idx usl m_alloc
+sl = usl m_initfr
+urect f64 x f64 sub FRAME_H add y h f64 w f64 h
+ret umsg0 v sl
+end
+
+fn ui_root to void
+for i ulong 160
+ put g_press i 0
+end
+v = ui_view 18 0 0 FRAME_W FRAME_H
+style_layer v get g_colors C_BG 0 0.0f64 0.0f64
+put g_ui 3 v
+end
+
+fn ui_show to void
+x = umsg1 get g_ui 1 usl m_root get g_ui 3
+x = umsg0 get g_ui 3 usl m_rel
+end
+
+fn box x ulong y ulong w ulong h ulong bg ulong rad ulong to void
+v = ui_view 18 x y w h
+style_layer v get g_colors bg 0 f64 rad 0.0f64
+lr = umsg1 get g_ui 3 usl m_addsub v
+lr = umsg0 v usl m_rel
+end
+
+fn card x ulong y ulong w ulong h ulong to void
+v = ui_view 18 x y w h
+style_layer v get g_colors C_WHITE get g_colors C_LINE 14.0f64 1.0f64
+lr = umsg1 get g_ui 3 usl m_addsub v
+lr = umsg0 v usl m_rel
+end
+
+fn label x ulong y ulong w ulong style ulong val ulong to void
+h = get g_height style
+v = mk_label get g_ui 3 val f64 x f64 sub FRAME_H add y h f64 w f64 h
+lr = umsg1 v usl m_setfnt get g_fonts style
+lr = umsg1 v usl m_settc get g_style style
+lr = umsg1 v usl m_single 1
+lr = umsg1 v usl m_truncate 4
+lr = umsg0 v usl m_rel
+end
+
+fn lab x ulong y ulong w ulong style ulong txt view uchar * to void
+label x y w style nsstr txt
+end
+
+fn ui_btn_text b ulong val ulong tone ulong to void
+attrs = umsg0 get g_cls 11 usl m_dict
+lr = umsg2 attrs usl m_setok get g_fonts 5 get g_ui 8
+lr = umsg2 attrs usl m_setok get g_colors tone get g_ui 9
+pp = mk_para 0.0f64 0.0f64 0.0f64 0.0f64 1
+lr = umsg2 attrs usl m_setok pp get g_ui 12
+astr = autorel_obj umsg2 umsg0 get g_cls 10 usl m_alloc usl m_initas val attrs
+lr = umsg1 b usl m_setat astr
+lr = umsg1 b usl m_name val
+end
+
+fn ui_fore bg ulong to ulong
+if or eq bg C_GO eq bg C_NAV
+ ret C_WHITE
+end
+if eq bg C_NAVBG
+ ret C_LIGHT
+end
+if eq bg C_MINT
+ ret C_GO
+end
+if eq bg C_ROSE
+ ret C_RED
+end
+if eq bg C_RED
+ ret C_WHITE
+end
+if eq bg C_GOLD
+ ret C_AMBER
+end
+if eq bg C_SOFTBLUE
+ ret C_BLUE
+end
+ret C_INK
+end
+
+fn btn x ulong y ulong w ulong tag ulong bg ulong val ulong to void
+b = ui_view 6 x y w 34
+lr = umsg1 b usl m_setbor 0
+lr = umsg1 b usl m_settar get g_ui 2
+lr = umsg1 b usl m_setact usl d_act
+lr = umsg1 b usl m_settag tag
+lr = umsg1 b usl m_frt 1
+style_layer b get g_colors bg 0 8.0f64 0.0f64
+ui_btn_text b val ui_fore bg
+lr = umsg1 get g_ui 3 usl m_addsub b
+put g_press tag b
+lr = umsg0 b usl m_rel
+end

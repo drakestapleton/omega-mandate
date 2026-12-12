@@ -1,0 +1,161 @@
+note Demonstration adapters. No caller-supplied string, external session or real authority.
+note The domain and membership tasks have distinct droid, actor, resource and audience labels.
+note A legacy site cannot promise an action boundary. It has no automated path.
+
+fn md_ticket s view ulong 48 t edit ulong 32 outcome ulong to void
+for i ulong 32
+ put t i get s i
+end
+put t 1 outcome
+put t 3 1
+put t 6 0
+put t 7 0
+end
+
+fn md_sample s view ulong 48 q edit ulong 32 sample ulong to void
+md_terms s q
+put q 12 add 7000 sample
+if eq get s 32 1
+ if eq sample 2
+  put q 13 3500
+ end
+ if eq sample 3
+  put q 13 4500
+ end
+ if eq sample 4
+  put q 15 1
+ end
+ if eq sample 5
+  put q 18 999
+ end
+else
+ if eq sample 2
+  put q 19 7
+ end
+ if eq sample 3
+  put q 11 301
+ end
+ if eq sample 4
+  put q 21 0
+ end
+ if eq sample 5
+  put q 18 999
+ end
+end
+if or lt sample 1 gt sample 6
+ put q 0 0
+end
+end
+
+fn md_outcome s edit ulong 48 fault ulong to ulong
+t = new ulong 32 0
+md_ticket s t 2
+if eq fault 1
+ put t 20 999
+end
+if eq fault 2
+ put t 1 0
+end
+if eq fault 3
+ put t 1 1
+end
+if eq fault 4
+ put t 3 0
+end
+ret md_observe s t
+end
+
+fn md_after s edit ulong 48 verdict ulong which ulong to ulong
+if eq verdict MD_ASK
+ put s 42 which
+end
+if ne verdict MD_GO
+ ret verdict
+end
+put s 43 which
+if eq which 6
+ ret md_lost s
+end
+ret md_outcome s 0
+end
+
+fn md_try s edit ulong 48 which ulong to ulong
+if or lt which 1 gt which 6
+ ret MD_BAD
+end
+q = new ulong 32 0
+md_sample s q which
+rc = md_propose s q
+ret md_after s rc which
+end
+
+note Only these owner actions can release a pending quote.
+note 1 approves exactly what was reviewed, 2 simulates the provider changing it, 0 refuses.
+fn md_choose s edit ulong 48 decision ulong to ulong
+q = new ulong 32 0
+if eq get s 37 0
+ ret MD_NOAUTH
+end
+which = get s 42
+md_sample s q which
+if eq decision 2
+ put q 13 3600
+end
+ok = ulong 0
+if or eq decision 1 eq decision 2
+ ok = ulong 1
+end
+rc = md_review s q get s 44 ok
+ret md_after s rc which
+end
+
+note Button and test dispatch. Tags 1 to 6 are the only proposal actions.
+note 11..13 issue or replace an owner rule. Reset is only available as a new sandbox.
+fn md_command s edit ulong 48 tag ulong to ulong
+if and ge tag 71 le tag 75
+ ret md_recovery s tag
+end
+if and ge tag 1 le tag 6
+ put s 41 tag
+ ret md_try s tag
+end
+if eq tag 11
+ ret md_enable s 3000
+end
+if eq tag 12
+ ret md_enable s 2000
+end
+if eq tag 13
+ ret md_enable s 0
+end
+if eq tag 14
+ ret md_stop s
+end
+if eq tag 15
+ ret md_pause s 1
+end
+if eq tag 16
+ ret md_pause s 0
+end
+if eq tag 17
+ put s 38 MD_END
+ md_clear s
+ ret MD_EXPIRE
+end
+if and ge tag 21 le tag 23
+ ret md_choose s sub tag 21
+end
+if and ge tag 31 le tag 34
+ if not md_hold s
+  ret MD_BAD
+ end
+ ret md_outcome s sub tag 31
+end
+ret MD_BAD
+end
+
+fn md_event s edit ulong 48 tag ulong to ulong
+outcome = md_command s tag
+put s 40 outcome
+ret outcome
+end

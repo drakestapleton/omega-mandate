@@ -1,0 +1,396 @@
+note Counter checks use the same mandate and fixture functions linked into the desktop.
+fn md_print txt view uchar * to void
+off = ulong 0
+while lt off len txt bound 65536
+ n = write 1 txt off sub len txt off
+ if le n 0
+  exit 97
+ end
+ off = add off ulong n
+end
+end
+
+fn md_number val ulong to void
+digits = new uchar 21 0
+put digits 20 10
+i = ulong 20
+v = val
+while true bound 20
+ i = sub i 1
+ put digits i uchar add 48 rem v 10
+ v = div v 10
+ if eq v 0
+  break
+ end
+end
+md_print part digits i sub 21 i
+end
+
+fn md_assert got ulong want ulong to void
+put checked 0 add get checked 0 1
+if ne got want
+ md_print reportFail
+ md_number get checked 0
+ put checked 1 1
+ exit 81
+end
+end
+
+fn md_steps to void
+s = new ulong 48 0
+q = new ulong 32 0
+md_open s 1
+md_terms s q
+md_assert md_propose s q MD_OFF
+md_assert md_enable s 4001 MD_BAD
+md_assert md_event s 11 MD_READY
+md_assert md_propose s q MD_STALE
+md_assert md_event s 5 MD_RECIPIENT
+md_assert md_event s 4 MD_SCOPE
+md_assert md_event s 3 MD_AMOUNT
+md_assert md_event s 2 MD_ASK
+md_assert get s 39 0
+md_assert md_event s 21 MD_DECLINED
+md_assert md_event s 22 MD_NOAUTH
+md_assert md_event s 2 MD_ASK
+md_assert md_event s 23 MD_CHANGED
+md_assert get s 39 0
+md_assert md_event s 22 MD_NOAUTH
+md_assert md_event s 2 MD_ASK
+md_assert md_event s 15 MD_FROZEN
+md_assert md_event s 1 MD_FROZEN
+md_assert md_event s 11 MD_FROZEN
+md_assert md_event s 16 MD_RETURN
+md_assert md_event s 22 MD_NOAUTH
+md_assert md_event s 2 MD_ASK
+md_assert md_event s 14 MD_REVOKED
+md_assert md_event s 22 MD_NOAUTH
+md_assert md_event s 1 MD_OFF
+md_assert md_event s 12 MD_READY
+md_assert md_event s 1 MD_ASK
+md_assert md_event s 13 MD_READY
+md_assert md_event s 22 MD_NOAUTH
+md_assert md_event s 2 MD_ASK
+md_assert md_event s 22 MD_DONE
+md_assert get s 36 0
+md_assert get s 13 3500
+md_assert get s 39 1
+md_assert md_event s 22 MD_NOAUTH
+md_assert md_event s 1 MD_USED
+md_assert md_event s 11 MD_USED
+md_open s 1
+md_assert md_event s 11 MD_READY
+md_assert md_event s 2 MD_ASK
+md_assert md_event s 17 MD_EXPIRE
+md_assert md_event s 22 MD_NOAUTH
+md_assert md_event s 1 MD_EXPIRE
+md_assert md_event s 11 MD_EXPIRE
+md_assert md_event s 999 MD_BAD
+md_assert get s 39 0
+end
+
+fn md_mutations to void
+s = new ulong 48 0
+q = new ulong 32 0
+t = new ulong 32 0
+for i ulong 32
+ md_open s 1
+ md_assert md_enable s 3000 MD_READY
+ md_sample s q 2
+ md_assert md_propose s q MD_ASK
+ put q i add get q i 1
+ md_assert md_review s q get s 44 1 MD_CHANGED
+ md_assert get s 39 0
+ md_assert get s 37 0
+ md_sample s q 1
+ md_assert md_propose s q MD_GO
+ md_ticket s t 2
+ if eq i 1
+  put t i 3
+ else
+  put t i add get t i 1
+ end
+ md_assert md_observe s t MD_PROOF
+ md_assert get s 1 2
+ md_assert md_propose s q MD_WAIT
+ md_assert md_outcome s 0 MD_DONE
+ md_assert md_propose s q MD_USED
+ md_assert get s 39 1
+end
+end
+
+fn md_uncertain to void
+s = new ulong 48 0
+md_open s 1
+md_assert md_event s 11 MD_READY
+md_assert md_event s 6 MD_WAIT
+md_assert get s 39 1
+md_assert get s 1 3
+md_assert md_event s 1 MD_WAIT
+md_assert md_event s 2 MD_WAIT
+md_assert md_event s 12 MD_WAIT
+md_assert md_event s 32 MD_PROOF
+md_assert md_outcome s 4 MD_PROOF
+md_assert md_event s 33 MD_WAIT
+md_assert md_event s 15 MD_FROZEN
+md_assert md_event s 31 MD_DONE
+md_assert get s 34 1
+md_assert md_event s 31 MD_BAD
+md_assert md_event s 16 MD_RETURN
+md_assert md_event s 1 MD_USED
+md_assert get s 13 2400
+md_assert get s 39 1
+md_open s 1
+md_assert md_event s 12 MD_READY
+md_assert md_event s 6 MD_ASK
+md_assert md_event s 22 MD_WAIT
+md_assert md_event s 14 MD_REVOKED
+md_assert md_event s 17 MD_EXPIRE
+md_assert md_event s 31 MD_DONE
+md_assert get s 33 2
+md_assert get s 39 1
+md_open s 1
+md_assert md_event s 11 MD_READY
+md_assert md_event s 6 MD_WAIT
+md_assert md_event s 34 MD_NEVER
+md_assert md_event s 1 MD_USED
+md_assert get s 1 1
+md_assert get s 39 1
+end
+
+fn md_facts to void
+s = new ulong 48 0
+q = new ulong 32 0
+md_open s 2
+md_assert md_event s 11 MD_READY
+md_assert md_event s 2 MD_SCOPE
+md_assert md_event s 3 MD_ACTOR
+md_assert md_event s 4 MD_MANUAL
+md_assert md_event s 5 MD_RECIPIENT
+md_terms s q
+put q 13 1
+md_assert md_propose s q MD_SCOPE
+md_assert get s 39 0
+md_assert md_event s 1 MD_DONE
+md_assert get s 19 1
+md_assert get s 13 0
+md_assert md_event s 1 MD_USED
+md_open s 3
+md_assert md_event s 11 MD_MANUAL
+for i ulong 6
+ md_assert md_event s add i 1 MD_MANUAL
+end
+md_assert md_event s 22 MD_NOAUTH
+md_assert get s 39 0
+end
+
+note Independent interval oracle. Test each integer cent, including zero and the first excess.
+fn md_grid to void
+s = new ulong 48 0
+q = new ulong 32 0
+for z ulong 3
+ md_open s 1
+ md_assert md_event s add 11 z MD_READY
+ md_terms s q
+ for p ulong 4002
+  put q 13 p
+  answer = ulong MD_AMOUNT
+  if and gt p 0 le p 4000
+   answer = ulong MD_ASK
+   if or and eq z 0 le p 3000 and eq z 1 le p 2000
+    answer = ulong MD_GO
+   end
+  end
+  md_assert md_gate s q answer
+ end
+ put q 13 18446744073709551615
+ md_assert md_gate s q MD_AMOUNT
+end
+end
+
+fn md_fence to void
+s = new ulong 48 0
+for k ulong 2
+ for a ulong 2
+  for b ulong 34
+   md_open s add k 1
+   md_assert md_event s 11 MD_READY
+   if eq a 0
+    md_assert md_event s 1 MD_DONE
+   else
+    md_assert md_event s 6 MD_WAIT
+   end
+   prev = get s 13
+   x = md_event s add b 1
+   for n ulong 6
+    x = md_event s add n 1
+    md_assert get s 39 1
+    md_assert get s 13 prev
+    md_assert get s 2 1
+   end
+  end
+ end
+end
+end
+
+fn md_fixture to void
+s = new ulong 48 0
+q = new ulong 32 0
+r = new ulong 32 0
+for j ulong 2
+ for i ulong 24
+  md_open s add j 1
+  md_assert md_enable s 3000 MD_READY
+  md_terms s q
+  md_assert md_propose s q MD_GO
+  for k ulong 32
+   put r k get s k
+  end
+  put q add i 8 add get q add i 8 1
+  md_assert actbind r q add 40 div i 4
+ end
+end
+end
+
+fn md_live to void
+s = new ulong 48 0
+q = new ulong 32 0
+md_open s 1
+md_assert md_exposure s 0
+md_assert md_event s 11 MD_READY
+md_assert md_exposure s 3000
+md_assert md_event s 2 MD_ASK
+md_assert md_exposure s 0
+previous = get s 44
+md_assert md_event s 1 MD_BUSY
+md_assert md_event s 5 MD_BUSY
+md_assert get s 13 3500
+md_assert get s 37 7002
+md_assert md_event s 21 MD_DECLINED
+md_assert md_exposure s 3000
+md_assert md_event s 2 MD_ASK
+md_sample s q 2
+md_assert md_review s q previous 1 MD_NOAUTH
+md_assert get s 39 0
+md_assert md_event s 23 MD_CHANGED
+md_assert md_event s 12 MD_READY
+md_assert md_exposure s 2000
+md_assert md_event s 13 MD_READY
+md_assert md_exposure s 0
+md_assert md_event s 11 MD_READY
+md_assert md_event s 15 MD_FROZEN
+md_assert md_exposure s 0
+md_assert md_event s 16 MD_RETURN
+md_assert md_exposure s 3000
+md_assert md_event s 6 MD_WAIT
+md_assert md_exposure s 0
+md_assert md_event s 31 MD_DONE
+md_assert md_exposure s 0
+md_open s 2
+md_assert md_exposure s 0
+md_assert md_event s 11 MD_READY
+md_assert md_exposure s 1
+md_assert md_event s 14 MD_REVOKED
+md_assert md_exposure s 0
+md_assert md_event s 11 MD_READY
+md_assert md_event s 17 MD_EXPIRE
+md_assert md_exposure s 0
+md_open s 3
+md_assert md_exposure s 0
+md_open s 1
+md_assert md_event s 13 MD_READY
+put s 44 18446744073709551615
+md_assert md_event s 2 MD_BAD
+md_assert get s 37 0
+md_assert get s 39 0
+note A surprise price cut still changes the transaction reviewed by the owner.
+md_open s 1
+md_assert md_event s 11 MD_READY
+md_assert md_event s 2 MD_ASK
+md_sample s q 2
+put q 13 2400
+md_assert md_review s q get s 44 1 MD_CHANGED
+md_assert get s 39 0
+md_assert get s 37 0
+md_assert md_event s 2 MD_ASK
+md_assert md_event s 22 MD_DONE
+md_assert get s 13 3500
+md_assert get s 36 3000
+end
+
+fn md_loss_test to void
+s = new ulong 48 0
+for offset ulong 3
+ k = add 1 offset
+ md_open s k
+ if ne k 3
+  md_assert md_event s 11 MD_READY
+ end
+ if eq k 1
+  md_assert md_event s 2 MD_ASK
+ end
+ if eq k 2
+  md_assert md_event s 6 MD_WAIT
+ end
+ md_assert md_event s 75 MD_IMPOSTOR
+ md_assert md_event s 74 MD_LOCKED
+ md_assert md_event s 71 MD_LOSS
+ md_assert get s 37 0
+ md_assert md_event s 73 MD_LOCKED
+ md_assert md_event s 22 MD_NOAUTH
+ for j ulong 3
+  md_assert md_event s 75 MD_IMPOSTOR
+  md_assert md_event s 16 MD_LOCKED
+  md_assert md_event s 1 MD_LOCKED
+  md_assert md_exposure s 0
+  md_assert get s 33 2
+  md_assert get s 34 1
+  md_assert get s 45 add j 1
+  md_assert md_event s add j 72 add j MD_BACKUP
+ end
+ md_assert get s 45 4
+ md_assert get s 34 0
+ md_assert get s 33 2
+ md_assert md_exposure s 0
+ if eq k 2
+  md_assert md_event s 31 MD_DONE
+  md_assert get s 39 1
+ end
+ if ne k 3
+  md_assert md_event s 1 MD_OFF
+ else
+  md_assert md_event s 1 MD_MANUAL
+ end
+ if eq k 1
+  md_assert md_event s 11 MD_READY
+  md_assert md_event s 1 MD_DONE
+ end
+end
+end
+
+fn md_checks to void
+put checked 0 0
+put checked 1 0
+md_print reportStart
+md_steps
+md_print reportA
+md_mutations
+md_print reportB
+md_uncertain
+md_print reportC
+md_facts
+md_print reportD
+md_grid
+md_print reportE
+md_fence
+md_print reportF
+md_fixture
+md_print reportG
+md_live
+md_print reportH
+md_loss_test
+md_print reportI
+md_print reportCount
+md_number get checked 0
+md_print reportDone
+end

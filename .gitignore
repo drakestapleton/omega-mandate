@@ -1,0 +1,17 @@
+/build/
+/out/
+*.app/
+.DS_Store
+*.log
+*.1pux
+*.1pif
+*.kdbx
+*.key
+*.pem
+*.p12
+.env*
+*.vault
+*.private
+*.txn
+*.tip
+*.sqlite*

@@ -1,0 +1,113 @@
+Halo source reference for Omega Mandate
+b2999fb3e932e1df786cc8423f344fa436bcf1b3
+b2999fb3e932e1df786cc8423f344fa436bcf1b3
+b2999fb3e932e1df786cc8423f344fa436bcf1b3
+## main...origin/main
+omega-halo-a64linux: OK
+omega-halo-client-a64linux: OK
+omega-halo-client-macos: OK
+omega-halo-client-x86linux: OK
+omega-halo-enroll-a64linux: OK
+omega-halo-enroll-x86linux: OK
+omega-halo-exit-a64linux: OK
+omega-halo-exit-x86linux: OK
+omega-halo-macos: OK
+omega-halo-menubar-macos: OK
+omega-halo-omsd-a64linux: OK
+omega-halo-omsd-macos: OK
+omega-halo-omsd-x86linux: OK
+omega-halo-pool-a64linux: OK
+omega-halo-pool-macos: OK
+omega-halo-pool-x86linux: OK
+omega-halo-syncd-a64linux: OK
+omega-halo-syncd-x86linux: OK
+omega-halo-x86linux: OK
+docs/evidence/halo_free_vpn_bench.json: OK
+docs/evidence/halo_free_vpn_bench.txt: OK
+docs/evidence/live_6vm_bazinga_omtn01_receipt.txt: OK
+artifacts/halo_policy_core.oir: OK
+artifacts/lean4_axioms.txt: OK
+artifacts/mutants_killed.tsv: OK
+proofs/HaloPolicyLaw.lean: OK
+docs/evidence/live_m2_6seed_enroll_receipt.txt: OK
+docs/WAIST_V1.md: OK
+docs/ROADMAP.md: OK
+halo.waist.tsv: OK
+artifacts/halo_enroll_policy.oir: OK
+artifacts/lean4_m2_axioms.txt: OK
+artifacts/mutants_m2_killed.tsv: OK
+proofs/HaloEnrollmentLaw.lean: OK
+
+Standalone check of the two Halo source proof files from the revision above.
+Local check with Lean 4.32.2 and -DwarningAsError=true. This check covers each model only. It does not establish a working service, wallet integration or deployment.
+sorry_count: 0
+native_decide_count: 0
+#print axioms: [propext, Classical.choice, Quot.sound]
+broken_model_controls: six policy and six enrollment controls refuted
+
+proofs/HaloPolicyLaw.lean
+'HaloPolicyLaw.omir_identity_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HaloPolicyLaw.smtp_and_invalid_ports_hard_blocked' does not depend on any axioms
+'HaloPolicyLaw.personal_realm_blocks_all_foreign_droids' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HaloPolicyLaw.personal_realm_admits_only_unquarantined_owner_droid' does not depend on any axioms
+'HaloPolicyLaw.wasteful_or_invalid_compute_never_adds_turings' depends on axioms: [propext, Quot.sound]
+'HaloPolicyLaw.wasteful_compute_increments_waste_streak' depends on axioms: [propext, Quot.sound]
+'HaloPolicyLaw.three_wasteful_submissions_quarantine_and_zero_quota' does not depend on any axioms
+'HaloPolicyLaw.positive_turing_monotone_quota' depends on axioms: [propext, Quot.sound]
+'HaloPolicyLaw.positive_turing_unlocks_express_lane' depends on axioms: [propext, Quot.sound]
+'HaloPolicyLaw.hp_fits_cap_exact_iff' depends on axioms: [propext, Quot.sound]
+'HaloPolicyLaw.contributor_immune_to_base_breaker_saturation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HaloPolicyLaw.base_tier_blocked_when_base_breaker_saturated' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HaloPolicyLaw.owner_never_starved_even_when_all_breakers_full' does not depend on any axioms
+'HaloPolicyLaw.quarantined_or_unverified_always_refused' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HaloPolicyLaw.neg_ctrl_01_broken_realm_admits_foreign_refuted' does not depend on any axioms
+'HaloPolicyLaw.neg_ctrl_02_broken_waste_rewards_turings_refuted' does not depend on any axioms
+'HaloPolicyLaw.neg_ctrl_03_broken_shared_breaker_cuts_off_contributor_refuted' does not depend on any axioms
+'HaloPolicyLaw.neg_ctrl_04_broken_smtp_open_refuted' does not depend on any axioms
+'HaloPolicyLaw.neg_ctrl_05_broken_waste_never_quarantines_refuted' does not depend on any axioms
+'HaloPolicyLaw.ompr01_192_layout_disjoint_and_signed' does not depend on any axioms
+'HaloPolicyLaw.omhlv1_192_layout_disjoint_and_signed' does not depend on any axioms
+'HaloPolicyLaw.neg_ctrl_06_broken_ompr01_160_overlap_refuted' does not depend on any axioms
+exit=0
+
+proofs/HaloEnrollmentLaw.lean
+'HaloEnrollmentLaw.hep_omir_identity_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HaloEnrollmentLaw.agile_envelope_unknown_always_refused' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.agile_envelope_canonical_v1_accepted' does not depend on any axioms
+'HaloEnrollmentLaw.agile_envelope_refusal_blocks_submit' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.challenge_replay_or_out_of_window_always_refused' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.challenge_fresh_in_window_accepted' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.challenge_refusal_blocks_submit' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.rate_or_base_cap_exceeded_always_refused' depends on axioms: [propext]
+'HaloEnrollmentLaw.rate_refusal_blocks_base_admission' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.rate_within_limits_accepted' depends on axioms: [propext]
+'HaloEnrollmentLaw.hep_daily_quota_mib_quarantined_zero' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.hep_daily_quota_mib_monotone' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.turing_add_cap_at_least_delta_or_cap' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.express_quota_strictly_beats_base' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.express_promotion_strictly_beats_base_quota' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'HaloEnrollmentLaw.baseline_valid_witness_grants_base_lane_and_5120_mib' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.existing_express_peer_baseline_renewal_preserves_express' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.already_quarantined_peer_never_re_admitted_on_submit' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.invalid_witness_zero_credit_and_increments_strikes' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.invalid_witness_third_strike_triggers_omqt01_quarantine' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.three_consecutive_invalid_witnesses_quarantine_from_zero' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.quarantined_non_owner_never_projected' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.owner_always_preserved_in_sync_projection' does not depend on any axioms
+'HaloEnrollmentLaw.expired_or_denied_lane_non_owner_never_projected' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.valid_unquarantined_peer_projected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'HaloEnrollmentLaw.quarantine_merge_monotonic_and_blocks_projection' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.status_with_ip_or_secret_key_always_refused' depends on axioms: [propext, Quot.sound]
+'HaloEnrollmentLaw.status_clean_zero_pii_accepted' does not depend on any axioms
+'HaloEnrollmentLaw.omsd01_header_entry_and_sig_layout_exact' does not depend on any axioms
+'HaloEnrollmentLaw.omen01_frame_header_and_status_payload_exact' does not depend on any axioms
+'HaloEnrollmentLaw.omqt01_and_ommx01_container_sizes_aligned' does not depend on any axioms
+'HaloEnrollmentLaw.neg_ctrl_replay_bypass' does not depend on any axioms
+'HaloEnrollmentLaw.neg_ctrl_cap_overflow' does not depend on any axioms
+'HaloEnrollmentLaw.neg_ctrl_quarantine_leak' does not depend on any axioms
+'HaloEnrollmentLaw.neg_ctrl_unverified_express' does not depend on any axioms
+'HaloEnrollmentLaw.neg_ctrl_bad_suite_accept' does not depend on any axioms
+'HaloEnrollmentLaw.neg_ctrl_pii_leak' does not depend on any axioms
+exit=0

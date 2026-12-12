@@ -1,0 +1,38 @@
+note Counter checks use the same mandate and fixture functions linked into the desktop.
+fn md_print txt view uchar * to void
+off = ulong 0
+while lt off len txt bound 65536
+ n = write 1 txt off sub len txt off
+ if le n 0
+  exit 97
+ end
+ off = add off ulong n
+end
+end
+
+fn md_number val ulong to void
+digits = new uchar 21 0
+put digits 20 10
+i = ulong 20
+v = val
+while true bound 20
+ i = sub i 1
+ put digits i uchar add 48 rem v 10
+ v = div v 10
+ if eq v 0
+  break
+ end
+end
+md_print part digits i sub 21 i
+end
+
+fn md_assert got ulong want ulong to void
+put checked 0 add get checked 0 1
+if ne got want
+ md_print reportFail
+ md_number get checked 0
+ put checked 1 1
+ exit 81
+end
+end
+

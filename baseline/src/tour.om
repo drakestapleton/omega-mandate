@@ -1,0 +1,138 @@
+fn ui_press tag ulong to void
+if eq get g_press tag 0
+ md_print noControl
+ md_number tag
+ exit 82
+end
+x = umsg1 get g_press tag usl m_press 0
+end
+
+fn ui_expect k ulong code ulong to void
+s = new ulong 48 0
+ui_fetch k s
+md_assert get s 40 code
+end
+
+fn ui_exercise to void
+s = new ulong 48 0
+ui_press 54
+md_assert ui_count 0
+ui_press 61
+ui_press 11
+ui_expect 1 MD_READY
+ui_press 3
+ui_expect 1 MD_AMOUNT
+ui_press 4
+ui_expect 1 MD_SCOPE
+ui_press 5
+ui_expect 1 MD_RECIPIENT
+ui_press 2
+ui_expect 1 MD_ASK
+old = retain_obj get g_press 22
+ui_press 23
+ui_expect 1 MD_CHANGED
+ui_press 2
+x = libback 0 0 0 old 0 0
+x = umsg0 old usl m_rel
+ui_expect 1 MD_ASK
+ui_press 22
+ui_expect 1 MD_DONE
+ui_press 1
+ui_expect 1 MD_USED
+ui_press 57
+md_assert ui_count 9
+md_assert ui_getnum 9 2 MD_USED
+ui_press 91
+md_assert get g_page 2 8
+md_assert ui_getnum 8 6 3500
+ui_press 92
+ui_press 99
+md_assert ui_count 0
+ui_press 12
+ui_press 1
+ui_press 21
+ui_expect 1 MD_DECLINED
+ui_press 13
+ui_press 6
+ui_press 22
+ui_expect 1 MD_WAIT
+ui_press 32
+ui_expect 1 MD_PROOF
+ui_press 33
+ui_expect 1 MD_WAIT
+ui_press 55
+ui_press 61
+ui_press 14
+ui_press 15
+ui_press 31
+ui_expect 1 MD_DONE
+ui_fetch 1 s
+md_assert get s 34 1
+md_assert get s 33 2
+ui_press 52
+ui_press 1
+ui_expect 2 MD_FROZEN
+ui_press 16
+ui_press 11
+ui_press 2
+ui_expect 2 MD_SCOPE
+ui_press 3
+ui_expect 2 MD_ACTOR
+ui_press 5
+ui_expect 2 MD_RECIPIENT
+ui_press 4
+ui_expect 2 MD_MANUAL
+ui_press 1
+ui_expect 2 MD_DONE
+ui_press 53
+ui_press 1
+ui_expect 3 MD_MANUAL
+ui_press 57
+ui_press 58
+ui_press 63
+ui_press 99
+ui_press 52
+ui_press 11
+ui_press 17
+ui_press 1
+ui_expect 2 MD_EXPIRE
+ui_press 99
+ui_press 11
+ui_press 6
+ui_press 34
+ui_expect 1 MD_NEVER
+ui_press 1
+ui_expect 1 MD_USED
+ui_press 57
+ui_press 91
+ui_press 93
+md_assert get g_page 2 4
+ui_press 99
+ui_press 11
+ui_press 6
+ui_press 52
+ui_press 11
+ui_press 56
+ui_press 71
+ui_expect 1 MD_LOSS
+ui_press 75
+ui_expect 3 MD_IMPOSTOR
+md_assert get g_page 3 1
+md_assert get g_press 16 0
+ui_press 72
+ui_press 73
+ui_press 74
+md_assert get g_page 3 4
+ui_fetch 2 s
+md_assert get s 33 2
+md_assert md_exposure s 0
+ui_press 58
+ui_press 61
+ui_press 31
+ui_expect 1 MD_DONE
+ui_press 57
+md_assert ui_getnum ui_count 14 2
+md_assert ui_getnum ui_count 5 3
+md_print totalsApp
+md_number get checked 0
+end

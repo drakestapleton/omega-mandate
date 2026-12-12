@@ -1,0 +1,555 @@
+fn ui_nav y ulong k ulong val view uchar * to void
+bg = ulong C_NAVBG
+if eq get g_page 0 k
+ bg = ulong C_NAV
+ box 9 add y 6 3 22 C_NEON 1
+end
+btn 19 y 180 add k 50 bg nsstr val
+end
+
+fn ui_sidebar to void
+box 0 0 218 FRAME_H C_NIGHT 0
+lab 24 48 38 14 tOmega
+lab 60 54 150 10 tBrand
+lab 26 90 178 11 tDemo
+box 25 130 168 1 C_NAV 0
+lab 25 152 168 11 tAux
+ui_nav 183 1 tFirst
+ui_nav 225 2 tSecond
+ui_nav 267 3 tThird
+lab 25 334 170 11 tOwner
+ui_nav 365 5 tRisk
+ui_nav 407 4 tHist
+ui_nav 449 6 tRecovery
+box 25 496 168 1 C_NAV 0
+if eq get g_page 1 1
+ lab 25 504 181 17 tSuspended
+else
+ lab 25 504 181 17 tFoot
+end
+lab 25 527 179 12 tFake
+lab 25 548 179 12 tNoIO
+btn 19 585 180 99 C_NAV nsstr tClear
+end
+
+fn ui_head title view uchar * detail view uchar * to void
+lab 248 35 594 0 title
+lab 249 81 754 1 detail
+if eq get g_page 1 0
+ btn 851 41 157 15 C_ROSE nsstr tStop
+else
+ if and ge get g_page 3 1 le get g_page 3 3
+  if eq get g_page 0 6
+   lab 851 47 161 8 tInProgress
+  else
+   btn 851 41 157 59 C_GOLD nsstr tDrill
+  end
+ else
+  btn 851 41 157 16 C_GO nsstr tResume
+ end
+end
+end
+
+fn ui_choice s view ulong 48 amt ulong to ulong
+if eq get s 33 1
+ if eq get s 36 amt
+  ret C_GO
+ end
+ ret C_SOFT
+end
+if eq amt 3000
+ ret C_MINT
+end
+ret C_SOFT
+end
+
+fn ui_rules s view ulong 48 to void
+k = get s 32
+card 248 121 760 158
+if eq k 1
+ lab 270 138 340 2 tRuleCap
+ lab 270 164 721 3 tRuleHelp
+ lab 270 241 723 4 tRuleNote
+else
+ lab 270 138 340 2 tRuleCap2
+ lab 270 164 721 3 tRuleHelp2
+ lab 270 241 723 4 tRuleNote2
+end
+label 798 137 203 7 ui_cap s
+if and ne get s 33 2 and eq get s 33 1 or eq get s 39 0 md_hold s
+ btn 876 197 110 14 C_ROSE nsstr tRevoke
+end
+if md_hold s
+ lab 270 202 580 8 tAwait
+ ret
+end
+if ne get s 39 0
+ lab 270 202 594 18 tAlready
+ ret
+end
+if ne get s 34 0
+ if md_recovering s
+  lab 270 202 570 8 tSealed
+ else
+  lab 270 202 570 8 tLocked
+ end
+ ret
+end
+if ge get s 38 MD_END
+ lab 270 202 566 8 tOutdated
+ ret
+end
+if eq k 1
+ btn 270 197 156 11 ui_choice s 3000 nsstr tCap1
+ btn 436 197 156 12 ui_choice s 2000 nsstr tCap2
+ btn 602 197 150 13 ui_choice s 0 nsstr tCap3
+else
+ btn 270 197 177 11 ui_choice s 3000 nsstr tFact
+ if eq get s 33 1
+  btn 457 197 162 17 C_SOFT nsstr tExpiry
+ end
+end
+end
+
+fn ui_tries s view ulong 48 to void
+card 248 297 318 322
+lab 270 316 260 2 tTry
+for i ulong 6
+ t = add i 1
+ fg = ulong C_SOFT
+ if eq get s 41 t
+  fg = ulong C_SOFTBLUE
+ end
+ btn 270 add 349 mul i 43 274 t fg ui_name get s 32 t
+end
+end
+
+fn ui_boxline fill ulong to void
+box 606 349 380 39 fill 8
+end
+
+fn ui_pending s view ulong 48 to void
+ui_boxline C_GOLD
+amount = ui_money get s 13
+label 620 355 356 3 ui_join nsstr tWC amount
+lab 607 400 374 5 tAsk1
+if eq get s 40 MD_BUSY
+ lab 607 424 389 8 tPendingHold
+else
+ lab 607 424 389 4 tAsk2
+end
+btn 606 459 210 22 C_GO ui_join ui_join nsstr tGo amount nsstr tOnce
+btn 828 459 158 21 C_SOFT nsstr tDecline
+box 606 516 380 1 C_LINE 0
+lab 607 528 382 6 tAskNote
+btn 606 558 380 23 C_GOLD nsstr tNewPrice
+end
+
+fn ui_wait s view ulong 48 to void
+ui_boxline C_GOLD
+label 620 356 352 3 ui_status MD_WAIT
+if eq get s 32 1
+ label 607 402 383 5 ui_join nsstr tWC ui_money get s 13
+else
+ lab 607 402 385 5 tOnlyScope
+end
+if eq get s 40 MD_PROOF
+ lab 607 425 385 9 tRecheck
+else
+ lab 607 425 385 4 tNoRetry
+end
+lab 607 469 377 6 tResolve
+btn 606 502 190 31 C_MINT nsstr tMatch
+btn 806 502 180 34 C_SOFT nsstr tReject
+btn 606 551 190 32 C_ROSE nsstr tMismatch
+btn 806 551 180 33 C_SOFT nsstr tStill
+end
+
+fn ui_info s view ulong 48 to void
+rc = get s 40
+k = get s 32
+color = ulong C_ROSE
+if or eq rc MD_DONE eq rc MD_READY
+ color = ulong C_MINT
+end
+if or eq rc MD_GO or eq rc MD_RETURN eq rc MD_DECLINED
+ color = ulong C_SOFTBLUE
+end
+if or eq rc MD_EXPIRE or eq rc MD_CHANGED eq rc MD_FROZEN
+ color = ulong C_GOLD
+end
+ui_boxline color
+label 620 355 356 3 ui_status rc
+if eq rc MD_DONE
+ label 607 405 390 5 ui_outcome s
+ if eq k 1
+  lab 607 431 385 4 tDomainDone
+ else
+  lab 607 431 385 4 tMemberDone
+ end
+else
+ label 607 405 390 5 ui_reason rc k
+ if eq rc MD_GO
+  lab 607 431 385 4 tEmpty3
+ else
+  if eq rc MD_CHANGED
+   lab 607 431 385 4 tOrder2
+  else
+   if eq rc MD_NEVER
+    lab 607 431 385 4 tAgain
+   else
+    if ne get s 39 0
+     lab 607 431 385 4 tNothingNew
+    else
+     if eq rc MD_READY
+      lab 607 431 385 4 tPrivate
+     else
+      if ne rc MD_DECLINED
+       lab 607 431 385 4 tDenied2
+      else
+       lab 607 431 385 4 tWhich
+      end
+     end
+    end
+   end
+  end
+ end
+end
+box 606 477 380 1 C_LINE 0
+if eq rc MD_GO
+ lab 607 497 369 6 tHowTo
+ if eq k 1
+  lab 607 521 378 7 tHowTo2
+ else
+  lab 607 521 378 7 tHowTo3
+ end
+else
+ lab 607 497 368 6 tProvider
+ label 607 521 390 4 ui_outcome s
+end
+btn 606 561 163 57 C_SOFT nsstr tSee
+btn 779 561 207 58 C_MINT nsstr tView
+end
+
+fn ui_screen s view ulong 48 to void
+if eq get s 32 1
+ ui_head tTitle tDesc
+else
+ ui_head tTitle2 tDesc2
+end
+ui_rules s
+ui_tries s
+card 584 297 424 322
+lab 606 316 360 2 tResult
+if ne get s 37 0
+ ui_pending s
+ ret
+end
+if md_hold s
+ ui_wait s
+ ret
+end
+ui_info s
+end
+
+fn ui_legacy s view ulong 48 to void
+ui_head tTitle3 tDesc3
+card 248 121 760 135
+lab 270 140 670 2 tH1
+lab 270 168 703 3 tH1a
+lab 270 205 719 4 tH1b
+card 248 272 760 153
+lab 270 291 697 2 tH2
+lab 270 318 704 3 tH2a
+lab 270 353 710 4 tH2b
+lab 270 379 705 7 tH2c
+card 248 441 760 178
+lab 270 460 642 2 tH3
+lab 270 486 702 3 tH3a
+lab 270 516 716 4 tH3b
+btn 270 559 173 1 C_SOFT nsstr tH3d
+if ne get s 41 0
+ if eq get s 34 1
+  lab 462 564 350 8 tH4
+ else
+  lab 462 564 355 9 tH3e
+ end
+ btn 843 559 142 57 C_MINT nsstr tSee
+else
+ lab 462 564 425 18 tH3f
+end
+end
+
+fn ui_exposure s edit ulong 48 k ulong y ulong to void
+ui_fetch k s
+amount = md_exposure s
+jump = nsstr tRead
+if md_hold s
+ jump = nsstr tCheck
+end
+if ne get s 37 0
+ jump = nsstr tReview
+end
+card 248 y 760 118
+if eq k 1
+ lab 270 add y 13 325 2 tRisk10
+ lab 270 add y 39 470 3 tHead1
+ if md_hold s
+  label 270 add y 78 536 8 ui_join nsstr tWaitAmount ui_money get s 13
+ else
+  if ne get s 37 0
+   lab 270 add y 78 520 8 tRisk1q
+  else
+   if eq amount 0
+    lab 270 add y 78 530 4 tLongZero
+   else
+    lab 270 add y 78 527 4 tRiskOne
+   end
+  end
+ end
+ label 832 add y 16 156 13 ui_money amount
+end
+if eq k 2
+ lab 270 add y 13 384 2 tRisk20
+ lab 270 add y 39 470 3 tHead2
+ if md_hold s
+  lab 270 add y 78 516 8 tStillFact
+ else
+  if eq amount 1
+   lab 270 add y 78 540 4 tR2b
+  else
+   lab 270 add y 78 545 4 tR2a
+  end
+ end
+ if eq amount 0
+  lab 832 add y 16 160 13 tADN
+ else
+  lab 832 add y 16 160 13 tADR
+ end
+end
+if eq k 3
+ lab 270 add y 13 335 2 tRisk30
+ lab 270 add y 39 470 3 tHead3
+ lab 270 add y 78 536 4 tShowNone
+ lab 832 add y 16 160 13 tADN
+ jump = nsstr tOpenOwner
+end
+btn 830 add y 63 156 add k 60 C_SOFT jump
+end
+
+fn ui_risk to void
+s = new ulong 48 0
+ui_head tTitle5 tDesc5
+ui_exposure s 1 121
+ui_exposure s 2 251
+ui_exposure s 3 381
+box 248 516 760 103 C_NAV 14
+lab 270 527 714 15 tR4
+lab 270 555 709 12 tR4a
+lab 270 578 709 12 tRBody
+end
+
+fn ui_applic k ulong to ulong
+if eq k 1
+ ret nsstr tAction1
+end
+if eq k 2
+ ret nsstr tAction2
+end
+if eq k 3
+ ret nsstr tAction3
+end
+ret nsstr tControl
+end
+
+fn ui_history to void
+ui_head tTitle4 tDesc4
+s = new ulong 48 0
+n = get g_page 2
+count = ui_count
+if or eq n 0 gt n count
+ card 248 121 760 241
+ lab 274 152 616 2 tEventLive
+ lab 274 190 627 13 tNothingYet
+ lab 274 233 679 4 tStart
+ btn 274 289 190 61 C_MINT nsstr tFirst
+ ret
+end
+ui_loadlog n s
+k = get s 32
+tag = ui_getnum n 1
+rc = get s 40
+v = ui_join ui_join nsstr tEvent ui_str n ui_join nsstr tOf ui_str count
+label 250 136 282 2 v
+if gt n 1
+ btn 648 126 113 91 C_WHITE nsstr tOlder
+end
+if lt n count
+ btn 772 126 113 92 C_WHITE nsstr tNewer
+ btn 896 126 112 93 C_MINT nsstr tLatest
+end
+card 248 177 760 357
+lab 270 197 274 6 tBy
+lab 698 197 281 6 tDemoReceipt
+label 270 225 702 3 ui_event_name k tag
+lab 270 266 389 6 tScope
+label 270 287 677 5 ui_applic k
+box 270 324 715 1 C_LINE 0
+lab 270 341 418 6 tDecision
+lab 680 341 282 6 tProvider
+label 270 364 390 3 ui_status rc
+if eq k 0
+ lab 680 365 286 5 tGlobal
+ if ge tag 71
+  label 270 393 684 4 ui_reason rc k
+ else
+  if eq tag 16
+   lab 270 393 684 4 tDoesNot
+  else
+   lab 270 393 684 4 tReal
+  end
+ end
+else
+ if and eq k 2 eq get s 1 4
+  lab 680 365 293 7 tConfirmed
+ else
+  label 680 365 300 5 ui_outcome s
+ end
+ if eq rc MD_DONE
+  if eq tag 31
+   lab 270 393 701 4 tLogReconcile
+  else
+   if eq tag 22
+    lab 270 393 701 4 tLogException
+   else
+    lab 270 393 701 4 tLogAllow
+   end
+  end
+ else
+  if eq rc MD_ASK
+   label 270 393 702 8 ui_join nsstr tQuoted ui_money get s 13
+  else
+   label 270 393 697 4 ui_reason rc k
+  end
+ end
+end
+box 270 432 715 1 C_LINE 0
+if and ne k 0 ne k 3
+ lab 270 448 324 6 tHow
+ label 270 473 365 7 ui_cap s
+ detail = ui_join nsstr tRuleVer ui_str get s 35
+ if ne get s 39 0
+  detail = ui_join nsstr tRuleThen ui_str get s 4
+ end
+ if and ne get s 44 0 or ne get s 37 0 and ge tag 21 le tag 23
+  detail = ui_join detail ui_join nsstr tReviewNum ui_str get s 44
+ end
+ label 664 450 325 6 detail
+ if ne get s 12 0
+  label 664 476 300 22 ui_join nsstr tQuote ui_str get s 12
+ end
+else
+ if eq k 0
+  if ge tag 71
+   lab 270 464 679 5 tSims
+  else
+   lab 270 464 679 5 tSideEffect
+  end
+ else
+  lab 270 464 681 5 tShowNone
+ end
+end
+lab 250 546 733 19 tReadOnly
+if ne k 0
+ btn 248 584 168 add 60 k C_MINT nsstr tNavTask
+end
+btn 801 584 207 58 C_SOFTBLUE nsstr tView
+end
+
+fn ui_acct k ulong y ulong nm view uchar * method view uchar * to void
+s = new ulong 48 0
+ui_fetch k s
+lab 270 y 180 5 nm
+lab 474 y 254 4 method
+label 757 y 230 7 ui_cap s
+end
+
+fn ui_drill to void
+ui_head tTitle6 tDesc6
+stage = get g_page 3
+card 248 121 760 183
+lab 270 139 177 2 tCreds
+lab 474 139 238 2 tMethod
+lab 757 139 223 2 tNewAct
+ui_acct 1 174 tCredOne tCredOneKind
+box 270 202 715 1 C_LINE 0
+ui_acct 2 214 tCredTwo tCredTwoKind
+box 270 242 715 1 C_LINE 0
+ui_acct 3 254 tCredThird tCredThirdKind
+card 248 320 760 299
+lab 270 341 597 2 tDrillMeta
+if eq stage 0
+ lab 270 371 708 13 tLoss1
+ lab 270 413 715 4 tLoss2
+ lab 270 438 717 4 tLoss3
+ btn 270 481 228 71 C_ROSE nsstr tTryLostDevice
+end
+if eq stage 1
+ lab 270 371 704 13 tNewDevice
+ lab 270 413 713 4 tNewDevice1
+ lab 270 438 708 4 tNewDevice2
+ btn 270 481 228 72 C_GO nsstr tTryOther
+end
+if eq stage 2
+ lab 270 371 695 13 tEndSession
+ lab 270 413 705 4 tEndSession1
+ lab 270 438 711 4 tEndSession2
+ btn 270 481 228 73 C_GO nsstr tTryRevoke
+end
+if eq stage 3
+ lab 270 371 704 13 tRecoverStep
+ lab 270 413 712 4 tRecoverStep1
+ lab 270 438 708 4 tRecoverStep2
+ btn 270 481 228 74 C_GO nsstr tTryFinish
+end
+if eq stage 4
+ lab 270 371 703 13 tAfterRecover
+ lab 270 413 715 4 tAfterRecover1
+ lab 270 438 713 4 tAfterRecover2
+ btn 270 481 228 58 C_MINT nsstr tView
+end
+btn 511 481 205 75 C_SOFT nsstr tTryBad
+btn 837 481 147 57 C_SOFT nsstr tSee
+box 270 539 714 1 C_LINE 0
+if eq get g_page 4 MD_IMPOSTOR
+ lab 270 565 704 9 tDenyRec
+else
+ lab 270 565 704 18 tCanTest
+end
+end
+
+fn ui_redraw to void
+ui_root
+ui_sidebar
+k = get g_page 0
+s = new ulong 48 0
+if le k 3
+ ui_fetch k s
+ if eq k 3
+  ui_legacy s
+ else
+  ui_screen s
+ end
+else
+ if eq k 4
+  ui_history
+ else
+  if eq k 6
+   ui_drill
+  else
+   ui_risk
+  end
+ end
+end
+ui_show
+end

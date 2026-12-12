@@ -1,0 +1,23 @@
+case	precondition	input	expected	forbidden
+N01	no rule	ordinary quote	deny	implicit permission
+N02	3000 cents	exactly 3000	reserve	second attempt
+N03	3000 cents	3001	owner review	commit
+N04	3000 cents	4000	owner review	change automatic limit
+N05	3000 cents	4001	deny	approve once
+N06	3500 reviewed	cheaper replacement	invalidate	commit
+N07	3500 reviewed	more expensive replacement	invalidate	commit
+N08	active	another actor, scope, audience or payee	deny	commit
+N09	active	unknown version or extra data	deny	partial parse
+N10	reserved	restart	preserve reservation	second hold
+N11	provider accepted	reply lost	unknown and held	blind retry
+N12	pending	pause then verified receipt	resolve only prior occurrence	new dispatch
+N13	5000 cents shared	two concurrent 3000 cent proposals	at most one hold	overspend
+N14	accepted	duplicate observation	no extra effect	double debit
+N15	rolled back or damaged log	restart	stop on detectable mismatch	new allowance
+N16	owner lost	droid tries recovery	deny	grant revival
+N17	membership	request extra field	deny	release more information
+N18	Halo Base	eligible exact submission	one isolated grant	public admission
+N19	Halo Base	changed challenge, scope, stale or repeated work	no extra grant	promotion
+N20	unscoped service	session request	human handoff	transfer of reusable session
+N21	service unable to confirm	abandon operation	preserve uncertainty	unverified release
+N22	pending review	decline	clear pending	cost or reapproval without new request
