@@ -1,0 +1,21 @@
+owner|0|OM1 setup
+scout|20|OM1 allow 0 0 3000 0
+owner|0|OM1 allow 0 0 3000 0
+scout|0|OM1 propose 1 0 3500 0
+owner|0|OM1 status
+owner|0|OM1 approve 2 0 3500 2
+provider|30|OM1 accept 3 0 3501 0
+provider|0|OM1 accept 3 0 3500 0
+broker|0|OM1 lost 4 0 3500 0
+owner|0|OM1 status
+scout|20|OM1 propose 5 0 3500 0
+provider|40|OM1 accept 5 0 3500 0
+owner|0|OM1 pause 5 0 0 0
+broker|0|OM1 observe 6 0 3500 0
+owner|0|OM1 status
+provider|0|OM1 capture 7 0 3500 0
+provider|40|OM1 capture 8 0 3500 0
+provider|0|OM1 fulfill 8 0 3500 0
+provider|0|OM1 dispute 9 0 3500 0
+provider|0|OM1 refund 10 0 3500 0
+owner|0|OM1 status

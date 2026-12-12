@@ -241,3 +241,5 @@ check-restart: $(addprefix $(OUT)/,backstop scout broker provider audit owner)
 	  (cd together && timeout 30 "$$bin/backstop") >blind; printf 'verified prior observation\n1\n0\n0\n' >expected; cmp blind expected; \
 	  if (cd together/run-001 && timeout 10 "$$bin/audit" <../../prior) >mismatch; then exit 1; else test "$$?" = 30; fi; \
 	  echo "LIMIT two local copies rolled back together. An external checkpoint detected the loss."
+
+include tests/process/check.mk
