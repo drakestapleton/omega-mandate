@@ -125,6 +125,13 @@ for i ulong 32
   ret P_OUTSIDE
  end
 end
+note There is only one pre-attested fixture per nonfinancial job. A new
+note generation or replacement actor must obtain a new proof before reserving.
+if ge get s 32 2
+ if or ne get s 35 2 ne get s 34 add 301 get s 32
+  ret P_INELIGIBLE
+ end
+end
 if gt amount get s 36
  ret P_REVIEW
 end

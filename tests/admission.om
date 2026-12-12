@@ -158,6 +158,10 @@ p_offer p e 2 0
 put e 1 303
 a_untouched p e
 p_offer p e 2 0
+md_assert p_step p e P_INELIGIBLE
+md_assert p_remaining p 2 0
+a_begin p 2 0
+p_offer p e 2 0
 md_assert p_step p e P_HELD
 p_header e p P_OWNER P_PAUSE 0 0
 md_assert p_step p e P_CHANGED

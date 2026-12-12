@@ -1,0 +1,52 @@
+note Conformance transcripts for a local test realm only.
+note None of these public fixtures may be accepted by a production issuer.
+text h_magic "OMEN01"
+text h_lease "OMHLV1"
+text h_cert "OMPR01"
+text h_chal_dom "OMEN01-CHAL-V1"
+text h_sub_dom "OMEN01-SUB-V1"
+text h_cert_dom "OMPR01-REALM-V1"
+text h_lease_dom "OMHLV1-LEASE-V1"
+text h_intent_dom "MANDATE-EXAMPLE-INTENT-V1"
+text h_result_dom "MANDATE-EXAMPLE-RESULT-V1"
+text h_claim_dom "MANDATE-EXAMPLE-FACT-V1"
+text h_claim "reader.example|member=yes|actor=303|purpose=entry|nonce=42"
+text h_nonce "PRIVATE-TEST-001"
+
+fn h_short a view uchar * i ulong to ulong
+ret or ulong get a i shl ulong get a add i 1 8
+end
+
+fn h_prefix m edit uchar 65536 dom view uchar * payload view uchar * to ulong
+for i ulong len dom bound 64
+ put m i get dom i
+end
+put m len dom 0
+off = add 1 len dom
+for j ulong len payload bound 1024
+ put m add off j get payload j
+end
+ret add off len payload
+end
+
+fn h_commit body edit uchar 288 q view ulong 32 transcript view uchar * to void
+for i ulong 32
+ j_word body mul i 8 get q i
+end
+for j ulong len transcript bound 821
+ put sh_dat j get transcript j
+end
+sh_all len transcript
+for i ulong 32
+ put body add 256 i get sh_dig i
+end
+end
+
+fn h_challenge body edit uchar 70 droid view uchar 32 challenge view uchar * to void
+for i ulong 32
+ put body i get droid i
+end
+for i ulong 38
+ put body add i 32 get challenge i
+end
+end

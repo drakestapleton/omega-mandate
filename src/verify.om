@@ -1,0 +1,249 @@
+note Private, verification-only example. Pinned public values and fixed
+note synthesized OMEN01 frames. Never read a real credential or contact an exit.
+fn h_digit x uchar to ulong
+if and ge x 48 le x 57
+ ret sub ulong x 48
+end
+if and ge x 97 le x 102
+ ret sub ulong x 87
+end
+ret 16
+end
+
+fn h_unpack src view uchar * output edit uchar * to bool
+if ne len src mul 2 len output
+ ret false
+end
+for i ulong len output bound 1024
+ a = h_digit get src mul 2 i
+ b = h_digit get src add 1 mul 2 i
+ if or gt a 15 gt b 15
+  ret false
+ end
+ put output i uchar or shl a 4 b
+end
+ret true
+end
+
+fn h_verify pk view uchar 32 dom view uchar * body view uchar * sig view uchar 64 to bool
+m = new uchar 65536 0
+n = h_prefix m dom body
+ret eq edverify pk m n sig 0 1
+end
+
+fn h_pick_sig b view uchar 821 off ulong sig edit uchar 64 to void
+for i ulong 64
+ put sig i get b add off i
+end
+end
+
+fn h_pin b view uchar * magic view uchar * to bool
+if lt len b len magic
+ ret false
+end
+ret j_equal part b 0 len magic magic
+end
+
+fn h_frame b view uchar * tag ulong to bool
+if lt len b 16
+ ret false
+end
+if not h_pin b h_magic
+ ret false
+end
+if ne hep_envelope_ok h_short b 6 h_short b 8 h_short b 10 1
+ ret false
+end
+ret and eq h_short b 12 tag eq h_short b 14 sub len b 16
+end
+
+fn h_chal_check b view uchar 821 actor view uchar 32 issuer view uchar 32 tick ulong to bool
+if not h_frame part b 0 118 2
+ ret false
+end
+if not j_equal part b 16 16 h_nonce
+ ret false
+end
+if or ne h_short b 32 1 or ne h_short b 34 29 ne h_short b 36 300
+ ret false
+end
+if ne hep_challenge_ok tick j_readword b 38 j_readword b 46 0 1
+ ret false
+end
+c = new uchar 70 0
+h_challenge c actor part b 16 38
+sig = new uchar 64 0
+h_pick_sig b 54 sig
+ret h_verify issuer h_chal_dom c sig
+end
+
+fn h_witness b view uchar 821 to bool
+nc = new uchar 16 0
+wit = new uchar 2048 0
+for i ulong 16
+ put nc i get b add 16 i
+end
+for i ulong 45
+ put wit i get b add 200 i
+end
+ok = hs_verify_shard 1 29 300 nc wit 45
+if ne ok 1
+ ret false
+end
+rate = hep_rate_ok 0 0 HEP_DEFAULT_MAX_PFX HEP_DEFAULT_MAX_BASE
+hep_peer_set 0 0
+if ne hep_eval_submit 1 1 rate ok 0 0 HEP_RC_OK_BASE
+ ret false
+end
+ret and eq get hep_out 2 1 and eq get hep_out 3 5120 eq get hep_out 4 0
+end
+
+fn h_sub_check b view uchar 821 actor view uchar 32 to bool
+if not h_frame part b 118 191 3
+ ret false
+end
+if not j_equal part b 134 32 actor
+ ret false
+end
+for i ulong 22
+ if ne get b add 166 i get b add 16 i
+  ret false
+ end
+end
+if or ne j_readword b 188 0 or ne h_short b 196 0 ne h_short b 198 45
+ ret false
+end
+sig = new uchar 64 0
+h_pick_sig b 245 sig
+if not h_verify actor h_sub_dom part b 134 111 sig
+ ret false
+end
+ret h_witness b
+end
+
+fn h_cert_check b view uchar 821 actor view uchar 32 owner view uchar 32 to bool
+if not h_pin part b 309 192 h_cert
+ ret false
+end
+if ne h_short b 315 1
+ ret false
+end
+if not j_equal part b 317 32 actor
+ ret false
+end
+if not j_equal part b 349 32 owner
+ ret false
+end
+for j ulong 56
+ if ne get b add 381 j 0
+  ret false
+ end
+end
+sig = new uchar 64 0
+h_pick_sig b 437 sig
+ret h_verify owner h_cert_dom part b 309 128 sig
+end
+
+fn h_lease_check b view uchar 821 actor view uchar 32 issuer view uchar 32 tick ulong to bool
+if not h_pin part b 501 192 h_lease
+ ret false
+end
+if ne h_short b 507 1
+ ret false
+end
+if not j_equal part b 509 32 actor
+ ret false
+end
+if not j_equal part b 541 32 issuer
+ ret false
+end
+if or gt j_readword b 573 tick lt j_readword b 581 tick
+ ret false
+end
+if or ne j_readword b 597 5120 ne j_readword b 605 1
+ ret false
+end
+if or ne j_readword b 589 0 or ne j_readword b 613 0 ne j_readword b 621 0
+ ret false
+end
+sig = new uchar 64 0
+h_pick_sig b 629 sig
+ret h_verify issuer h_lease_dom part b 501 128 sig
+end
+
+fn h_bind b view uchar 821 q view ulong 32 owner view uchar 32 issuer view uchar 32 to bool
+body = new uchar 288 0
+h_commit body q part b 0 501
+sig = new uchar 64 0
+h_pick_sig b 693 sig
+if not h_verify owner h_intent_dom body sig
+ ret false
+end
+h_commit body q part b 0 757
+h_pick_sig b 757 sig
+ret h_verify issuer h_result_dom body sig
+end
+
+note The proof gate is independent of the actor's stated role and the
+note submitted value. A valid network lease on its own is insufficient.
+fn h_validate b view uchar 821 q view ulong 32 tick ulong to bool
+actor = new uchar 32 0
+owner = new uchar 32 0
+issuer = new uchar 32 0
+if not h_unpack h_public_droid actor
+ ret false
+end
+if not h_unpack h_public_owner owner
+ ret false
+end
+if not h_unpack h_public_service issuer
+ ret false
+end
+if not h_chal_check b actor issuer tick
+ ret false
+end
+if not h_sub_check b actor
+ ret false
+end
+if not h_cert_check b actor owner
+ ret false
+end
+if not h_lease_check b actor issuer tick
+ ret false
+end
+ret h_bind b q owner issuer
+end
+
+fn h_fact_ok q view ulong 32 claim view uchar * to bool
+pk = new uchar 32 0
+sg = new uchar 64 0
+body = new uchar 288 0
+if or ne get q 19 1 ne get q 8 2
+ ret false
+end
+if not h_unpack h_public_issuer pk
+ ret false
+end
+if not h_unpack h_fact sg
+ ret false
+end
+h_commit body q claim
+ret h_verify pk h_claim_dom body sg
+end
+
+fn p_profile_ok q view ulong 32 tick ulong to bool
+if or eq tick 0 ge tick P_UNTIL
+ ret false
+end
+if eq get q 8 2
+ ret h_fact_ok q h_claim
+end
+if ne get q 8 3
+ ret false
+end
+b = new uchar 821 0
+if not h_unpack h_transcript b
+ ret false
+end
+ret h_validate b q tick
+end

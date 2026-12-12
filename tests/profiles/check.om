@@ -1,0 +1,103 @@
+text hpPass "OK signed private Halo Base transcript, membership, replay and change controls\n"
+text hpRetry "reader.example|member=yes|actor=303|purpose=entry|nonce=43"
+text hpExtra "reader.example|member=yes|actor=303|purpose=entry|nonce=42|address"
+fn hp_assert pass bool to void
+if pass
+ md_assert 1 1
+else
+ md_assert 0 1
+end
+end
+
+fn hp_invoke p edit ulong 272 slot ulong to void
+e = new ulong 40 0
+p_header e p P_OWNER P_ALLOW slot 0
+md_assert p_step p e P_CHANGED
+p_offer p e slot 0
+md_assert p_step p e P_HELD
+p_bound p e add 601 slot P_ACCEPT slot
+md_assert p_step p e P_APPLIED
+p_bound p e add 601 slot P_ACCEPT slot
+md_assert p_step p e P_REPLAY
+p_bound p e P_BROKER P_LOST slot
+md_assert p_step p e P_UNCERTAIN
+p_bound p e P_BROKER P_OBSERVE slot
+md_assert p_step p e P_COMMITTED
+p_offer p e slot 0
+md_assert p_step p e P_USED
+end
+
+fn hp_data p view ulong 272 q edit ulong 32 slot ulong to void
+e = new ulong 40 0
+p_bound p e P_BROKER P_OBSERVE slot
+p_body e q
+end
+
+fn hp_tamper b edit uchar 821 q view ulong 32 pos ulong to void
+v = get b pos
+put b pos xor v 1
+hp_assert not h_validate b q 1
+put b pos v
+end
+
+fn main to int
+p = new ulong 272 0
+b = new uchar 821 0
+q = new ulong 32 0
+p_start p
+hp_invoke p 2
+hp_data p q 2
+hp_assert h_fact_ok q h_claim
+hp_assert not h_fact_ok q hpRetry
+hp_assert not h_fact_ok q hpExtra
+put q 19 7
+hp_assert not h_fact_ok q h_claim
+put q 19 1
+put q 23 111
+hp_assert not h_fact_ok q h_claim
+hp_invoke p 3
+hp_data p q 3
+hp_assert h_unpack h_transcript b
+hp_assert h_validate b q 99
+hp_assert not h_validate b q 100
+hp_assert not h_validate b q 0
+hp_tamper b q 0
+hp_tamper b q 8
+hp_tamper b q 14
+hp_tamper b q 16
+hp_tamper b q 33
+hp_tamper b q 54
+hp_tamper b q 134
+hp_tamper b q 166
+hp_tamper b q 188
+hp_tamper b q 196
+hp_tamper b q 198
+hp_tamper b q 200
+hp_tamper b q 244
+hp_tamper b q 245
+hp_tamper b q 317
+hp_tamper b q 349
+hp_tamper b q 436
+hp_tamper b q 437
+hp_tamper b q 509
+hp_tamper b q 597
+hp_tamper b q 605
+hp_tamper b q 629
+hp_tamper b q 693
+hp_tamper b q 757
+hp_tamper b q 820
+put b 223 0
+hp_assert not h_witness b
+hp_assert h_unpack h_transcript b
+for i ulong 32
+ v = get q i
+ put q i xor v 1
+ hp_assert not h_validate b q 1
+ put q i v
+end
+md_assert p_total p false 0
+md_assert p_total p true 0
+md_print hpPass
+md_number get checked 0
+ret 0
+end

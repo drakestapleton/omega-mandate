@@ -1,0 +1,179 @@
+note TEST ONLY. Public byte counters deliberately replace all secret material.
+note No random generation, user data, credentials, live signing or output of a seed.
+note The released runtime includes only the fixed public transcript and verification.
+text sampleOne "text h_public_owner \""
+text sampleTwo "text h_public_droid \""
+text sampleThree "text h_public_service \""
+text sampleFour "text h_public_issuer \""
+text sampleFive "text h_transcript \""
+text sampleSix "text h_fact \""
+text sampleEnd "\"\n"
+fn t_publish title view uchar * b view uchar * to void
+linebuf = new uchar 1642 0
+for i ulong len b bound 821
+ v = uint get b i
+ put linebuf mul i 2 sh_hexd shr v 4
+ put linebuf add 1 mul i 2 sh_hexd and v 15
+end
+md_print title
+md_print part linebuf 0 mul 2 len b
+md_print sampleEnd
+end
+
+fn t_pattern buf edit uchar 32 offset ulong to void
+for i ulong 32
+ put buf i uchar add i offset
+end
+end
+
+fn t_public tag ulong pk edit uchar 32 to void
+testinput = new uchar 32 0
+t_pattern testinput tag
+ues_pubkey testinput pk
+end
+
+fn t_identity tag ulong title view uchar * to void
+pub = new uchar 32 0
+t_public tag pub
+t_publish title pub
+end
+
+fn t_attest tag ulong dom view uchar * data view uchar * sig edit uchar 64 to void
+buf = new uchar 65536 0
+testinput = new uchar 32 0
+pub = new uchar 32 0
+t_pattern testinput tag
+t_public tag pub
+n = h_prefix buf dom data
+ues_sign testinput buf n sig
+if ne edverify pub buf n sig 0 1
+ exit 71
+end
+end
+
+fn t_put b edit uchar 821 pos ulong data view uchar * to void
+for i ulong len data bound 128
+ put b add pos i get data i
+end
+end
+
+fn t_head b edit uchar 821 off ulong kind uchar sz uchar to void
+t_put b off h_magic
+put b add off 6 1
+put b add off 8 1
+put b add off 10 1
+put b add off 12 kind
+put b add off 14 sz
+end
+
+fn t_chal b edit uchar 821 pk view uchar 32 to void
+t_head b 0 2 102
+t_put b 16 h_nonce
+put b 32 1
+put b 34 29
+put b 36 44
+put b 37 1
+j_word b 38 1
+j_word b 46 99
+body = new uchar 70 0
+sig = new uchar 64 0
+h_challenge body pk part b 16 38
+t_attest 65 h_chal_dom body sig
+t_put b 54 sig
+end
+
+fn t_submit b edit uchar 821 pk view uchar 32 to void
+nonce = new uchar 16 0
+wit = new uchar 2048 0
+for i ulong 16
+ put nonce i get b add 16 i
+end
+n = hs_solve_shard 1 29 300 nonce wit 2048
+if ne n 45
+ exit 72
+end
+if ne hs_verify_shard 1 29 300 nonce wit n 1
+ exit 73
+end
+t_head b 118 3 175
+t_put b 134 pk
+for j ulong 22
+ put b add 166 j get b add 16 j
+end
+put b 198 uchar n
+t_put b 200 part wit 0 n
+sig = new uchar 64 0
+t_attest 33 h_sub_dom part b 134 111 sig
+t_put b 245 sig
+end
+
+fn t_credentials b edit uchar 821 pk view uchar 32 to void
+id = new uchar 32 0
+sig = new uchar 64 0
+t_public 1 id
+t_put b 309 h_cert
+put b 315 1
+t_put b 317 pk
+t_put b 349 id
+t_attest 1 h_cert_dom part b 309 128 sig
+t_put b 437 sig
+t_public 65 id
+t_put b 501 h_lease
+put b 507 1
+t_put b 509 pk
+t_put b 541 id
+j_word b 573 1
+j_word b 581 99
+j_word b 597 5120
+j_word b 605 1
+t_attest 65 h_lease_dom part b 501 128 sig
+t_put b 629 sig
+end
+
+fn t_contract slot ulong q edit ulong 32 to void
+s = new ulong 64 0
+put s 32 slot
+put s 34 add 301 slot
+put s 35 2
+p_quote s q 0
+end
+
+fn t_owner b edit uchar 821 to void
+q = new ulong 32 0
+body = new uchar 288 0
+sig = new uchar 64 0
+t_contract 3 q
+h_commit body q part b 0 501
+t_attest 1 h_intent_dom body sig
+t_put b 693 sig
+h_commit body q part b 0 757
+t_attest 65 h_result_dom body sig
+t_put b 757 sig
+end
+
+fn t_fact to void
+q = new ulong 32 0
+body = new uchar 288 0
+sig = new uchar 64 0
+t_contract 2 q
+h_commit body q h_claim
+t_attest 97 h_claim_dom body sig
+t_publish sampleSix sig
+end
+
+fn main to int
+b = new uchar 821 0
+pk = new uchar 32 0
+t_public 33 pk
+t_chal b pk
+t_submit b pk
+t_credentials b pk
+t_owner b
+t_identity 1 sampleOne
+t_identity 33 sampleTwo
+t_identity 65 sampleThree
+t_identity 97 sampleFour
+t_publish sampleFive b
+t_fact
+ret 0
+end

@@ -16,20 +16,6 @@ put name 6 uchar add 48 rem div idx 10 10
 put name 7 uchar add 48 rem idx 10
 end
 
-fn j_word b edit uchar * pos ulong x ulong to void
-for j ulong 8
- put b add pos j uchar and 255 shr x mul 8 j
-end
-end
-
-fn j_readword b view uchar * pos ulong to ulong
-v = ulong 0
-for j ulong 8
- v = or v shl ulong get b add pos j mul 8 j
-end
-ret v
-end
-
 fn j_hash p view ulong 272 outbuf edit uchar 432 to void
 for i ulong 272
  v = get p i
@@ -62,17 +48,6 @@ sh_all 400
 for i ulong 32
  put b add 400 i get sh_dig i
 end
-end
-
-fn j_equal u view uchar * v view uchar * to bool
-if ne len u len v
- ret false
-end
-diff = uchar 0
-for i ulong len u bound 432
- diff = or diff xor get u i get v i
-end
-ret eq diff 0
 end
 
 note Genesis always reconstructs from zero input. Recompute every decision,
