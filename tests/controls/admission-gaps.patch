@@ -1,0 +1,5 @@
+--- admission.om
++++ admission-gaps.om
+@@ -771,1 +771,1 @@
+- put s 34 add get s 34 1000
++ put s 34 add get s 34 1

@@ -187,3 +187,23 @@ check-proof: | $(OUT)
 	@test "$$(grep -c 'is false' "$(OUT)/Reject.lean.log")" = 2
 	@test "$$(grep -c 'error:' "$(OUT)/Reject.lean.log")" = 2
 	@echo "OK proof, axiom reports and two rejected false claims"
+
+CONTROL_FILES := $(sort $(wildcard tests/controls/*.patch))
+.PHONY: check-controls
+check-controls: check
+	@test "$(words $(CONTROL_FILES))" = 15
+	@cd "$(OUT)" && shasum -a 256 -c "$(abspath tests/controls/base.sha256)"
+	@mkdir -p "$(OUT)/controls"
+	@set -eu; for change in $(CONTROL_FILES); do \
+	  name=$$(basename "$$change" .patch); unit=$$(printf '%s' "$$name" | cut -d- -f1); \
+	  mutant="$(abspath $(OUT))/controls/$$name"; \
+	  patch -sf -o "$$mutant.om.new" "$(OUT)/$$unit.om" < "$$change"; \
+	  mv "$$mutant.om.new" "$$mutant.om"; \
+	  omega-inspector scan "$$mutant.om" --strict --json > "$$mutant.scan"; \
+	  { printf 'target a64macos\n'; cat "$$mutant.om"; } | timeout 40 "$(OMC)" > "$$mutant"; \
+	  chmod 700 "$$mutant"; codesign --force --sign - "$$mutant"; codesign --verify --strict "$$mutant"; \
+	  dir=$$(mktemp -d "$(abspath $(OUT))/defect.XXXXXXXX"); \
+	  if (cd "$$dir" && timeout 35 "$$mutant") > "$$mutant.txt"; then echo "survived $$name"; exit 1; else code=$$?; fi; \
+	  test "$$code" = 81; grep -Eq '^First failed assertion  [0-9]+$$' "$$mutant.txt"; \
+	  printf '%s  rejected  exit %s  ' "$$name" "$$code"; cat "$$mutant.txt"; \
+	done

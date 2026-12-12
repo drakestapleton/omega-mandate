@@ -1,0 +1,7 @@
+--- admission.om
++++ admission-exact.om
+@@ -550,1 +550,3 @@
+- diff = or diff xor v get q i
++ if ne i 14
++  diff = or diff xor v get q i
++ end

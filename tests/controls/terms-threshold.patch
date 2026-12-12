@@ -1,0 +1,5 @@
+--- terms.om
++++ terms-threshold.om
+@@ -501,1 +501,1 @@
+-if gt amount get s 36
++if ge amount get s 36

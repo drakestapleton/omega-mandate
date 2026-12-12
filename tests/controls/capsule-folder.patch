@@ -1,0 +1,5 @@
+--- capsule.om
++++ capsule-folder.om
+@@ -956,1 +956,1 @@
+-  if ne get a j get inv add mul row 12 j
++  if and ne j 7 ne get a j get inv add mul row 12 j

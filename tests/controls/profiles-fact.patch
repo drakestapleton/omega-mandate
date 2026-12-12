@@ -1,0 +1,5 @@
+--- profiles.om
++++ profiles-fact.om
+@@ -176,1 +176,1 @@
+-text h_claim "reader.example|member=yes|actor=303|purpose=entry|nonce=42"
++text h_claim "reader.example|member=yes|actor=303|purpose=entry|nonce=41"

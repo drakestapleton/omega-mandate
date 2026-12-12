@@ -1,0 +1,5 @@
+--- capsule.om
++++ capsule-origin.om
+@@ -832,1 +832,1 @@
+- ret j_equal v_origin origin
++ ret j_equal v_second origin
