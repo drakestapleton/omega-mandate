@@ -1,0 +1,102 @@
+fn p_route p view ulong 272 s edit ulong 64 e view ulong 40 q view ulong 32 to ulong
+who = get e 1
+verb = get e 2
+if le verb P_CHANGE
+ if ne who P_OWNER
+  ret P_ROLE
+ end
+ if or not p_zero q ne get e 6 0
+  ret P_INVALID
+ end
+ ret p_permit p s verb get e 5
+end
+if ne get e 5 0
+ ret P_INVALID
+end
+if or eq verb P_YES eq verb P_NO
+ if ne who P_OWNER
+  ret P_ROLE
+ end
+ ret p_consent p s q get e 6 verb
+end
+if ne get e 6 0
+ ret P_INVALID
+end
+if eq verb P_OFFER
+ if ne who get s 34
+  ret P_ROLE
+ end
+ ret p_request p s q
+end
+if or eq verb P_LOST eq verb P_OBSERVE
+ if ne who P_BROKER
+  ret P_ROLE
+ end
+ ret p_observation s q verb
+end
+if ne who add 601 get s 32
+ ret P_ROLE
+end
+if or eq verb P_ACCEPT eq verb P_REJECT
+ ret p_service p s q verb
+end
+ret p_payment s q verb
+end
+
+fn p_transition p edit ulong 272 e view ulong 40 to ulong
+if or ne get e 0 1 ne get e 7 0
+ ret P_INVALID
+end
+if ne get p 0 1
+ ret P_CORRUPT
+end
+if ne get e 4 get p 1
+ ret P_STALE
+end
+if ge get p 1 P_MAX_EVENTS
+ ret P_FULL
+end
+verb = get e 2
+slot = get e 3
+if or ge slot 4 or eq verb 0 gt verb P_DISPUTE
+ ret P_INVALID
+end
+q = new ulong 32 0
+s = new ulong 64 0
+p_body e q
+if and ge verb P_PAUSE le verb P_ADVANCE
+ if or ne slot 0 or not p_zero q ne get e 6 0
+  ret P_INVALID
+ end
+ rc = p_wide p get e 1 verb get e 5
+ if lt rc P_DENY
+  put p 1 add get p 1 1
+ end
+ ret rc
+end
+p_load p slot s
+verdict = p_route p s e q
+if lt verdict P_DENY
+ p_save p s
+ put p 1 add get p 1 1
+end
+ret verdict
+end
+
+fn p_step p edit ulong 272 e view ulong 40 to ulong
+candidate = new ulong 272 0
+for i ulong 272
+ put candidate i get p i
+end
+r = p_transition candidate e
+if ge r P_DENY
+ ret r
+end
+if gt add p_total candidate true p_total candidate false get candidate 4
+ ret P_CORRUPT
+end
+for i ulong 272
+ put p i get candidate i
+end
+ret r
+end

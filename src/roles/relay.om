@@ -1,0 +1,2 @@
+note Fixed synthetic adapter identity, no user keys or authentication.
+const EXAMPLE_ID ulong 304

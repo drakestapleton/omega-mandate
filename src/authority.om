@@ -1,0 +1,204 @@
+note All calls operate on a copy. A denial never publishes a partial state.
+fn p_clear s edit ulong 64 to void
+if le get s 38 P_WAITING
+ for i ulong 32
+  put s i 0
+ end
+ put s 37 0
+ put s 38 P_EMPTY
+ put s 41 0
+end
+end
+
+fn p_restrict s edit ulong 64 withdraw bool to void
+p_clear s
+if withdraw
+ put s 33 0
+ put s 36 0
+end
+put s 35 add get s 35 1
+end
+
+fn p_suspend p edit ulong 272 withdraw bool to void
+s = new ulong 64 0
+for i ulong 4
+ p_load p i s
+ p_restrict s withdraw
+ p_save p s
+end
+put p 2 1
+end
+
+fn p_wide p edit ulong 272 who ulong verb ulong val ulong to ulong
+if eq verb P_ADVANCE
+ if ne who P_CLOCK
+  ret P_ROLE
+ end
+ if or le val get p 5 gt val P_UNTIL
+  ret P_INVALID
+ end
+ put p 5 val
+ if eq val P_UNTIL
+  p_suspend p true
+ end
+ ret P_CHANGED
+end
+if ne val 0
+ ret P_INVALID
+end
+if eq verb P_PROVE
+ if or ne who P_BACKUP ne get p 3 1
+  ret P_ROLE
+ end
+ put p 3 2
+ ret P_CHANGED
+end
+if eq verb P_REVOKE
+ if or ne who P_DIRECTORY ne get p 3 2
+  ret P_ROLE
+ end
+ put p 3 3
+ ret P_CHANGED
+end
+if ne who P_OWNER
+ ret P_ROLE
+end
+if eq verb P_RESTORE
+ if or ne get p 3 3 ne get p 2 1
+  ret P_SUSPENDED
+ end
+ put p 3 0
+ put p 2 0
+ ret P_CHANGED
+end
+if ne get p 3 0
+ ret P_SUSPENDED
+end
+if eq verb P_LOSS
+ p_suspend p true
+ put p 3 1
+ ret P_CHANGED
+end
+if eq verb P_PAUSE
+ if ne get p 2 0
+  ret P_REPLAY
+ end
+ p_suspend p false
+ ret P_CHANGED
+end
+if eq verb P_RESUME
+ if ne get p 2 1
+  ret P_REPLAY
+ end
+ put p 2 0
+ ret P_CHANGED
+end
+ret P_INVALID
+end
+
+fn p_permit p view ulong 272 s edit ulong 64 verb ulong val ulong to ulong
+if eq verb P_STOP
+ if ne val 0
+  ret P_INVALID
+ end
+ p_restrict s true
+ ret P_CHANGED
+end
+if or ne get p 3 0 ne get p 2 0
+ ret P_SUSPENDED
+end
+if ge get p 5 P_UNTIL
+ ret P_EXPIRED
+end
+if ge get s 38 P_PENDING
+ ret P_COMPLETE
+end
+if eq verb P_CHANGE
+ if ne val 0
+  ret P_INVALID
+ end
+ p_restrict s true
+ note Replacement actors are disjoint from both providers and sibling identities.
+ put s 34 add get s 34 1000
+ ret P_CHANGED
+end
+if ne verb P_ALLOW
+ ret P_INVALID
+end
+if lt get s 32 2
+ if or eq val 0 gt val P_CEILING
+  ret P_PRICE
+ end
+else
+ if ne val 0
+  ret P_PRICE
+ end
+end
+p_restrict s false
+put s 33 1
+put s 36 val
+ret P_CHANGED
+end
+
+fn p_hold p view ulong 272 s edit ulong 64 q view ulong 32 reviewed ulong to ulong
+if gt get q 13 p_room p
+ ret P_LIMIT
+end
+r = new ulong 32 0
+ctx = new ulong 32 0
+for i ulong 32
+ put r i get q i
+ put ctx i get q i
+end
+put r 3 1
+put r 6 P_UNTIL
+put ctx 2 get p 5
+if ne actstart r ctx 0
+ ret P_MISMATCH
+end
+for i ulong 32
+ put s i get r i
+end
+put s 37 0
+put s 38 P_PENDING
+put s 41 reviewed
+put s 42 add get p 1 1
+ret P_HELD
+end
+
+fn p_request p view ulong 272 s edit ulong 64 q view ulong 32 to ulong
+if ne get s 38 P_EMPTY
+ ret P_USED
+end
+rc = p_eligible p s q
+if ge rc P_DENY
+ ret rc
+end
+if gt get q 13 p_room p
+ ret P_LIMIT
+end
+if eq rc P_REVIEW
+ for i ulong 32
+  put s i get q i
+ end
+ put s 37 add get p 1 1
+ put s 38 P_WAITING
+ ret P_REVIEW
+end
+ret p_hold p s q 0
+end
+
+fn p_consent p view ulong 272 s edit ulong 64 q view ulong 32 refno ulong verb ulong to ulong
+if or ne get s 38 P_WAITING ne get s 37 refno
+ ret P_STALE
+end
+if or not p_match s q ne p_eligible p s q P_REVIEW
+ p_clear s
+ ret P_INVALIDATED
+end
+if eq verb P_NO
+ p_clear s
+ ret P_CHANGED
+end
+ret p_hold p s q 1
+end

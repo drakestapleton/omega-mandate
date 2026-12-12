@@ -1,0 +1,112 @@
+text cliSeq "revision "
+text cliOutstanding "held_cents "
+text cliPosted "committed_cents "
+text cliCan "automatic_exposure_cents "
+text cliPause "paused "
+text cliRecovery "recovery_step "
+text cliResult "event "
+text cliError "denied "
+text cliBegin "initialized example ledger\n"
+text cliJob "slot "
+text cliLife "  state "
+text cliRequest "  review "
+text cliActor "  actor "
+text cliAmount "  total_cents "
+text cliEffect "  service "
+text cliPay "  settlement "
+text cliOutcome "request recorded\n"
+text cliNo "request refused\n"
+fn cli_read cmd edit ulong 5 to bool
+input = new uchar 97 0
+used = ulong 0
+while lt used 97 bound 98
+ n = read 0 input used sub 97 used
+ if lt n 0
+  ret false
+ end
+ if eq n 0
+  break
+ end
+ used = add used ulong n
+end
+ret pr_parse part input 0 used cmd
+end
+
+fn cli_field label view uchar * val ulong to void
+md_print label
+md_number val
+end
+
+fn cli_status p view ulong 272 to void
+cli_field cliSeq get p 1
+cli_field cliPause get p 2
+cli_field cliRecovery get p 3
+cli_field cliOutstanding p_total p true
+cli_field cliPosted p_total p false
+cli_field cliCan p_exposure p
+s = new ulong 64 0
+for slot ulong 4
+ p_load p slot s
+ cli_field cliJob slot
+ cli_field cliActor get s 34
+ cli_field cliLife get s 38
+ cli_field cliRequest get s 37
+ cli_field cliAmount get s 13
+ cli_field cliEffect get s 39
+ cli_field cliPay get s 40
+end
+end
+
+fn cli_run who ulong cmd view ulong 5 to ulong
+verb = get cmd 0
+if not pr_gate who verb
+ ret P_ROLE
+end
+if eq verb P_BEGIN
+ r = j_init
+ if eq r 0
+  md_print cliBegin
+ end
+ ret r
+end
+p = new ulong 272 0
+prev = new uchar 32 0
+e = new ulong 40 0
+rc = j_load p prev
+if ne rc 0
+ ret rc
+end
+if eq verb P_SHOW
+ cli_status p
+ ret 0
+end
+pre = pr_event p who cmd e
+if ne pre 0
+ ret pre
+end
+ret j_submit e
+end
+
+fn main to int
+cmd = new ulong 5 0
+result = ulong P_INVALID
+if cli_read cmd
+ result = cli_run EXAMPLE_ID cmd
+end
+if ge EXAMPLE_ID 301
+ if ge result P_DENY
+  md_print cliNo
+  ret 20
+ end
+ md_print cliOutcome
+ ret 0
+end
+if ge result P_DENY
+ cli_field cliError result
+ ret int result
+end
+if ne result 0
+ cli_field cliResult result
+end
+ret 0
+end

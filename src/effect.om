@@ -1,0 +1,108 @@
+note Private provider journal. A reservation, service decision, observation,
+note capture, fulfillment and refund are separate transitions.
+fn p_service p view ulong 272 s edit ulong 64 q view ulong 32 verb ulong to ulong
+if not p_held get s 38
+ ret P_COMPLETE
+end
+if ne get s 39 0
+ ret P_REPLAY
+end
+if not p_match s q
+ ret P_MISMATCH
+end
+if eq verb P_REJECT
+ note Terminal service refusal proves no effect, including after a stop.
+ put s 39 1
+ ret P_ABSENT
+end
+if eq get s 38 P_UNKNOWN
+ ret P_NO_EVIDENCE
+end
+rc = p_eligible p s q
+if ge rc P_DENY
+ ret rc
+end
+if and eq rc P_REVIEW ne get s 41 1
+ ret P_MISMATCH
+end
+if and eq get s 32 3 not p_halo_ok q
+ ret P_INELIGIBLE
+end
+put s 39 2
+ret P_APPLIED
+end
+
+fn p_observation s edit ulong 64 q view ulong 32 verb ulong to ulong
+if not p_held get s 38
+ ret P_COMPLETE
+end
+if not p_match s q
+ ret P_MISMATCH
+end
+r = new ulong 32 0
+proof = new ulong 32 0
+for i ulong 32
+ put r i get s i
+ put proof i get q i
+end
+if eq verb P_LOST
+ if eq get s 38 P_UNKNOWN
+  ret P_REPLAY
+ end
+ if ne actlost r 0
+  ret P_MISMATCH
+ end
+ put s 1 get r 1
+ put s 38 P_UNKNOWN
+ ret P_UNCERTAIN
+end
+result = get s 39
+if eq result 0
+ ret P_NO_EVIDENCE
+end
+note A droid cannot provide a success flag. Derive the result from the service.
+put proof 1 result
+put proof 2 get r 2
+put proof 3 1
+if ne actrecon r proof 0
+ ret P_MISMATCH
+end
+put s 1 get r 1
+if eq result 2
+ put s 38 P_CONFIRMED
+ ret P_COMMITTED
+end
+put s 38 P_CANCELLED
+ret P_RELEASED
+end
+
+fn p_payment s edit ulong 64 q view ulong 32 verb ulong to ulong
+if or ge get s 32 2 ne get s 38 P_CONFIRMED
+ ret P_OUTSIDE
+end
+if not p_match s q
+ ret P_MISMATCH
+end
+pay = get s 40
+if and eq verb P_CAPTURE eq pay 0
+ put s 40 1
+ ret P_SETTLED
+end
+if and eq verb P_VOID eq pay 0
+ put s 40 3
+ ret P_SETTLED
+end
+if and eq verb P_REFUND eq pay 1
+ put s 40 2
+ ret P_SETTLED
+end
+if and eq verb P_FULFILL and eq pay 1 eq get s 43 0
+ put s 43 1
+ ret P_SETTLED
+end
+if and eq verb P_DISPUTE and eq pay 1 eq get s 44 0
+ put s 44 1
+ ret P_SETTLED
+end
+ret P_REPLAY
+end

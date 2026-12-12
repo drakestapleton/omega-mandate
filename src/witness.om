@@ -1,0 +1,77 @@
+note A person can hold an out-of-band high water mark for a private exercise.
+note Only the revision and its digest leave this process. Transport and custody
+note of the witness are not solved by saving another copy alongside the log.
+text w_ok "verified recorded revision\n"
+text w_no "history mismatch or invalid input\n"
+text w_magic "OM1 "
+fn w_encoding n ulong tip view uchar 32 b edit uchar 73 to void
+for i ulong 4
+ put b i get w_magic i
+end
+put b 4 uchar add 48 div n 100
+put b 5 uchar add 48 rem div n 10 10
+put b 6 uchar add 48 rem n 10
+put b 7 32
+for i ulong 32
+ v = uint get tip i
+ put b add 8 mul 2 i sh_hexd shr v 4
+ put b add 9 mul 2 i sh_hexd and v 15
+end
+put b 72 10
+end
+
+fn w_check b view uchar 73 high ulong to bool
+idx = ulong 0
+for i ulong 3
+ c = get b add i 4
+ if or lt c 48 gt c 57
+  ret false
+ end
+ idx = add mul idx 10 sub ulong c 48
+end
+if gt idx high
+ ret false
+end
+rec = new uchar 432 0
+tip = new uchar 32 0
+canonical = new uchar 73 0
+if ne j_pair idx rec tip 0
+ ret false
+end
+w_encoding idx tip canonical
+ret j_equal b canonical
+end
+
+fn w_work to ulong
+p = new ulong 272 0
+tip = new uchar 32 0
+if ne j_load p tip 0
+ ret P_CORRUPT
+end
+b = new uchar 73 0
+n = ulong 0
+while lt n 73 bound 74
+ k = read 0 b n sub 73 n
+ if lt k 0
+  ret P_IO
+ end
+ if eq k 0
+  break
+ end
+ n = add n ulong k
+end
+if eq n 0
+ w_encoding get p 1 tip b
+ md_print b
+ ret 0
+end
+extra = new uchar 1 0
+if or ne n 73 ne read 0 extra 0 1 0
+ ret P_INVALID
+end
+if not w_check b get p 1
+ ret P_MISMATCH
+end
+md_print w_ok
+ret 0
+end

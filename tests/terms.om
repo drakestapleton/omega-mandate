@@ -1,0 +1,42 @@
+text p_pass "OK terms and exact field binding\n"
+fn p_assert v bool to void
+if v
+ md_assert 1 1
+else
+ md_assert 0 1
+end
+end
+
+fn main to int
+p = new ulong 272 0
+s = new ulong 64 0
+q = new ulong 32 0
+e = new ulong 40 0
+p_start p
+p_load p 0 s
+p_offer p e 0 3000
+p_body e q
+md_assert p_eligible p s q P_NO_GRANT
+put s 33 1
+put s 36 3000
+p_save p s
+md_assert p_eligible p s q P_HELD
+for i ulong 32
+ old = get q i
+ put q i xor old 1
+ p_assert ge p_eligible p s q P_DENY
+ put q i old
+end
+p_quote s q 3001
+md_assert p_eligible p s q P_REVIEW
+p_quote s q 4000
+md_assert p_eligible p s q P_REVIEW
+p_quote s q 4001
+md_assert p_eligible p s q P_PRICE
+p_quote s q 18446744073709551615
+md_assert p_eligible p s q P_PRICE
+md_assert p_exposure p 3000
+md_print p_pass
+md_number get checked 0
+ret 0
+end

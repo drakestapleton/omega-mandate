@@ -1,0 +1,103 @@
+note Private single-host journal. Each observed revision has one immutable
+note slot. O_EXCL on that slot is the single writer decision.
+fn j_pair idx ulong b edit uchar 432 tip edit uchar 32 to ulong
+name = new uchar 12 0
+j_name idx false name
+first = j_read name b
+j_name idx true name
+last = j_read name tip
+if and eq first P_MISSING eq last P_MISSING
+ ret P_MISSING
+end
+if or ne first 0 ne last 0
+ ret P_CORRUPT
+end
+ret 0
+end
+
+fn j_load p edit ulong 272 prev edit uchar 32 to ulong
+b = new uchar 432 0
+tip = new uchar 32 0
+for j ulong 32
+ put prev j 0
+end
+ended = false
+found = false
+for i ulong 257
+ rc = j_pair i b tip
+ if eq rc P_MISSING
+  ended = true
+ else
+  if or ended ne rc 0
+   ret P_CORRUPT
+  end
+  if ne j_replay p prev i b tip 0
+   ret P_CORRUPT
+  end
+  found = true
+ end
+end
+if not found
+ ret P_MISSING
+end
+ret 0
+end
+
+fn j_publish p view ulong 272 e view ulong 40 prev view uchar 32 result ulong to ulong
+b = new uchar 432 0
+name = new uchar 12 0
+back = new uchar 432 0
+tip = new uchar 32 0
+idx = get p 1
+j_pack p e prev result b
+j_name idx false name
+rc = j_create name b
+if ne rc 0
+ ret rc
+end
+j_name idx true name
+if ne j_create name part b 400 32 0
+ ret P_IO
+end
+if ne j_pair idx back tip 0
+ ret P_IO
+end
+if not and j_equal b back j_equal part b 400 32 tip
+ ret P_CORRUPT
+end
+ret 0
+end
+
+fn j_init to ulong
+p = new ulong 272 0
+prev = new uchar 32 0
+e = new ulong 40 0
+rc = j_load p prev
+if eq rc 0
+ ret P_REPLAY
+end
+if ne rc P_MISSING
+ ret rc
+end
+p_start p
+ret j_publish p e prev 0
+end
+
+note Read immediately before admission. Stale commands never auto-rebase.
+fn j_submit e view ulong 40 to ulong
+p = new ulong 272 0
+prev = new uchar 32 0
+rc = j_load p prev
+if ne rc 0
+ ret rc
+end
+result = p_step p e
+if ge result P_DENY
+ ret result
+end
+ok = j_publish p e prev result
+if ne ok 0
+ ret ok
+end
+ret result
+end

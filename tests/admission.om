@@ -1,0 +1,219 @@
+text aPass "OK authorization, expiry, scope changes, reviewer loss, shared limits and malformed commands\n"
+text aBad1 "OM1 allow 0 0 3000 0\nOM1 status\n"
+text aBad2 "OM1 approve -1 0 24 0\n"
+text aBad3 "OM1 status 0 0 0 0\n"
+text aBad4 "OM1 approve 01 0 3000 2\n"
+text aBad5 "OM1 allow 1 4 2 0\n"
+text aBad6 "OM1 allow 0 0 3000 0"
+text aBad7 "OM1 approve 99999999999999999999 0 3000 2\n"
+text aBad8 "OM1  status\n"
+text aGood "OM1 propose 5 0 2400 0\n"
+
+fn a_true cond bool to void
+if cond
+ md_assert 1 1
+else
+ md_assert 0 1
+end
+end
+
+fn a_begin p edit ulong 272 slot ulong cap ulong to void
+e = new ulong 40 0
+p_start p
+p_header e p P_OWNER P_ALLOW slot cap
+md_assert p_step p e P_CHANGED
+end
+
+fn a_untouched p view ulong 272 e view ulong 40 to void
+b = new ulong 272 0
+for i ulong 272
+ put b i get p i
+end
+a_true ge p_step b e P_DENY
+for i ulong 272
+ md_assert get b i get p i
+end
+end
+
+fn a_mut p view ulong 272 e edit ulong 40 to void
+for i ulong 40
+ v = get e i
+ put e i xor v 256
+ a_untouched p e
+ put e i v
+end
+end
+
+fn a_matrix to void
+p = new ulong 272 0
+e = new ulong 40 0
+a_begin p 0 3000
+p_offer p e 0 2400
+a_mut p e
+md_assert p_step p e P_HELD
+p_bound p e 601 P_ACCEPT 0
+a_mut p e
+md_assert p_step p e P_APPLIED
+p_bound p e P_BROKER P_OBSERVE 0
+a_mut p e
+md_assert p_step p e P_COMMITTED
+p_bound p e 601 P_CAPTURE 0
+a_mut p e
+md_assert p_step p e P_SETTLED
+p_bound p e 601 P_VOID 0
+a_untouched p e
+p_bound p e 601 P_REFUND 0
+md_assert p_step p e P_SETTLED
+p_bound p e 601 P_REFUND 0
+a_untouched p e
+md_assert p_room p 2600
+end
+
+fn a_quotes to void
+p = new ulong 272 0
+e = new ulong 40 0
+for i ulong 32
+ a_begin p 0 3000
+ p_offer p e 0 3500
+ md_assert p_step p e P_REVIEW
+ p_bound p e P_OWNER P_YES 0
+ put e add 8 i xor get e add 8 i 1
+ md_assert p_step p e P_INVALIDATED
+ md_assert p_total p true 0
+ md_assert p_code p 0 P_EMPTY
+end
+a_begin p 0 3000
+p_offer p e 0 3500
+md_assert p_step p e P_REVIEW
+p_bound p e P_OWNER P_YES 0
+put e 6 1
+a_untouched p e
+p_bound p e P_OWNER P_YES 0
+put e 21 2900
+put e 20 102901
+md_assert p_step p e P_INVALIDATED
+md_assert p_exposure p 3000
+p_offer p e 0 3500
+md_assert p_step p e P_REVIEW
+p_bound p e P_OWNER P_NO 0
+md_assert p_step p e P_CHANGED
+md_assert p_total p true 0
+p_bound p e P_OWNER P_YES 0
+a_untouched p e
+end
+
+fn a_tight to void
+p = new ulong 272 0
+e = new ulong 40 0
+a_begin p 0 3000
+p_header e p P_OWNER P_ALLOW 1 3000
+md_assert p_step p e P_CHANGED
+p_offer p e 0 3500
+md_assert p_step p e P_REVIEW
+p_offer p e 1 3000
+md_assert p_step p e P_HELD
+p_bound p e P_OWNER P_YES 0
+md_assert p_step p e P_LIMIT
+md_assert p_room p 2000
+p_bound p e 602 P_REJECT 1
+md_assert p_step p e P_ABSENT
+md_assert p_room p 2000
+p_bound p e P_BROKER P_OBSERVE 1
+md_assert p_step p e P_RELEASED
+p_bound p e P_OWNER P_YES 0
+md_assert p_step p e P_HELD
+p_bound p e P_BROKER P_LOST 0
+md_assert p_step p e P_UNCERTAIN
+p_bound p e P_BROKER P_OBSERVE 0
+md_assert p_step p e P_NO_EVIDENCE
+p_bound p e 601 P_ACCEPT 0
+a_untouched p e
+md_assert p_total p true 3500
+p_header e p P_OWNER P_STOP 0 0
+md_assert p_step p e P_CHANGED
+md_assert p_total p true 3500
+p_bound p e 601 P_REJECT 0
+md_assert p_step p e P_ABSENT
+p_bound p e P_BROKER P_OBSERVE 0
+md_assert p_step p e P_RELEASED
+md_assert p_total p true 0
+end
+
+fn a_identity to void
+p = new ulong 272 0
+e = new ulong 40 0
+a_begin p 2 0
+p_offer p e 2 0
+put e 27 7
+a_untouched p e
+p_offer p e 2 0
+put e 29 0
+md_assert p_step p e P_MANUAL
+p_header e p P_OWNER P_CHANGE 2 0
+md_assert p_step p e P_CHANGED
+md_assert p_remaining p 2 0
+p_header e p P_OWNER P_ALLOW 2 0
+md_assert p_step p e P_CHANGED
+p_offer p e 2 0
+put e 1 303
+a_untouched p e
+p_offer p e 2 0
+md_assert p_step p e P_HELD
+p_header e p P_OWNER P_PAUSE 0 0
+md_assert p_step p e P_CHANGED
+p_header e p P_OWNER P_RESUME 0 0
+md_assert p_step p e P_CHANGED
+p_bound p e 603 P_ACCEPT 2
+a_untouched p e
+md_assert p_code p 2 P_PENDING
+a_begin p 0 3000
+p_offer p e 0 2400
+md_assert p_step p e P_HELD
+p_header e p P_CLOCK P_ADVANCE 0 P_UNTIL
+md_assert p_step p e P_CHANGED
+p_bound p e 601 P_ACCEPT 0
+a_untouched p e
+md_assert p_total p true 2400
+a_begin p 0 3000
+for j ulong 255
+ p_header e p P_OWNER P_CHANGE 0 0
+ md_assert p_step p e P_CHANGED
+ id = p_member p 0
+ a_true gt id 604
+end
+p_header e p P_OWNER P_CHANGE 0 0
+md_assert p_step p e P_FULL
+end
+
+fn a_parse to void
+a = new ulong 5 0
+a_true not pr_parse aBad1 a
+a_true not pr_parse aBad2 a
+a_true not pr_parse aBad3 a
+a_true not pr_parse aBad4 a
+a_true not pr_parse aBad5 a
+a_true not pr_parse aBad6 a
+a_true not pr_parse aBad7 a
+a_true not pr_parse aBad8 a
+a_true pr_parse aGood a
+md_assert get a 0 P_OFFER
+md_assert get a 1 5
+md_assert get a 3 2400
+for i ulong 22
+ verb = add i 1
+ if ne verb P_OFFER
+  a_true not pr_gate 301 verb
+ end
+end
+end
+
+fn main to int
+a_parse
+a_matrix
+a_quotes
+a_tight
+a_identity
+md_print aPass
+md_number get checked 0
+ret 0
+end

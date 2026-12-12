@@ -1,0 +1,49 @@
+text jPass "OK durable replay, unknown hold, competing writer, proof after pause\n"
+fn j_from p edit ulong 272 to void
+prev = new uchar 32 0
+md_assert j_load p prev 0
+end
+fn main to int
+p = new ulong 272 0
+e = new ulong 40 0
+z = new ulong 40 0
+saved = new uchar 32 0
+md_assert j_init 0
+md_assert j_init P_REPLAY
+j_from p
+p_header e p P_OWNER P_ALLOW 0 3000
+md_assert j_submit e P_CHANGED
+j_from p
+p_header e p P_OWNER P_ALLOW 1 3000
+md_assert j_submit e P_CHANGED
+md_assert j_load p saved 0
+p_offer p e 0 3000
+p_offer p z 1 3000
+md_assert j_submit e P_HELD
+md_assert j_submit z P_STALE
+md_assert p_step p z P_HELD
+md_assert j_publish p z saved P_HELD P_BUSY
+j_from p
+md_assert p_code p 1 P_EMPTY
+p_offer p e 1 3000
+md_assert j_submit e P_LIMIT
+p_bound p e 601 P_ACCEPT 0
+md_assert j_submit e P_APPLIED
+j_from p
+p_bound p e P_BROKER P_LOST 0
+md_assert j_submit e P_UNCERTAIN
+j_from p
+md_assert p_total p true 3000
+p_header e p P_OWNER P_PAUSE 0 0
+md_assert j_submit e P_CHANGED
+j_from p
+p_bound p e P_BROKER P_OBSERVE 0
+md_assert j_submit e P_COMMITTED
+j_from p
+md_assert p_total p true 0
+md_assert p_total p false 3000
+md_assert p_exposure p 0
+md_print jPass
+md_number get checked 0
+ret 0
+end

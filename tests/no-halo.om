@@ -1,0 +1,4 @@
+note Disabled adapter for units that do not link the private Halo verifier.
+fn p_halo_ok q view ulong 32 to bool
+ret false
+end

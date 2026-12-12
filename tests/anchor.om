@@ -1,0 +1,36 @@
+text anchorPass "OK prior witness, malformed anchor, authority fork and stale copy\n"
+fn main to int
+b = new uchar 73 0
+tip = new uchar 32 0
+p = new ulong 272 0
+e = new ulong 40 0
+md_assert j_init 0
+md_assert j_load p tip 0
+w_encoding 0 tip b
+if not w_check b 0
+ exit 90
+end
+p_header e p P_OWNER P_ALLOW 0 3000
+md_assert j_submit e P_CHANGED
+md_assert j_load p tip 0
+if not w_check b 1
+ exit 91
+end
+w_encoding 1 tip b
+if w_check b 0
+ exit 92
+end
+if not w_check b 1
+ exit 93
+end
+for i ulong 73
+ old = get b i
+ put b i xor old 1
+ if w_check b 1
+  exit 94
+ end
+ put b i old
+end
+md_print anchorPass
+ret 0
+end

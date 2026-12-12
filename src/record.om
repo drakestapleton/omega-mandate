@@ -1,0 +1,109 @@
+note v1. 8-byte domain, decision, previous hash, 40-word event, result state
+note hash, then record hash. Numbers are unsigned little endian.
+text j_domain "OMMD1LOG"
+text j_main "omega000.txn"
+text j_index "omega000.tip"
+fn j_name idx ulong tip bool name edit uchar 12 to void
+for i ulong 12
+ if tip
+  put name i get j_index i
+ else
+  put name i get j_main i
+ end
+end
+put name 5 uchar add 48 div idx 100
+put name 6 uchar add 48 rem div idx 10 10
+put name 7 uchar add 48 rem idx 10
+end
+
+fn j_word b edit uchar * pos ulong x ulong to void
+for j ulong 8
+ put b add pos j uchar and 255 shr x mul 8 j
+end
+end
+
+fn j_readword b view uchar * pos ulong to ulong
+v = ulong 0
+for j ulong 8
+ v = or v shl ulong get b add pos j mul 8 j
+end
+ret v
+end
+
+fn j_hash p view ulong 272 outbuf edit uchar 432 to void
+for i ulong 272
+ v = get p i
+ for j ulong 8
+  put sh_dat add mul i 8 j uchar and 255 shr v mul 8 j
+ end
+end
+sh_all 2176
+for b ulong 32
+ put outbuf add 368 b get sh_dig b
+end
+end
+
+fn j_pack p view ulong 272 e view ulong 40 prev view uchar 32 decision ulong b edit uchar 432 to void
+for i ulong 8
+ put b i get j_domain i
+end
+j_word b 8 decision
+for j ulong 32
+ put b add 16 j get prev j
+end
+for i ulong 40
+ j_word b add 48 mul 8 i get e i
+end
+j_hash p b
+for i ulong 400
+ put sh_dat i get b i
+end
+sh_all 400
+for i ulong 32
+ put b add 400 i get sh_dig i
+end
+end
+
+fn j_equal u view uchar * v view uchar * to bool
+if ne len u len v
+ ret false
+end
+diff = uchar 0
+for i ulong len u bound 432
+ diff = or diff xor get u i get v i
+end
+ret eq diff 0
+end
+
+note Genesis always reconstructs from zero input. Recompute every decision,
+note normalized result and link instead of trusting state serialized by a caller.
+fn j_replay p edit ulong 272 prev edit uchar 32 idx ulong b view uchar 432 tip view uchar 32 to ulong
+e = new ulong 40 0
+cmpbuf = new uchar 432 0
+rc = ulong 0
+if eq idx 0
+ p_start p
+else
+ if ne get p 1 sub idx 1
+  ret P_CORRUPT
+ end
+ for i ulong 40
+  put e i j_readword b add 48 mul i 8
+ end
+ rc = p_step p e
+ if ge rc P_DENY
+  ret P_CORRUPT
+ end
+end
+j_pack p e prev rc cmpbuf
+if not j_equal b cmpbuf
+ ret P_CORRUPT
+end
+if not j_equal part cmpbuf 400 32 tip
+ ret P_CORRUPT
+end
+for j ulong 32
+ put prev j get tip j
+end
+ret 0
+end

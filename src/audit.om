@@ -1,0 +1,7 @@
+fn main to int
+rc = w_work
+if ne rc 0
+ md_print w_no
+end
+ret int rc
+end

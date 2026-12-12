@@ -1,0 +1,174 @@
+note One bounded command per input. An authenticated transport is a future
+note requirement. These test channels are fixed by the executable at build time.
+const P_SERVICE_TEST ulong 6
+const P_BEGIN ulong 90
+const P_SHOW ulong 91
+text pr_magic "OM1"
+text pr_verbs "allow stop replace propose approve decline accept reject lost observe pause resume loss prove revoke restore advance capture refund void fulfill dispute setup status"
+fn pr_token b view uchar * i ulong n ulong word view uchar * to bool
+if ne n len word
+ ret false
+end
+for j ulong n bound 96
+ if ne get b add i j get word j
+  ret false
+ end
+end
+ret true
+end
+
+fn pr_verb b view uchar * i ulong n ulong to ulong
+start = ulong 0
+idx = ulong 1
+for k ulong add len pr_verbs 1 bound 256
+stopper = eq k len pr_verbs
+if not stopper
+ stopper = eq get pr_verbs k 32
+end
+if stopper
+ if pr_token b i n part pr_verbs start sub k start
+  if eq idx 23
+   ret P_BEGIN
+  end
+  if eq idx 24
+   ret P_SHOW
+  end
+  ret idx
+ end
+ idx = add idx 1
+ start = add k 1
+end
+end
+ret 0
+end
+
+fn pr_part b view uchar * i ulong n ulong colno ulong outbuf edit ulong 5 to bool
+if eq n 0
+ ret false
+end
+if eq colno 0
+ ret pr_token b i n pr_magic
+end
+if eq colno 1
+ v = pr_verb b i n
+ put outbuf 0 v
+ ret ne v 0
+end
+if or gt colno 5 gt n 6
+ ret false
+end
+if and gt n 1 eq get b i 48
+ ret false
+end
+num = ulong 0
+for k ulong n bound 6
+ c = get b add i k
+ if or lt c 48 gt c 57
+  ret false
+ end
+ num = add mul num 10 sub ulong c 48
+end
+put outbuf sub colno 1 num
+ret true
+end
+
+fn pr_parse b view uchar * cmd edit ulong 5 to bool
+n = len b
+if or eq n 0 gt n 96
+ ret false
+end
+for j ulong 5
+ put cmd j 0
+end
+if ne get b sub n 1 10
+ ret false
+end
+count = ulong 0
+start = ulong 0
+for i ulong n bound 96
+ v = get b i
+ if and eq v 10 ne add i 1 n
+  ret false
+ end
+ if or eq v 32 eq v 10
+  if not pr_part b start sub i start count cmd
+   ret false
+  end
+  count = add count 1
+  start = add i 1
+ end
+end
+if ge get cmd 0 P_BEGIN
+ ret eq count 2
+end
+ret and eq count 6 lt get cmd 2 4
+end
+
+fn pr_gate who ulong verb ulong to bool
+if eq who P_OWNER
+ if or eq verb P_BEGIN eq verb P_SHOW
+  ret true
+ end
+ if or le verb P_CHANGE or eq verb P_YES eq verb P_NO
+  ret true
+ end
+ ret or and ge verb P_PAUSE le verb P_LOSS eq verb P_RESTORE
+end
+if eq who P_DIRECTORY
+ ret eq verb P_REVOKE
+end
+if eq who P_BACKUP
+ ret eq verb P_PROVE
+end
+if eq who P_CLOCK
+ ret eq verb P_ADVANCE
+end
+if eq who P_BROKER
+ ret or eq verb P_OBSERVE eq verb P_LOST
+end
+if eq who P_SERVICE_TEST
+ ret or or eq verb P_REJECT eq verb P_ACCEPT and ge verb P_CAPTURE le verb P_DISPUTE
+end
+ret and ge who 301 eq verb P_OFFER
+end
+
+fn pr_event p view ulong 272 who ulong cmd view ulong 5 e edit ulong 40 to ulong
+verb = get cmd 0
+slot = get cmd 2
+arg = get cmd 3
+if not pr_gate who verb
+ ret P_ROLE
+end
+if or ge slot 4 gt verb P_DISPUTE
+ ret P_INVALID
+end
+if ne get cmd 1 get p 1
+ ret P_STALE
+end
+if and ne get cmd 4 0 and ne verb P_YES ne verb P_NO
+ ret P_INVALID
+end
+if or le verb P_CHANGE and ge verb P_PAUSE le verb P_ADVANCE
+ p_header e p who verb slot arg
+ ret 0
+end
+if eq verb P_OFFER
+ if ne who p_member p slot
+  ret P_ROLE
+ end
+ p_offer p e slot arg
+ ret 0
+end
+identity = who
+if eq who P_SERVICE_TEST
+ identity = add 601 slot
+end
+p_bound p e identity verb slot
+if or eq verb P_YES eq verb P_NO
+ put e 6 get cmd 4
+end
+note The caller's amount is mandatory even when zero. A mismatched approval
+note invalidates the prompt. Service and broker mismatches leave the hold intact.
+put e 21 arg
+ret 0
+end

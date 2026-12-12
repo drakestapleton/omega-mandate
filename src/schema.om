@@ -1,0 +1,182 @@
+note Omega Mandate. All actors and providers are isolated examples.
+note Event [0..7] = version, channel principal, verb, slot, prior sequence,
+note argument, reviewed sequence, reserved. Words 8..39 are a closed action.
+note The channel identity is supplied by the adapter, never by a droid request.
+const P_OWNER ulong 1
+const P_BACKUP ulong 2
+const P_DIRECTORY ulong 3
+const P_BROKER ulong 4
+const P_CLOCK ulong 5
+const P_ALLOW ulong 1
+const P_STOP ulong 2
+const P_CHANGE ulong 3
+const P_OFFER ulong 4
+const P_YES ulong 5
+const P_NO ulong 6
+const P_ACCEPT ulong 7
+const P_REJECT ulong 8
+const P_LOST ulong 9
+const P_OBSERVE ulong 10
+const P_PAUSE ulong 11
+const P_RESUME ulong 12
+const P_LOSS ulong 13
+const P_PROVE ulong 14
+const P_REVOKE ulong 15
+const P_RESTORE ulong 16
+const P_ADVANCE ulong 17
+const P_CAPTURE ulong 18
+const P_REFUND ulong 19
+const P_VOID ulong 20
+const P_FULFILL ulong 21
+const P_DISPUTE ulong 22
+const P_CEILING ulong 4000
+const P_FAMILY ulong 5000
+const P_UNTIL ulong 100
+const P_MAX_EVENTS ulong 256
+note Success results below P_DENY correspond to durable transitions.
+const P_CHANGED ulong 1
+const P_REVIEW ulong 2
+const P_HELD ulong 3
+const P_APPLIED ulong 4
+const P_ABSENT ulong 5
+const P_UNCERTAIN ulong 6
+const P_COMMITTED ulong 7
+const P_RELEASED ulong 8
+const P_INVALIDATED ulong 9
+const P_SETTLED ulong 10
+const P_DENY ulong 20
+const P_INVALID ulong 21
+const P_ROLE ulong 22
+const P_STALE ulong 23
+const P_SUSPENDED ulong 24
+const P_NO_GRANT ulong 25
+const P_COMPLETE ulong 26
+const P_OUTSIDE ulong 27
+const P_PRICE ulong 28
+const P_LIMIT ulong 29
+const P_MISMATCH ulong 30
+const P_NO_EVIDENCE ulong 31
+const P_USED ulong 32
+const P_EXPIRED ulong 33
+const P_INELIGIBLE ulong 34
+const P_FULL ulong 35
+const P_CORRUPT ulong 36
+const P_BUSY ulong 37
+const P_MISSING ulong 38
+const P_IO ulong 39
+const P_REPLAY ulong 40
+const P_MANUAL ulong 41
+const P_EMPTY ulong 0
+const P_WAITING ulong 1
+const P_PENDING ulong 2
+const P_UNKNOWN ulong 3
+const P_CONFIRMED ulong 4
+const P_CANCELLED ulong 5
+
+note State 0..5 = format, last revision, paused, recovery stage, household limit,
+note example logical clock. Each of four slots starts at 16 + 64 * id.
+note Slot 0..31 = action, 32 id, 33 grant enabled, 34 actor, 35 generation,
+note 36 automatic limit, 37 review id, 38 lifecycle, 39 provider effect,
+note 40 settlement, 41 exception flag, 42 hold revision, 43 fulfillment, 44 dispute.
+fn p_offset slot ulong to ulong
+ret add 16 mul slot 64
+end
+
+fn p_start p edit ulong 272 to void
+for i ulong 272
+ put p i 0
+end
+put p 0 1
+put p 4 P_FAMILY
+put p 5 1
+for t ulong 4
+ o = p_offset t
+ put p add o 32 t
+ put p add o 34 add 301 t
+ put p add o 35 1
+end
+end
+
+fn p_load p view ulong 272 slot ulong s edit ulong 64 to void
+o = p_offset slot
+for i ulong 64
+ put s i get p add o i
+end
+end
+
+fn p_save p edit ulong 272 s view ulong 64 to void
+o = p_offset get s 32
+for i ulong 64
+ put p add o i get s i
+end
+end
+
+fn p_held stage ulong to bool
+ret or eq stage P_PENDING eq stage P_UNKNOWN
+end
+
+note Never replenish this occurrence budget on an unconfirmed refund.
+note Even a completed refund needs a distinct owner decision to create new authority.
+fn p_total p view ulong 272 pending bool to ulong
+sum = ulong 0
+for i ulong 2
+ o = p_offset i
+ stage = get p add o 38
+ if or and pending p_held stage and not pending eq stage P_CONFIRMED
+  sum = add sum get p add o 13
+ end
+end
+ret sum
+end
+
+fn p_room p view ulong 272 to ulong
+cap = get p 4
+posted = p_total p false
+held = p_total p true
+if gt posted cap
+ ret 0
+end
+left = sub cap posted
+if ge held left
+ ret 0
+end
+ret sub left held
+end
+
+fn p_gen p view ulong 272 slot ulong to ulong
+ret get p add p_offset slot 35
+end
+
+fn p_member p view ulong 272 slot ulong to ulong
+ret get p add p_offset slot 34
+end
+
+fn p_code p view ulong 272 slot ulong to ulong
+ret get p add p_offset slot 38
+end
+
+fn p_zero q view ulong 32 to bool
+bits = ulong 0
+for i ulong 32
+ bits = or bits get q i
+end
+ret eq bits 0
+end
+
+fn p_body e view ulong 40 q edit ulong 32 to void
+for i ulong 32
+ put q i get e add 8 i
+end
+end
+
+fn p_header e edit ulong 40 p view ulong 272 who ulong verb ulong slot ulong value ulong to void
+for i ulong 40
+ put e i 0
+end
+put e 0 1
+put e 1 who
+put e 2 verb
+put e 3 slot
+put e 4 get p 1
+put e 5 value
+end

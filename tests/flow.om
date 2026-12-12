@@ -1,0 +1,52 @@
+text flowPass "OK reserve, service, missing reply, pause, settlement and recovery\n"
+fn main to int
+p = new ulong 272 0
+e = new ulong 40 0
+p_start p
+p_header e p P_OWNER P_ALLOW 0 3000
+md_assert p_step p e P_CHANGED
+p_header e p P_OWNER P_ALLOW 1 3000
+md_assert p_step p e P_CHANGED
+md_assert p_exposure p 5000
+p_offer p e 0 3500
+md_assert p_step p e P_REVIEW
+p_bound p e P_OWNER P_YES 0
+md_assert p_step p e P_HELD
+md_assert p_total p true 3500
+md_assert p_exposure p 1500
+p_offer p e 1 1800
+md_assert p_step p e P_LIMIT
+p_bound p e 601 P_ACCEPT 0
+md_assert p_step p e P_APPLIED
+p_bound p e 601 P_ACCEPT 0
+md_assert p_step p e P_REPLAY
+p_bound p e P_BROKER P_LOST 0
+md_assert p_step p e P_UNCERTAIN
+p_header e p P_OWNER P_PAUSE 0 0
+md_assert p_step p e P_CHANGED
+md_assert p_exposure p 0
+p_bound p e P_BROKER P_OBSERVE 0
+md_assert p_step p e P_COMMITTED
+md_assert p_total p true 0
+md_assert p_total p false 3500
+p_bound p e 601 P_CAPTURE 0
+md_assert p_step p e P_SETTLED
+p_bound p e 601 P_REFUND 0
+md_assert p_step p e P_SETTLED
+md_assert p_room p 1500
+p_header e p P_OWNER P_LOSS 0 0
+md_assert p_step p e P_CHANGED
+p_header e p 301 P_PROVE 0 0
+md_assert p_step p e P_ROLE
+p_header e p P_BACKUP P_PROVE 0 0
+md_assert p_step p e P_CHANGED
+p_header e p P_DIRECTORY P_REVOKE 0 0
+md_assert p_step p e P_CHANGED
+p_header e p P_OWNER P_RESTORE 0 0
+md_assert p_step p e P_CHANGED
+md_assert p_exposure p 0
+md_assert p_room p 1500
+md_print flowPass
+md_number get checked 0
+ret 0
+end

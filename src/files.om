@@ -1,0 +1,50 @@
+note Portable host backend. Run in a private, otherwise empty directory.
+note No incoming path, no overwrite and no deletion operation.
+fn j_read name view uchar 12 buf edit uchar * to ulong
+fd = fopen name 0 12 0 0
+if eq fd neg long 2
+ ret P_MISSING
+end
+if lt fd 0
+ ret P_IO
+end
+tail = new uchar 1 0
+used = ulong 0
+while lt used len buf bound 432
+ n = read int fd buf used sub len buf used
+ if le n 0
+  break
+ end
+ used = add used ulong n
+end
+extra = read int fd tail 0 1
+if ne fclose int fd 0
+ ret P_IO
+end
+if or ne used len buf ne extra 0
+ ret P_CORRUPT
+end
+ret 0
+end
+
+fn j_create name view uchar 12 buf view uchar * to ulong
+note O_WRONLY | O_CREAT | O_EXCL, 0600. No fallback to a truncating open.
+fd = fopen name 0 12 193 384
+if lt fd 0
+ ret P_BUSY
+end
+used = ulong 0
+while lt used len buf bound 432
+ n = write int fd buf used sub len buf used
+ if le n 0
+  break
+ end
+ used = add used ulong n
+end
+synced = fsync int fd
+closed = fclose int fd
+if or ne used len buf or ne synced 0 ne closed 0
+ ret P_IO
+end
+ret 0
+end

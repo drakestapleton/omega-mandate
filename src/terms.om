@@ -1,0 +1,161 @@
+note Closed fixture catalog. The exact contract is displayed, reserved and
+note rechecked at service acceptance. All amounts are final USD cents.
+note A production provider supplies authenticated quotes instead of this catalog.
+fn p_quote s view ulong 64 q edit ulong 32 cents ulong to void
+k = get s 32
+for i ulong 32
+ put q i 0
+end
+put q 0 1
+put q 1 1
+put q 4 get s 35
+put q 5 1
+put q 8 1
+put q 9 add 101 k
+put q 10 add 201 k
+put q 11 get s 34
+put q 12 add 100001 and cents 65535
+put q 13 cents
+put q 14 840
+put q 16 add 401 k
+put q 17 1
+put q 18 501
+put q 20 add 601 k
+put q 21 1
+put q 22 1
+put q 23 add 701 k
+put q 24 1
+put q 25 42
+put q 26 901
+put q 28 add 801 k
+put q 29 add 601 k
+put q 30 get s 35
+put q 31 1
+if ge k 2
+ put q 8 sub k 1
+ put q 14 0
+ put q 18 add 501 k
+ put q 26 0
+end
+if eq k 2
+ put q 8 2
+ put q 19 1
+end
+if eq k 3
+ put q 8 3
+ put q 22 192
+end
+end
+
+fn p_offer p view ulong 272 e edit ulong 40 slot ulong cents ulong to void
+s = new ulong 64 0
+q = new ulong 32 0
+p_load p slot s
+p_header e p get s 34 P_OFFER slot 0
+p_quote s q cents
+for j ulong 32
+ put e add 8 j get q j
+end
+end
+
+fn p_match s view ulong 64 q view ulong 32 to bool
+note Compare all contract words after restoring the lifecycle prefix for a proposal.
+diff = ulong 0
+for i ulong 32
+ v = get s i
+ if eq i 1
+  v = 1
+ end
+ if or or eq i 2 eq i 3 eq i 6
+  v = 0
+ end
+ diff = or diff xor v get q i
+end
+ret eq diff 0
+end
+
+fn p_bound p view ulong 272 e edit ulong 40 who ulong verb ulong slot ulong to void
+p_header e p who verb slot 0
+o = p_offset slot
+for i ulong 32
+ put e add 8 i get p add o i
+end
+put e 9 1
+put e 10 0
+put e 11 0
+put e 14 0
+if or eq verb P_YES eq verb P_NO
+ put e 6 get p add o 37
+end
+end
+
+fn p_eligible p view ulong 272 s view ulong 64 q view ulong 32 to ulong
+if or ne get p 2 0 ne get p 3 0
+ ret P_SUSPENDED
+end
+if ge get p 5 P_UNTIL
+ ret P_EXPIRED
+end
+if ne get s 33 1
+ ret P_NO_GRANT
+end
+if or ne get q 4 get s 35 ne get q 30 get s 35
+ ret P_STALE
+end
+if ne get q 11 get s 34
+ ret P_ROLE
+end
+if ne get q 21 1
+ ret P_MANUAL
+end
+amount = get q 13
+if lt get s 32 2
+ if or eq amount 0 gt amount P_CEILING
+  ret P_PRICE
+ end
+else
+ if ne amount 0
+  ret P_PRICE
+ end
+end
+expected = new ulong 32 0
+p_quote s expected amount
+for i ulong 32
+ if ne get q i get expected i
+  ret P_OUTSIDE
+ end
+end
+if gt amount get s 36
+ ret P_REVIEW
+end
+ret P_HELD
+end
+
+fn p_remaining p view ulong 272 slot ulong to ulong
+s = new ulong 64 0
+q = new ulong 32 0
+p_load p slot s
+if ne get s 38 P_EMPTY
+ ret 0
+end
+amount = get s 36
+if gt amount p_room p
+ amount = p_room p
+end
+p_quote s q amount
+if ne p_eligible p s q P_HELD
+ ret 0
+end
+if ge slot 2
+ ret 1
+end
+ret amount
+end
+
+fn p_exposure p view ulong 272 to ulong
+both = add p_remaining p 0 p_remaining p 1
+if gt both p_room p
+ ret p_room p
+end
+ret both
+end
