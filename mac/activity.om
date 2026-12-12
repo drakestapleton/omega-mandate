@@ -1,6 +1,7 @@
 note Keep only six verified receipt projections. Build each page by replaying
 note the chain to the same head the owner saw. Never read a receipt in isolation.
 global g_rows ulong 108
+global g_original ulong 4
 global g_hash uchar 192
 text aTitle "What happened?"
 text aIntro "Each row is a recorded change. Open it to see the rule, result and budget at that step."
@@ -97,6 +98,13 @@ put g_rows add o 14 get s 37
 put g_rows add o 15 get s 41
 put g_rows add o 16 get s 4
 put g_rows add o 17 get s 42
+note The active limit may since have been cleared by withdrawal or loss.
+note Cite the authority saved with the hold for its service and result events.
+if and ne get s 42 0 ne j_readword b 144 0
+ put g_rows add o 6 get g_original k
+ put g_rows add o 11 get s 4
+ put g_rows add o 12 get s 11
+end
 for j ulong 32
  put g_hash add mul n 32 j get tip j
 end
@@ -111,12 +119,19 @@ high = get g_page 8
 if or gt top high gt high P_MAX_EVENTS
  ret false
 end
+for k ulong 4
+ put g_original k 0
+end
 for i ulong add high 1 bound 257
  if ne j_pair i b tip 0
   ret false
  end
  if ne j_replay p prev i b tip 0
   ret false
+ end
+ if eq j_readword b 8 P_HELD
+  k = j_readword b 72
+  put g_original k get p add p_offset k 36
  end
  if and ge i 1 le i top
   n = sub top i

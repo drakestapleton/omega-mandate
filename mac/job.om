@@ -94,7 +94,7 @@ text tQueued "A service result is available for this job. Check it before attemp
 text tNote "A grant applies to the named droid only. Replacement always clears the old grant."
 text tGrantChange "Withdraw the existing rule to choose a different automatic limit."
 text tExtraLimit "The shared budget changed. Decline this quote or resolve other holds first."
-text tReceipt "Receipt "
+text tReceipt "Reservation #"
 
 fn dj_top p view ulong 272 s view ulong 64 k ulong to void
 subline = nsstr xRenewScope
