@@ -1,0 +1,91 @@
+text cx_ok "OK fictional CXF, exact scope, duplicates, unsupported types, 947 changed bytes and round trip\n"
+text cx_duplicate "{\"id\":\"Yg\",\"id\":\"Yg\",\"title\":\"List\",\"credentials\":[{\"type\":\"note\",\"content\":{\"fieldType\":\"string\",\"value\":\"Public example\"}}]}"
+text cx_extension "{\"id\":\"Yg\",\"title\":\"List\",\"extensions\":[{\"name\":\"unknown\"}],\"credentials\":[{\"type\":\"note\",\"content\":{\"fieldType\":\"string\",\"value\":\"Public example\"}}]}"
+text cx_other "{\"id\":\"Yg\",\"title\":\"List\",\"credentials\":[{\"type\":\"passkey\"}]}"
+text cx_reordered "{ \"credentials\" : [ {\"content\":{\"value\":\"Public example\",\"fieldType\":\"string\"},\"type\":\"note\"}],\"title\":\"List\",\"id\":\"Yg\"}"
+text cx_wrong "{\"id\":\"Yg\",\"title\":\"List\",\"credentials\":[{\"type\":\"note\",\"content\":{\"fieldType\":\"string\",\"value\":\"Public example\"}}],\"scope\":{\"urls\":[],\"androidApps\":[]}}"
+text cx_extra "{\"id\":\"Yg\",\"title\":\"List\",\"credentials\":[{\"type\":\"note\",\"content\":{\"fieldType\":\"string\",\"value\":\"Public example\"}},{\"type\":\"unknown\"}]}"
+text cx_repeat "{\"id\":\"Yg\",\"title\":\"List\",\"credentials\":[{\"type\":\"note\",\"content\":{\"fieldType\":\"string\",\"value\":\"Public example\"},\"type\":\"note\"}]}"
+
+fn cx_expect pass bool to void
+if pass
+ md_assert 1 1
+else
+ md_assert 0 1
+end
+end
+
+fn cx_attempt record view uchar * allowed bool to void
+b = new uchar 2048 0
+m = new ulong 36 888
+n = cx_add b 0 cx_head
+n = cx_add b n cx_login2
+n = cx_add b n cx_sep
+n = cx_add b n cx_login1
+n = cx_add b n cx_sep
+n = cx_add b n record
+n = cx_add b n cx_tail
+cx_expect eq cx_take b n m allowed
+if not allowed
+ for i ulong 36
+  md_assert get m i 888
+ end
+end
+end
+
+fn main to int
+b = new uchar 2048 0
+retbuf = new uchar 2048 0
+m = new ulong 36 0
+prior = new ulong 36 999
+vault = new uchar 336 0
+a = new ulong 12 0
+n = cx_input b
+md_assert n 947
+cx_expect cx_take b n m
+md_assert get m 0 51
+md_assert get m 24 52
+md_assert get m 25 9001
+for k ulong 3
+ v_demo v_index k a
+ for j ulong 12
+  md_assert get m add mul k 12 j get a j
+ end
+end
+cx_expect v_batch vault
+cx_expect cx_rehearse vault
+md_assert cx_back vault m retbuf 947
+md_assert ulong get retbuf add len cx_head 8 81
+md_assert ulong get b add len cx_head 8 119
+for i ulong n bound 2048
+ v = get b i
+ put b i xor v 1
+ cx_expect not cx_take b n prior
+ for j ulong 36
+  md_assert get prior j 999
+ end
+ put b i v
+end
+for i ulong 36
+ old = get m i
+ put m i xor old 1
+ md_assert cx_back vault m retbuf 0
+ put m i old
+end
+cx_expect not cx_take b sub n 1 prior
+cx_expect not cx_take b 2049 prior
+cx_expect not cx_take b 0 prior
+cx_attempt cx_reordered true
+cx_attempt cx_duplicate false
+cx_attempt cx_extension false
+cx_attempt cx_other false
+cx_attempt cx_wrong false
+cx_attempt cx_extra false
+cx_attempt cx_repeat false
+cx_attempt cx_login1 false
+put vault 335 xor get vault 335 1
+cx_expect not cx_rehearse vault
+md_print cx_ok
+md_number get checked 0
+ret 0
+end

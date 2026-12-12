@@ -125,6 +125,7 @@ text xBusy "Another window already wrote this step. Check the current state befo
 text xUnavailable "The record could not be verified. Review the saved exercise before continuing."
 text xHandoff "This service asks for a broad session. Sign in yourself. No session was shared."
 text xGeneric "Mandate refused this request. No new permission was created."
+text xExchanged "Three example items matched after a CXF round trip inside the app. No platform transfer occurred."
 text xSealed "Verified three example records against their original fields."
 text xPerson "The owner can use this example at orbit.example. No browser session was created."
 text xSite "A different site cannot receive this record, even for the owner."
@@ -372,6 +373,9 @@ if or or eq rc P_IO eq rc P_MISSING eq rc P_CORRUPT
 end
 if eq rc P_MANUAL
  ret nsstr xHandoff
+end
+if eq rc D_TRANSFER
+ ret nsstr xExchanged
 end
 if eq rc D_SAVED
  ret nsstr xSealed

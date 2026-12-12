@@ -15,6 +15,7 @@ const D_SAMPLE_BAD ulong 77
 const D_PARTIAL ulong 78
 const D_CHECK ulong 79
 const D_AGAIN ulong 81
+const D_TRANSFER ulong 110
 
 fn d_fetch p edit ulong 272 to void
 for i ulong 272
@@ -120,6 +121,12 @@ if ne rc 0
 end
 if not v_verify inv b
  ret D_SAMPLE_BAD
+end
+if eq tag D_TRANSFER
+ if not cx_rehearse b
+  ret D_SAMPLE_BAD
+ end
+ ret D_TRANSFER
 end
 if eq tag D_DROID
  if v_open 0 part b 0 112 a 301 1
@@ -349,7 +356,7 @@ if eq tag D_ALT
  d_go 9
  ret
 end
-if or and ge tag D_SAMPLE le tag D_LOCKED eq tag D_AGAIN
+if or or and ge tag D_SAMPLE le tag D_LOCKED eq tag D_AGAIN eq tag D_TRANSFER
  rev = get g_page 8
  d_reload 0
  if ne get g_page 2 0

@@ -129,6 +129,7 @@ md_assert get g_page 0 9
 uv 3
 ue 70 D_SAVED
 ue D_AGAIN D_SAVED
+ue D_TRANSFER D_TRANSFER
 ue 71 D_OWNER
 ue 72 D_WRONG
 ue 73 D_DROID

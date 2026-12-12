@@ -7,6 +7,7 @@ text vView "View all 13"
 text vHelp "Two logins and a note can be restored with their original fields."
 text vNew "Create examples"
 text vVerify "Verify again"
+text vTransfer "Check exchange"
 text vSaved "3 records verified"
 text vNotCreated "No records created"
 text vStopped "Owner unavailable"
@@ -163,7 +164,8 @@ else
   if eq status D_SAMPLE_BAD
    lab 469 256 440 9 vBroken
   else
-   lab 469 256 440 7 vSaved
+   lab 469 256 330 7 vSaved
+   btn 815 249 174 D_TRANSFER C_MINT nsstr vTransfer
   end
  end
 end

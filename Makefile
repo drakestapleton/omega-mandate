@@ -16,7 +16,7 @@ CLIENT := $(CHECK_TEXT) $(ENGINE) $(STORAGE) src/protocol.om $(ASSERT) src/cli.o
 ACTORS := owner broker provider scout nova pip relay successor clock directory backup
 VAULT := $(CHECK_TEXT) src/schema.om src/bytes.om vendor/omega/chacha.om src/inventory.om src/capsule.om src/files.om $(ASSERT)
 ORACLES := vendor/omega/vectors/rfc8439-vectors.txt vendor/omega/vectors/wycheproof-chacha20-counter.txt vendor/omega/vectors/wycheproof-chacha20-poly1305.txt
-CHECKS := terms flow journal anchor admission profiles capsule capacity request preview
+CHECKS := terms flow journal anchor admission profiles capsule capacity request preview exchange
 DROID = scout nova pip relay successor
 REQUESTS = $(addprefix ask-,$(DROID))
 PROGRAMS = $(ACTORS) $(REQUESTS) boundary audit examples keeper vectors $(CHECKS)
@@ -28,6 +28,7 @@ pins:
 	@cmp PIN "$(HARNESS)/PIN"
 	@test "$$(shasum -a 256 "$(OMC)" | cut -d ' ' -f1)" = "$(SEED_MAC)"
 	@shasum -a 256 -c tests/frozen/baseline.sha256
+	@shasum -a 256 -c tests/frozen/omega-libraries.sha256
 
 $(OUT):
 	@mkdir -p "$@"
@@ -35,6 +36,8 @@ $(OUT):
 $(OUT)/request.om: $(CHECK_TEXT) $(TERMS) src/protocol.om $(ASSERT) src/request.om tests/request.om
 $(OUT)/boundary.om: tests/boundary.om
 $(addprefix $(OUT)/,$(addsuffix .om,$(REQUESTS))): $(OUT)/ask-%.om: src/roles/%.om src/request.om src/request-main.om
+EXCHANGE := vendor/omega/json.om src/exchange-values.om src/exchange.om
+$(OUT)/exchange.om: $(VAULT) $(EXCHANGE) tests/exchange.om
 $(OUT)/capsule.om: $(VAULT) tests/capsule.om
 $(OUT)/keeper.om: $(VAULT) src/keeper.om
 $(OUT)/vectors.om: vendor/omega/chacha.om vendor/omega/driver.om
@@ -77,7 +80,7 @@ check: $(addprefix $(OUT)/,$(CHECKS)) $(OUT)/examples $(OUT)/vectors
 
 # AppKit requires the pinned ng back end. The Linux seed rejects target macos.
 MAC_FILE := $(CHECK_TEXT) baseline/src/cocoa-names.om mac/bridge.om $(ENGINE) src/record.om $(ASSERT) baseline/src/cocoa.om mac/files.om src/journal.om
-MAC_SESSION := $(MAC_FILE) vendor/omega/chacha.om src/inventory.om src/capsule.om src/preview.om mac/session.om mac/preview.om
+MAC_SESSION := $(MAC_FILE) vendor/omega/chacha.om src/inventory.om src/capsule.om src/preview.om $(EXCHANGE) mac/session.om mac/preview.om
 DESKTOP := $(MAC_SESSION) baseline/src/appkit.om mac/language.om mac/frame.om mac/job.om mac/activity.om mac/owner.om mac/editor.om mac/window.om mac/tour.om mac/main.om
 NATIVE := macstorage macsession backstop desktop
 NG_SRC := 1a76a2091720d1074dde58f53db377db66d000de2f29b3b9cb2a3859166cc297

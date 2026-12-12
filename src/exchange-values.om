@@ -1,0 +1,74 @@
+note Deliberately public test vocabulary. No OS exchange call or credential input.
+text cx_head "{\"version\":{\"major\":1,\"minor\":0},\"exporterRpId\":\"owner.example\",\"exporterDisplayName\":\"Mandate sample\",\"timestamp\":1,\"accounts\":[{\"id\":\"AQ\",\"username\":\"demo\",\"email\":\"pilot@example.invalid\",\"collections\":[{\"id\":\"Mg\",\"title\":\"Home\",\"items\":[{\"item\":\"YQ\"},{\"item\":\"Yg\"}]},{\"id\":\"Mw\",\"title\":\"Work\",\"items\":[{\"item\":\"Yw\"}]}],\"items\":["
+text cx_login1 "{\"id\":\"YQ\",\"title\":\"Orbit\",\"scope\":{\"urls\":[\"https://orbit.example\"],\"androidApps\":[]},\"credentials\":[{\"type\":\"basic-auth\",\"username\":{\"fieldType\":\"string\",\"value\":\"sample-a\"},\"password\":{\"fieldType\":\"concealed-string\",\"value\":\"EXAMPLE-ONLY-A\"}}]}"
+text cx_memo "{\"id\":\"Yg\",\"title\":\"List\",\"credentials\":[{\"type\":\"note\",\"content\":{\"fieldType\":\"string\",\"value\":\"Public example\"}}]}"
+text cx_login2 "{\"id\":\"Yw\",\"title\":\"Cedar\",\"scope\":{\"urls\":[\"https://cedar.example\"],\"androidApps\":[]},\"credentials\":[{\"type\":\"basic-auth\",\"username\":{\"fieldType\":\"string\",\"value\":\"sample-b\"},\"password\":{\"fieldType\":\"concealed-string\",\"value\":\"EXAMPLE-ONLY-B\"}}]}"
+text cx_tail "]}]}"
+text cx_sep ","
+text cx_version "version"
+text cx_major "major"
+text cx_minor "minor"
+text cx_app "exporterRpId"
+text cx_owner "owner.example"
+text cx_display "exporterDisplayName"
+text cx_product "Mandate sample"
+text cx_time "timestamp"
+text cx_accounts "accounts"
+text cx_id "id"
+text cx_account "AQ"
+text cx_user "username"
+text cx_demo "demo"
+text cx_email "email"
+text cx_address "pilot@example.invalid"
+text cx_col "collections"
+text cx_items "items"
+text cx_link "item"
+text cx_title "title"
+text cx_scope "scope"
+text cx_urls "urls"
+text cx_android "androidApps"
+text cx_creds "credentials"
+text cx_type "type"
+text cx_field "fieldType"
+text cx_val "value"
+text cx_note "note"
+text cx_content "content"
+text cx_text "string"
+text cx_hide "concealed-string"
+text cx_basic "basic-auth"
+text cx_password "password"
+text cx_home_id "Mg"
+text cx_work_id "Mw"
+text cx_home "Home"
+text cx_work "Work"
+text cx_one "YQ"
+text cx_two "Yg"
+text cx_three "Yw"
+text cx_alpha "Orbit"
+text cx_beta "List"
+text cx_gamma "Cedar"
+text cx_first "sample-a"
+text cx_second "sample-b"
+text cx_sample1 "EXAMPLE-ONLY-A"
+text cx_sample2 "EXAMPLE-ONLY-B"
+text cx_plain "Public example"
+
+fn cx_add b edit uchar 2048 off ulong partbuf view uchar * to ulong
+if gt add off len partbuf 2048
+ ret 2049
+end
+for j ulong len partbuf bound 1024
+ put b add j off get partbuf j
+end
+ret add off len partbuf
+end
+
+fn cx_input b edit uchar 2048 to ulong
+n = cx_add b 0 cx_head
+n = cx_add b n cx_login2
+n = cx_add b n cx_sep
+n = cx_add b n cx_login1
+n = cx_add b n cx_sep
+n = cx_add b n cx_memo
+ret cx_add b n cx_tail
+end

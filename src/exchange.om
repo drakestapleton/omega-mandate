@@ -1,0 +1,362 @@
+note A finite CXF 1.0 conformance profile. Accept only the public member
+note vocabulary and known sample values, regardless of item or key order.
+note Unknown fields, duplicates and unsupported scopes fail the whole batch.
+fn cx_shape t view uint 4096 i ulong kind ulong count ulong to bool
+ret and eq js_type t i kind eq js_nkids t i count
+end
+
+fn cx_find src view uchar 2048 t view uint 4096 obj ulong name view uchar * to ulong
+if ne js_type t obj jsobj
+ ret jsnone
+end
+total = js_nkids t obj
+if gt total 8
+ ret jsnone
+end
+found = ulong jsnone
+k = js_first t obj
+for j ulong total bound 8
+ if ne js_type t k jskey
+  ret jsnone
+ end
+ if js_streq src js_off t k name
+  if ne found jsnone
+   ret jsnone
+  end
+  found = add k 1
+ end
+ k = js_mnext t k
+end
+ret found
+end
+
+fn cx_is src view uchar 2048 t view uint 4096 tok ulong expect view uchar * to bool
+if ne js_type t tok jsstr
+ ret false
+end
+ret js_streq src js_off t tok expect
+end
+
+fn cx_nat src view uchar 2048 t view uint 4096 tok ulong expect ulong to bool
+if ne js_type t tok jsnum
+ ret false
+end
+off = js_off t tok
+if or ne js_nflags t tok 0 not js_isu src off
+ ret false
+end
+ret eq js_tou src off expect
+end
+
+fn cx_key src view uchar 2048 t view uint 4096 id ulong to ulong
+if cx_is src t id cx_one
+ ret 0
+end
+if cx_is src t id cx_two
+ ret 1
+end
+if cx_is src t id cx_three
+ ret 2
+end
+ret 3
+end
+
+fn cx_meta src view uchar 2048 t view uint 4096 to ulong
+if not cx_shape t 0 jsobj 5
+ ret jsnone
+end
+v = cx_find src t 0 cx_version
+if not cx_shape t v jsobj 2
+ ret jsnone
+end
+if not cx_nat src t cx_find src t v cx_major 1
+ ret jsnone
+end
+if not cx_nat src t cx_find src t v cx_minor 0
+ ret jsnone
+end
+if not cx_nat src t cx_find src t 0 cx_time 1
+ ret jsnone
+end
+if not cx_is src t cx_find src t 0 cx_app cx_owner
+ ret jsnone
+end
+if not cx_is src t cx_find src t 0 cx_display cx_product
+ ret jsnone
+end
+aa = cx_find src t 0 cx_accounts
+if not cx_shape t aa jsarr 1
+ ret jsnone
+end
+a = js_first t aa
+if not cx_shape t a jsobj 5
+ ret jsnone
+end
+if not cx_is src t cx_find src t a cx_id cx_account
+ ret jsnone
+end
+if not cx_is src t cx_find src t a cx_user cx_demo
+ ret jsnone
+end
+if not cx_is src t cx_find src t a cx_email cx_address
+ ret jsnone
+end
+ret a
+end
+
+fn cx_group src view uchar 2048 t view uint 4096 obj ulong mapped edit ulong 36 to bool
+if not cx_shape t obj jsobj 3
+ ret false
+end
+id = cx_find src t obj cx_id
+title = cx_find src t obj cx_title
+group = ulong 51
+count = ulong 2
+if cx_is src t id cx_home_id
+ if not cx_is src t title cx_home
+  ret false
+ end
+else
+ if not and cx_is src t id cx_work_id cx_is src t title cx_work
+  ret false
+ end
+ group = 52
+ count = 1
+end
+items = cx_find src t obj cx_items
+if not cx_shape t items jsarr count
+ ret false
+end
+m = js_first t items
+for j ulong count bound 2
+ if not cx_shape t m jsobj 1
+  ret false
+ end
+ k = cx_key src t cx_find src t m cx_link
+ if ge k 3
+  ret false
+ end
+ if ne get mapped mul k 12 0
+  ret false
+ end
+ if ne eq group 52 eq k 2
+  ret false
+ end
+ put mapped mul k 12 group
+ m = js_enext t m
+end
+ret true
+end
+
+fn cx_value src view uchar 2048 t view uint 4096 obj ulong hidden bool target view uchar * to bool
+if not cx_shape t obj jsobj 2
+ ret false
+end
+ty = cx_find src t obj cx_field
+if hidden
+ if not cx_is src t ty cx_hide
+  ret false
+ end
+else
+ if not cx_is src t ty cx_text
+  ret false
+ end
+end
+ret cx_is src t cx_find src t obj cx_val target
+end
+
+fn cx_login src view uchar 2048 t view uint 4096 obj ulong credential ulong k ulong to bool
+if not cx_shape t obj jsobj 4
+ ret false
+end
+scope = cx_find src t obj cx_scope
+if not cx_shape t scope jsobj 2
+ ret false
+end
+if not cx_shape t cx_find src t scope cx_android jsarr 0
+ ret false
+end
+urls = cx_find src t scope cx_urls
+if not cx_shape t urls jsarr 1
+ ret false
+end
+if not cx_shape t credential jsobj 3
+ ret false
+end
+if not cx_is src t cx_find src t credential cx_type cx_basic
+ ret false
+end
+title = cx_find src t obj cx_title
+user = cx_find src t credential cx_user
+pw = cx_find src t credential cx_password
+if eq k 0
+ if not cx_is src t title cx_alpha
+  ret false
+ end
+ if not cx_is src t js_first t urls v_origin
+  ret false
+ end
+ if not cx_value src t user false cx_first
+  ret false
+ end
+ ret cx_value src t pw true cx_sample1
+end
+if not cx_is src t title cx_gamma
+ ret false
+end
+if not cx_is src t js_first t urls v_second
+ ret false
+end
+if not cx_value src t user false cx_second
+ ret false
+end
+ret cx_value src t pw true cx_sample2
+end
+
+fn cx_item src view uchar 2048 t view uint 4096 obj ulong mapped edit ulong 36 to bool
+k = cx_key src t cx_find src t obj cx_id
+if ge k 3
+ ret false
+end
+o = mul k 12
+if or eq get mapped o 0 ne get mapped add o 1 0
+ ret false
+end
+cs = cx_find src t obj cx_creds
+if not cx_shape t cs jsarr 1
+ ret false
+end
+c = js_first t cs
+if eq k 1
+ if not cx_shape t obj jsobj 3
+  ret false
+ end
+ if not cx_is src t cx_find src t obj cx_title cx_beta
+  ret false
+ end
+ if not cx_shape t c jsobj 2
+  ret false
+ end
+ if not cx_is src t cx_find src t c cx_type cx_note
+  ret false
+ end
+ if not cx_value src t cx_find src t c cx_content false cx_plain
+  ret false
+ end
+ put mapped add o 1 9002
+ put mapped add o 2 2
+else
+ if not cx_login src t obj c k
+  ret false
+ end
+ put mapped add o 1 9001
+ put mapped add o 2 1
+ put mapped add o 4 add 1 div k 2
+ put mapped add o 5 add 5001 v_index k
+end
+put mapped add o 3 1
+put mapped add o 6 add 100001 v_index k
+put mapped add o 7 71
+ret true
+end
+
+fn cx_parse src view uchar 2048 n ulong mapped edit ulong 36 to bool
+t = new uint 4096 0
+if or eq n 0 gt n 2048
+ ret false
+end
+if ne js_init t 2048 16 0
+ ret false
+end
+if le js_parse src t n 0
+ ret false
+end
+a = cx_meta src t
+if eq a jsnone
+ ret false
+end
+cols = cx_find src t a cx_col
+items = cx_find src t a cx_items
+if not and cx_shape t cols jsarr 2 cx_shape t items jsarr 3
+ ret false
+end
+group = js_first t cols
+for i ulong 2
+ if not cx_group src t group mapped
+  ret false
+ end
+ group = js_enext t group
+end
+item = js_first t items
+for j ulong 3
+ if not cx_item src t item mapped
+  ret false
+ end
+ item = js_enext t item
+end
+ret true
+end
+
+fn cx_take src view uchar 2048 n ulong mapped edit ulong 36 to bool
+hold = new ulong 36 0
+if not cx_parse src n hold
+ ret false
+end
+for i ulong 36
+ put mapped i get hold i
+end
+ret true
+end
+
+note Export is a projection of the three recognized public symbols only.
+note No free-form password, note or account name can enter the encoder.
+fn cx_back vault view uchar 336 mapped view ulong 36 outbuf edit uchar 2048 to ulong
+a = new ulong 12 0
+sample = new ulong 12 0
+for k ulong 3
+ if not v_open v_index k part vault mul k 112 112 a 1 1
+  ret 0
+ end
+ v_demo v_index k sample
+ for j ulong 12
+  if ne get a j get mapped add mul k 12 j
+   ret 0
+  end
+  if ne get a j get sample j
+   ret 0
+  end
+  put a j 0
+ end
+end
+n = cx_add outbuf 0 cx_head
+n = cx_add outbuf n cx_login1
+n = cx_add outbuf n cx_sep
+n = cx_add outbuf n cx_memo
+n = cx_add outbuf n cx_sep
+n = cx_add outbuf n cx_login2
+ret cx_add outbuf n cx_tail
+end
+
+fn cx_rehearse vault view uchar 336 to bool
+source = new uchar 2048 0
+returned = new uchar 2048 0
+before = new ulong 36 0
+after = new ulong 36 0
+n = cx_input source
+if not cx_take source n before
+ ret false
+end
+m = cx_back vault before returned
+if or eq m 0 gt m 2048
+ ret false
+end
+if not cx_take returned m after
+ ret false
+end
+for i ulong 36
+ if ne get before i get after i
+  ret false
+ end
+end
+ret true
+end
