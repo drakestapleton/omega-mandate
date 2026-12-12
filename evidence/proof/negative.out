@@ -1,0 +1,6 @@
+proofs/Reject.lean:5:37: error: Tactic `decide` proved that the proposition
+  3500 + 2400 ≤ 5000
+is false
+proofs/Reject.lean:8:28: error: Tactic `decide` proved that the proposition
+  1 + 1 ≤ 1
+is false

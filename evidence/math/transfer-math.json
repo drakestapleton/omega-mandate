@@ -1,0 +1,7 @@
+{
+  "kind": "math-check",
+  "tool": "WolframLanguageEvaluator",
+  "scope": "symbolic and numerical sandbox reference, synthetic amounts in integer cents",
+  "code": "{12*8,12*8+16,3*(12*8+16), 13-3, 4+2+2+1+1+1+1+1, 12*8+16-1, 2^8,32+12,96+16,13*12,Count[{0,0,1,1,0,2,3,4,5,6,7,8,9},0]}",
+  "result": "Out[1]= {96, 112, 336, 10, 13, 111, 256, 44, 112, 156, 3}"
+}

@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "error": {
+    "line": 1,
+    "code": 25,
+    "meaning": "not available on this target",
+    "fix": "Use the default AArch64 target for that construct, or write it with words the target supports.",
+    "compiler_stderr": "omc: line 1: error 25\n"
+  },
+  "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3",
+  "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+}

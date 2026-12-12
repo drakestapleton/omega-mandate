@@ -1,0 +1,224 @@
+baseline/src/Info.plist: OK
+baseline/src/action.om: OK
+baseline/src/app-names.om: OK
+baseline/src/appkit.om: OK
+baseline/src/assert.om: OK
+baseline/src/check-text.om: OK
+baseline/src/checks.om: OK
+baseline/src/cocoa-names.om: OK
+baseline/src/cocoa.om: OK
+baseline/src/constants.om: OK
+baseline/src/delegate.om: OK
+baseline/src/history.om: OK
+baseline/src/icon.om: OK
+baseline/src/lab-text.om: OK
+baseline/src/lab.om: OK
+baseline/src/labels.om: OK
+baseline/src/main.om: OK
+baseline/src/mandate.om: OK
+baseline/src/reserve.om: OK
+baseline/src/run.om: OK
+baseline/src/samples.om: OK
+baseline/src/tour.om: OK
+baseline/src/views.om: OK
+baseline/proof/Mandate.lean: OK
+baseline/proof/RejectControl.lean: OK
+baseline/ng.units: OK
+vendor/halo/chacha.om: OK
+vendor/halo/ed25519.om: OK
+vendor/halo/halo_enroll_policy.om: OK
+vendor/halo/halo_science_shard.om: OK
+vendor/halo/sha256.om: OK
+vendor/halo/sha512.om: OK
+vendor/omega/json.om: OK
+vendor/omega/chacha.om: OK
+vendor/omega/driver.om: OK
+vendor/omega/vectors/RFC8439.NOTICE: OK
+vendor/omega/vectors/WYCHEPROOF.LICENSE: OK
+vendor/omega/vectors/rfc8439-vectors.txt: OK
+vendor/omega/vectors/wycheproof-chacha20-counter.txt: OK
+vendor/omega/vectors/wycheproof-chacha20-poly1305.txt: OK
+build/icon: replacing existing signature
+build/ng: replacing existing signature
+build/owner.new: replacing existing signature
+build/broker.new: replacing existing signature
+build/provider.new: replacing existing signature
+build/scout.new: replacing existing signature
+build/nova.new: replacing existing signature
+build/pip.new: replacing existing signature
+build/relay.new: replacing existing signature
+build/successor.new: replacing existing signature
+build/clock.new: replacing existing signature
+build/directory.new: replacing existing signature
+build/backup.new: replacing existing signature
+build/ask-scout.new: replacing existing signature
+build/ask-nova.new: replacing existing signature
+build/ask-pip.new: replacing existing signature
+build/ask-relay.new: replacing existing signature
+build/ask-successor.new: replacing existing signature
+build/boundary.new: replacing existing signature
+build/audit.new: replacing existing signature
+build/examples.new: replacing existing signature
+build/keeper.new: replacing existing signature
+build/vectors.new: replacing existing signature
+build/terms.new: replacing existing signature
+build/flow.new: replacing existing signature
+build/journal.new: replacing existing signature
+build/anchor.new: replacing existing signature
+build/admission.new: replacing existing signature
+build/profiles.new: replacing existing signature
+build/capsule.new: replacing existing signature
+build/capacity.new: replacing existing signature
+build/request.new: replacing existing signature
+build/preview.new: replacing existing signature
+build/exchange.new: replacing existing signature
+OK macstorage  227 declarations checked
+OK macsession  364 declarations covered across two scans
+OK backstop  364 declarations covered across two scans
+OK desktop  433 declarations covered across two scans
+OK proof, axiom reports and two rejected false claims
+chacha driver: 375 checks, 0 failed
+OK terms and exact field binding
+39
+OK reserve, service, missing reply, pause, settlement and recovery
+26
+OK durable replay, unknown hold, competing writer, proof after pause
+26
+OK prior witness, malformed anchor, authority fork and stale copy
+OK authorization, expiry, scope changes, reviewer loss, shared limits and malformed commands
+46810
+initialized example ledger
+event 1
+Synthetic package created. Keep the original manager.
+Matched all fields of three sample records. Ten exceptions remain.
+four reads and one create unavailable
+control saw all four fixtures and created one marker
+request recorded
+request refused
+revision 2
+held_cents 2400
+committed_cents 0
+OK isolated proposal, read and write probes, duplicate and forged approval
+request recorded
+tail refused  exit 36
+missing refused  exit 36
+gap refused  exit 36
+changed refused  exit 36
+fork refused  exit 36
+all_lost refused  exit 36
+event 4
+event 6
+event 1
+event 7
+verified recorded revision
+OK observed extension, acceptance, reply loss, restart and reconciliation during pause
+LIMIT two local copies rolled back together. An external checkpoint detected the loss.
+OK signed private Halo Base transcript, membership, replay and change controls
+84
+OK inventory reconciliation, authenticated examples, owner routing and no silent overwrite
+4780
+OK spending 1  Scout 0  Nova 20  retry refused  held 3000
+OK closeout leaves room for four obligations, settlement and recovery
+278
+OK droid can only propose one bounded request on its assigned channel
+41
+OK 16004 quote previews, exact cent boundaries, unchanged live balance and stale views
+80040
+OK spending 2  Scout 0  Nova 20  retry refused  held 3000
+OK fictional CXF, exact scope, duplicates, unsupported types, 947 changed bytes and round trip
+35385
+OK spending 3  Scout 0  Nova 20  retry refused  held 3000
+OK spending 4  Scout 0  Nova 20  retry refused  held 3000
+OK spending 5  Scout 0  Nova 20  retry refused  held 3000
+OK restarts complete transcript
+OK spending 6  Scout 20  Nova 0  retry refused  held 3000
+OK spending 7  Scout 0  Nova 20  retry refused  held 3000
+OK spending 8  Scout 20  Nova 0  retry refused  held 3000
+OK withdraw 1  accept 37  stop 0  committed 0
+OK withdraw 2  accept 37  stop 0  committed 0
+OK withdraw 3  accept 0  stop 37  committed 2400
+OK withdraw 4  accept 37  stop 0  committed 0
+OK withdraw 5  accept 23  stop 0  committed 0
+OK signed-jobs complete transcript
+OK withdraw 6  accept 0  stop 37  committed 2400
+OK keeper-setup complete transcript
+Matched all fields of three sample records. Ten exceptions remain.
+OK return to an empty directory and refusal after a changed byte
+OK withdraw 7  accept 0  stop 37  committed 2400
+build/Omega Mandate Pilot.app/Contents/Info.plist: OK
+build/Omega Mandate Pilot.app: replacing existing signature
+terms.om: OK
+flow.om: OK
+admission.om: OK
+capacity.om: OK
+journal.om: OK
+profiles.om: OK
+capsule.om: OK
+request.om: OK
+OK withdraw 8  accept 37  stop 0  committed 0
+OK withdraw stop-first  accept 23  stop 0  committed 0
+build/controls/admission-exact: replacing existing signature
+admission-exact  rejected  exit 81  First failed assertion  38804
+OK withdraw accept-first  accept 0  stop 23  committed 2400
+OK gap   read, change and initialize refused   files unchanged
+build/controls/admission-gaps: replacing existing signature
+OK absent-tip   read, change and initialize refused   files unchanged
+admission-gaps  rejected  exit 81  First failed assertion  46381
+OK absent-event   read, change and initialize refused   files unchanged
+build/controls/admission-stale: replacing existing signature
+OK short   read, change and initialize refused   files unchanged
+admission-stale  rejected  exit 81  First failed assertion  44429
+OK empty   read, change and initialize refused   files unchanged
+build/controls/capacity-reserve: replacing existing signature
+OK extra   read, change and initialize refused   files unchanged
+capacity-reserve  rejected  exit 81  First failed assertion  219
+OK stale   read, change and initialize refused   files unchanged
+build/controls/capsule-folder: replacing existing signature
+capsule-folder  rejected  exit 81  First failed assertion  4751
+OK genesis   read, change and initialize refused   files unchanged
+build/controls/capsule-origin: replacing existing signature
+capsule-origin  rejected  exit 81  First failed assertion  22
+OK wrong-tip   read, change and initialize refused   files unchanged
+OK changed   read, change and initialize refused   files unchanged
+build/controls/flow-held: replacing existing signature
+flow-held  rejected  exit 81  First failed assertion  7
+OK short-tip   read, change and initialize refused   files unchanged
+build/controls/flow-missing: replacing existing signature
+OK orphan   read, change and initialize refused   files unchanged
+flow-missing  rejected  exit 81  First failed assertion  14
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+build/controls/flow-recovery: replacing existing signature
+flow-recovery  rejected  exit 81  First failed assertion  21
+OK challenge  verified original, rejected altered message
+OK submission  verified original, rejected altered message
+OK realm  verified original, rejected altered message
+OK lease  verified original, rejected altered message
+OK intent  verified original, rejected altered message
+OK result  verified original, rejected altered message
+OK fact  verified original, rejected altered message
+build/controls/journal-tip: replacing existing signature
+journal-tip  rejected  exit 81  First failed assertion  1
+build/controls/profiles-fact: replacing existing signature
+profiles-fact  rejected  exit 81  First failed assertion  3
+build/controls/profiles-quota: replacing existing signature
+profiles-quota  rejected  exit 81  First failed assertion  15
+build/controls/request-channel: replacing existing signature
+request-channel  rejected  exit 81  First failed assertion  2
+build/controls/terms-ceiling: replacing existing signature
+terms-ceiling  rejected  exit 81  First failed assertion  37
+build/controls/terms-threshold: replacing existing signature
+terms-threshold  rejected  exit 81  First failed assertion  2
+PASS  Native owner controls, restart, ledger, provider and recovery.
+313
+Existing test directory refused
+OK native file publication, restart and exercise isolation
+17
+OK Mac stale views, pinned prefix, sample custody and authority across exercises
+23
+created example, reserved 2400
+2
+2400
+0
+PASS  Native owner controls, restart, ledger, provider and recovery.
+313
+OK private pilot suite

@@ -1,0 +1,23 @@
+Omega Halo controller on an empty profile. Each command gets a new HOME and config, an empty BIN_DIR and a cleared environment.
+b2999fb3e932e1df786cc8423f344fa436bcf1b3
+## main...origin/main
+ 36 files changed, 9270 insertions(+), 194 deletions(-)
+994226be92e24c784f7c1bcb486a7e19c535c031754c07b161af78f53201b5b5  scripts/omega-halo-ctl
+647fcfeb20204460c612bc1e13335ea45f888cd5fc506c1a3096e73199805570  scripts/package-macos-app.sh
+8ef9ea7624fdd4c2e24bcf2c948eebb6d514f0d0f24ed9b8d4fc889a2e53de1d  src/halo_menubar_macos.om
+b3c2e8132249636f7ac565bdaf8b00bccda89457059f7ba5ba5c0ecab89c8d2e  docs/evidence/live_m2_6seed_enroll_receipt.txt
+unknown-test-control  exit 0    matches unrecognized command help
+join                  exit 2    missing signed inputs
+earn                  exit 2    missing signed inputs
+status                exit 2    missing signed inputs
+on sample --no-geo    exit 0    matches unrecognized command help
+pool na               exit 0    matches unrecognized command help
+pool us               exit 0    matches unrecognized command help
+pool all              exit 0    matches unrecognized command help
+auto --no-geo         exit 0    matches unrecognized command help
+proxy-toggle          exit 0    matches unrecognized command help
+probe-cache           exit 0    matches unrecognized command help
+geo                   exit 0    matches unrecognized command help
+chrome                exit 0    matches unrecognized command help
+acc6d0eed6cbe8799ea94e0472f3266e04ef191004661326141851e919efa361
+SHA-256 above is for identical help output. Nothing was enrolled. No app or network operation was invoked.

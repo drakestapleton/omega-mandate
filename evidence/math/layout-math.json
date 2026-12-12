@@ -1,0 +1,7 @@
+{
+  "kind": "math-check",
+  "tool": "WolframLanguageEvaluator",
+  "scope": "symbolic and numerical sandbox reference, synthetic amounts in integer cents",
+  "code": "{With[{hdr=16,prev=32,action=40*8,state=32,digest=32},Accumulate[{hdr,prev,action,state,digest}]],16+4*64,272*8, 2*3000>5000,5000-3500, 5000-2400, 3500-3000, 3000-2400, 5000-3000, 301+1000*256, 2^64-1, 64+128*6+64, 2^8, Resolve[ForAll[{x,y,a,h},Implies[0<=x&&0<=y&&0<=a&&0<=h&&x+y<=h&&a<=h-x-y,x+y+a<=h]],Reals]}",
+  "result": "Out[1]= {{16, 48, 368, 400, 432}, 272, 2176, True, 1500, 2600, 500, 600, 2000, 256301, 18446744073709551615, 896, 256, True}"
+}

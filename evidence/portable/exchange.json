@@ -1,0 +1,35 @@
+{
+  "compile": {
+    "ok": true,
+    "binary_bytes": 86244,
+    "sha256": "be59fc1e336d93ab64dc0d3c545dcc9cd5254c111807308d15cd87c5c86d4501",
+    "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3",
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  },
+  "run": {
+    "compile": {
+      "ok": true,
+      "binary_bytes": 86244,
+      "sha256": "be59fc1e336d93ab64dc0d3c545dcc9cd5254c111807308d15cd87c5c86d4501",
+      "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3"
+    },
+    "exit": {
+      "kind": "normal",
+      "code": 0
+    },
+    "stdout": "OK fictional CXF, exact scope, duplicates, unsupported types, 947 changed bytes and round trip\n35385\n",
+    "stdout_bytes": 101,
+    "stdout_truncated": false,
+    "stderr": "",
+    "stderr_bytes": 0,
+    "stderr_truncated": false,
+    "limits": {
+      "timeout_ms": 12000,
+      "cpu_seconds": 10,
+      "address_space_bytes": 268435456,
+      "file_size_bytes": 1048576,
+      "processes": 5
+    },
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  }
+}

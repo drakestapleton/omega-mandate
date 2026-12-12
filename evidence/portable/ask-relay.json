@@ -1,0 +1,35 @@
+{
+  "compile": {
+    "ok": true,
+    "binary_bytes": 2312,
+    "sha256": "8ade9ea900a687d7c40061dc6bb382201ed2b3673223fd53ebc06f0b71d2a238",
+    "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3",
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  },
+  "run": {
+    "compile": {
+      "ok": true,
+      "binary_bytes": 2312,
+      "sha256": "8ade9ea900a687d7c40061dc6bb382201ed2b3673223fd53ebc06f0b71d2a238",
+      "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3"
+    },
+    "exit": {
+      "kind": "normal",
+      "code": 0
+    },
+    "stdout": "OM1 propose 2 3 0 0\n",
+    "stdout_bytes": 20,
+    "stdout_truncated": false,
+    "stderr": "",
+    "stderr_bytes": 0,
+    "stderr_truncated": false,
+    "limits": {
+      "timeout_ms": 12000,
+      "cpu_seconds": 10,
+      "address_space_bytes": 268435456,
+      "file_size_bytes": 1048576,
+      "processes": 5
+    },
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  }
+}

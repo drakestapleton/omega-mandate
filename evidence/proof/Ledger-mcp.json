@@ -1,0 +1,188 @@
+{
+  "success": true,
+  "timed_out": false,
+  "diagnostics": [
+    {
+      "severity": "info",
+      "message": "'Pilot.moveSafe' depends on axioms: [propext, Quot.sound]",
+      "line": 207,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.everyPrefixSafe' depends on axioms: [propext, Quot.sound]",
+      "line": 208,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.confirmedConserves' depends on axioms: [propext, Quot.sound]",
+      "line": 209,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.twoSerialRequests' depends on axioms: [propext, Quot.sound]",
+      "line": 210,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.displayedExposure' depends on axioms: [propext, Quot.sound]",
+      "line": 211,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.withdrawnFundsAreNotFree' depends on axioms: [propext, Quot.sound]",
+      "line": 212,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.jobSafe' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "line": 213,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.traceSafe' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "line": 214,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.atMostOnce' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "line": 215,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.unknownCannotAccept' depends on axioms: [propext]",
+      "line": 216,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.noEvidenceKeepsHold' depends on axioms: [propext]",
+      "line": 217,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.closedStaysClosed' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "line": 218,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.changedWordDenied' does not depend on any axioms",
+      "line": 219,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.staleReviewDenied' does not depend on any axioms",
+      "line": 220,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.withdrawnDenied' does not depend on any axioms",
+      "line": 221,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.confirmedRequiresService' depends on axioms: [propext]",
+      "line": 222,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.releasedRequiresService' depends on axioms: [propext]",
+      "line": 223,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.pauseStopsAcceptance' depends on axioms: [propext]",
+      "line": 224,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.resumeNeverReplays' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "line": 225,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.restoredHasNoGrants' depends on axioms: [propext]",
+      "line": 226,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.noSecondWriter' depends on axioms: [propext, Quot.sound]",
+      "line": 227,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.replacementUnique' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "line": 228,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.actorIsNotService' depends on axioms: [propext, Quot.sound]",
+      "line": 229,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.closeoutFits' depends on axioms: [propext, Quot.sound]",
+      "line": 230,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.brokenIndependentBudgets' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "line": 231,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Pilot.brokenForgottenHold' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "line": 232,
+      "column": 1,
+      "category": "diagnostic"
+    }
+  ]
+}

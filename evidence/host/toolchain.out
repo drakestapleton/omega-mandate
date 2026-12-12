@@ -1,0 +1,14 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Lean (version 4.32.2, arm64-apple-darwin24.6.0, commit f3b06c705e6c85f5314019d5d3baab0fec5b580c, Release)
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+omega-harness 6ef1ad9dd63cc37096b1df7ed413eba25e7b1860
+omega-mv 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8
+omc-sha256 34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3
+omega-halo b2999fb3e932e1df786cc8423f344fa436bcf1b3
+31e72871859828e19493d7395b9c70ff52e6f318bf1a8739863536d1897e2a72  .local/bin/omc
+a2bc244449fd22d66e9d87d41766e32a3c5f154a2ae1143ecd14350b12c9b53d  .local/bin/omega-inspector
+1dfa0e26c954ff7fa6d07a5e04789e2351f1c313
+b777547ccf4baa07b68867126ee4d632d1f13232

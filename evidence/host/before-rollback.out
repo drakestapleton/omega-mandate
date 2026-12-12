@@ -1,0 +1,19 @@
+initialized example ledger
+event 1
+request recorded
+revision 2
+paused 0
+recovery_step 0
+held_cents 2400
+committed_cents 0
+automatic_exposure_cents 0
+Without independent witness
+revision 1
+paused 0
+recovery_step 0
+held_cents 0
+committed_cents 0
+automatic_exposure_cents 3000
+With retained witness
+history mismatch or invalid input
+exit=30

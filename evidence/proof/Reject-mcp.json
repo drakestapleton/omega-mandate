@@ -1,0 +1,20 @@
+{
+  "success": false,
+  "timed_out": false,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "message": "Tactic `decide` proved that the proposition\n  3500 + 2400 ≤ 5000\nis false",
+      "line": 5,
+      "column": 38,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "error",
+      "message": "Tactic `decide` proved that the proposition\n  1 + 1 ≤ 1\nis false",
+      "line": 8,
+      "column": 29,
+      "category": "diagnostic"
+    }
+  ]
+}

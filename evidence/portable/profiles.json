@@ -1,0 +1,35 @@
+{
+  "compile": {
+    "ok": true,
+    "binary_bytes": 74632,
+    "sha256": "cc30bb0fae8e3562c177db7cc1a35c294d951848e44cbe6b067ffe1ee78685a0",
+    "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3",
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  },
+  "run": {
+    "compile": {
+      "ok": true,
+      "binary_bytes": 74632,
+      "sha256": "cc30bb0fae8e3562c177db7cc1a35c294d951848e44cbe6b067ffe1ee78685a0",
+      "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3"
+    },
+    "exit": {
+      "kind": "normal",
+      "code": 0
+    },
+    "stdout": "OK signed private Halo Base transcript, membership, replay and change controls\n84\n",
+    "stdout_bytes": 82,
+    "stdout_truncated": false,
+    "stderr": "",
+    "stderr_bytes": 0,
+    "stderr_truncated": false,
+    "limits": {
+      "timeout_ms": 12000,
+      "cpu_seconds": 10,
+      "address_space_bytes": 268435456,
+      "file_size_bytes": 1048576,
+      "processes": 5
+    },
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  }
+}

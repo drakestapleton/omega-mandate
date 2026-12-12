@@ -1,0 +1,14 @@
+owner|0|OM1 setup
+owner|0|OM1 allow 0 0 3000 0
+scout|0|OM1 propose 1 0 3500 0
+owner|0|OM1 approve 2 0 3500 2
+provider|0|OM1 accept 3 0 3500 0
+broker|0|OM1 lost 4 0 3500 0
+owner|0|OM1 allow 5 1 3000 0
+nova|20|OM1 propose 6 1 2400 0
+owner|0|OM1 allow 6 2 0 0
+owner|0|OM1 status
+owner|0|OM1 pause 7 0 0 0
+owner|0|OM1 stop 8 0 0 0
+broker|0|OM1 observe 9 0 3500 0
+owner|0|OM1 status

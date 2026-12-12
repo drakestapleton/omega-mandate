@@ -1,0 +1,119 @@
+owner | OM1 setup | exit 0
+initialized example ledger
+owner | OM1 allow 0 0 3000 0 | exit 0
+event 1
+scout | OM1 propose 1 0 3500 0 | exit 0
+request recorded
+owner | OM1 approve 2 0 3500 2 | exit 0
+event 3
+provider | OM1 accept 3 0 3500 0 | exit 0
+event 4
+broker | OM1 lost 4 0 3500 0 | exit 0
+event 6
+owner | OM1 allow 5 1 3000 0 | exit 0
+event 1
+nova | OM1 propose 6 1 2400 0 | exit 20
+request refused
+owner | OM1 allow 6 2 0 0 | exit 0
+event 1
+owner | OM1 status | exit 0
+revision 7
+paused 0
+recovery_step 0
+held_cents 3500
+committed_cents 0
+automatic_exposure_cents 1500
+slot 0
+  actor 301
+  state 3
+  review 0
+  total_cents 3500
+  service 2
+  settlement 0
+slot 1
+  actor 302
+  state 0
+  review 0
+  total_cents 0
+  service 0
+  settlement 0
+slot 2
+  actor 303
+  state 0
+  review 0
+  total_cents 0
+  service 0
+  settlement 0
+slot 3
+  actor 304
+  state 0
+  review 0
+  total_cents 0
+  service 0
+  settlement 0
+owner | OM1 pause 7 0 0 0 | exit 0
+event 1
+owner | OM1 stop 8 0 0 0 | exit 0
+event 1
+broker | OM1 observe 9 0 3500 0 | exit 0
+event 7
+owner | OM1 status | exit 0
+revision 10
+paused 1
+recovery_step 0
+held_cents 0
+committed_cents 3500
+automatic_exposure_cents 0
+slot 0
+  actor 301
+  state 4
+  review 0
+  total_cents 3500
+  service 2
+  settlement 0
+slot 1
+  actor 302
+  state 0
+  review 0
+  total_cents 0
+  service 0
+  settlement 0
+slot 2
+  actor 303
+  state 0
+  review 0
+  total_cents 0
+  service 0
+  settlement 0
+slot 3
+  actor 304
+  state 0
+  review 0
+  total_cents 0
+  service 0
+  settlement 0
+same bytes as native walkthrough omega000.txn
+same bytes as native walkthrough omega001.txn
+same bytes as native walkthrough omega002.txn
+same bytes as native walkthrough omega003.txn
+same bytes as native walkthrough omega004.txn
+same bytes as native walkthrough omega005.txn
+same bytes as native walkthrough omega006.txn
+same bytes as native walkthrough omega007.txn
+same bytes as native walkthrough omega008.txn
+same bytes as native walkthrough omega009.txn
+same bytes as native walkthrough omega010.txn
+same bytes as native walkthrough omega000.tip
+same bytes as native walkthrough omega001.tip
+same bytes as native walkthrough omega002.tip
+same bytes as native walkthrough omega003.tip
+same bytes as native walkthrough omega004.tip
+same bytes as native walkthrough omega005.tip
+same bytes as native walkthrough omega006.tip
+same bytes as native walkthrough omega007.tip
+same bytes as native walkthrough omega008.tip
+same bytes as native walkthrough omega009.tip
+same bytes as native walkthrough omega010.tip
+independent SHA-256 of record 10 prefix  5dca6532b3f96f5d69537d6d1f2b3ec67b4b92a7cccd1f8ce37e684b6eb20cdb  -
+OM1 010 5dca6532b3f96f5d69537d6d1f2b3ec67b4b92a7cccd1f8ce37e684b6eb20cdb
+verified recorded revision

@@ -1,0 +1,48 @@
+unit	stdin_json_or_fixture	expected_exit
+terms	""	0
+flow	""	0
+journal	""	0
+anchor	""	0
+admission	""	0
+profiles	""	0
+capsule	""	0
+capacity	""	0
+request	""	0
+preview	""	0
+exchange	""	0
+examples	""	0
+vectors	@vectors	0
+owner	"OM1 setup\n"	0
+keeper	"sample\n"	0
+audit	""	36
+boundary	""	39
+provider	"OM1 setup\n"	22
+broker	"OM1 setup\n"	22
+backup	"OM1 setup\n"	22
+directory	"OM1 setup\n"	22
+clock	"OM1 setup\n"	22
+scout	"OM1 setup\n"	20
+ask-scout	"ASK1 2 2400\n"	0
+nova	"OM1 setup\n"	20
+ask-nova	"ASK1 2 3000\n"	0
+pip	"OM1 setup\n"	20
+ask-pip	"ASK1 2 0\n"	0
+relay	"OM1 setup\n"	20
+ask-relay	"ASK1 2 0\n"	0
+successor	"OM1 setup\n"	20
+ask-successor	"ASK1 2 1500\n"	0
+controls/terms-threshold	""	81
+controls/terms-ceiling	""	81
+controls/flow-held	""	81
+controls/flow-missing	""	81
+controls/flow-recovery	""	81
+controls/admission-gaps	""	81
+controls/admission-stale	""	81
+controls/admission-exact	""	81
+controls/capacity-reserve	""	81
+controls/journal-tip	""	81
+controls/profiles-quota	""	81
+controls/profiles-fact	""	81
+controls/capsule-folder	""	81
+controls/capsule-origin	""	81
+controls/request-channel	""	81

@@ -1,0 +1,7 @@
+{
+  "kind": "math-check",
+  "tool": "WolframLanguageEvaluator",
+  "scope": "symbolic and numerical sandbox reference, synthetic amounts in integer cents",
+  "code": "{BitOr[16^^100,16^^4], BitOr[16^^100000,16^^100,16^^4],FromDigits[\"700\",8], FromDigits[\"600\",8], 432+1,5000-2400, 5000-3500-1000, 3000 + 2400}",
+  "result": "Out[1]= {260, 1048836, 448, 384, 433, 2600, 500, 5400}"
+}

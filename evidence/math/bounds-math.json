@@ -1,0 +1,7 @@
+{
+  "kind": "math-check",
+  "tool": "WolframLanguageEvaluator",
+  "scope": "synthetic pilot arithmetic and counterexamples",
+  "code": "{4*4+2*4+3+4+2, 216+4*4+2*4+3+4+2, 256-216, 4*4+2*4+3+4+2<=256-216, 4(432+32), 301+215*1000, 301+1000*216, 3000+3000>5000, 2400+3500>5000, 2400+2600==5000, Resolve[ForAll[{x,y,a,m}, Implies[0<=x&&0<=y&&0<=a&&0<=m&&x+y<=m&&a<=m-x-y, x+y+a<=m]], Integers]}",
+  "result": "Out[1]= {33, 249, 40, True, 1856, 215301, 216301, True, True, True, True}"
+}
