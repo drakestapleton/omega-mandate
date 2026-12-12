@@ -1,0 +1,37 @@
+note Test-only reader for a fresh native directory, or one of the synthetic
+note copies prepared by check-restart. No actual account or external process.
+text bs_init "created example, reserved 2400\n"
+text bs_open "verified prior observation\n"
+text bs_stop "history held for inspection\n"
+fn libback k ulong a ulong b ulong c ulong d ulong e ulong to ulong
+ret 0
+end
+fn main to int
+if not df_start true
+ ret 39
+end
+d_go 1
+d_reload df_recent
+rc = get g_page 2
+if ne rc 0
+ md_print bs_stop
+ ret int rc
+end
+if eq get g_page 8 0
+ ui_action 10
+ ui_action 20
+ md_assert get g_page 1 P_CHANGED
+ ui_action 24
+ md_assert get g_page 1 P_HELD
+ md_assert get g_page 2 0
+ md_print bs_init
+else
+ md_print bs_open
+end
+p = new ulong 272 0
+d_fetch p
+md_number get p 1
+md_number p_total p true
+md_number p_total p false
+ret 0
+end

@@ -20,6 +20,7 @@ text df_project "Omega Mandate Pilot"
 text df_dot "."
 text df_tmp ".pending-XXXXXX"
 text df_template "run-000"
+text df_pinfile "r000-000.wit"
 global df_f ulong 14
 global df_io uchar 433
 global df_path uchar 64
@@ -246,12 +247,117 @@ put df_path 5 uchar add 48 rem div num 10 10
 put df_path 6 uchar add 48 rem num 10
 end
 
+note A sibling checkpoint survives an accidental restore or loss of just the
+note exercise directory. This is detection under the same local account.
+note It cannot detect a simultaneous rollback of both stores. Keep an
+note independently retained witness to cover that failure.
+fn df_pin_name run ulong revision ulong name edit uchar 12 to void
+for i ulong 12
+ put name i get df_pinfile i
+end
+put name 1 uchar add 48 div run 100
+put name 2 uchar add 48 rem div run 10 10
+put name 3 uchar add 48 rem run 10
+put name 5 uchar add 48 div revision 100
+put name 6 uchar add 48 rem div revision 10 10
+put name 7 uchar add 48 rem revision 10
+end
+
+fn df_findpin n ulong to ulong
+name = new uchar 12 0
+b = new uchar 32 0
+df_pin_name n 0 name
+ret j_read name b
+end
+
+note Validate all older observations before admitting a new extension. There
+note can be an unobserved, valid suffix from an external test writer. A later
+note observation with an intervening missing pin is never filled silently.
+fn df_storepins high ulong tips view uchar 8224 creating bool to ulong
+name = new uchar 12 0
+b = new uchar 32 0
+first = ulong 257
+for i ulong 257
+ df_pin_name get df_info 1 i name
+ rc = j_read name b
+ if eq rc P_MISSING
+  if and eq i 0 not creating
+   ret P_CORRUPT
+  end
+  if eq first 257
+   first = i
+  end
+ else
+  if or or ne rc 0 gt i high or ne first 257 creating
+   ret P_CORRUPT
+  end
+  if not j_equal b part tips mul i 32 32
+   ret P_CORRUPT
+  end
+ end
+end
+for i ulong add high 1 bound 257
+ if ge i first
+  df_pin_name get df_info 1 i name
+  rc = j_create name part tips mul i 32 32
+  if and ne rc 0 ne rc P_BUSY
+   ret P_IO
+  end
+  if ne j_read name b 0
+   ret P_IO
+  end
+  if not j_equal b part tips mul i 32 32
+   ret P_CORRUPT
+  end
+ end
+end
+ret 0
+end
+
+fn df_retain high ulong current view uchar 32 creating bool to ulong
+if gt high P_MAX_EVENTS
+ ret P_CORRUPT
+end
+tips = new uchar 8224 0
+name = new uchar 12 0
+for i ulong add high 1 bound 257
+ j_name i true name
+ if ne j_read name part tips mul i 32 32 0
+  ret P_CORRUPT
+ end
+end
+if not j_equal current part tips mul high 32 32
+ ret P_CORRUPT
+end
+df_name df_dot
+home = df_folder
+if lt home 0
+ ret P_IO
+end
+if ne df_one 12 get df_info 0 0
+ closed = df_one 1 ulong home
+ ret P_IO
+end
+rc = df_storepins high tips creating
+if not df_switch home
+ ret P_IO
+end
+ret rc
+end
+
 fn df_choose num ulong create bool to ulong
+b = new uchar 432 0
+tip = new uchar 32 0
 if or eq num 0 gt num 999
  ret P_FULL
 end
 if ne df_one 12 get df_info 0 0
  ret P_IO
+end
+if create
+ if ne df_findpin num P_MISSING
+  ret P_CORRUPT
+ end
 end
 df_select_name num
 if create
@@ -265,7 +371,14 @@ end
 put df_info 1 num
 if create
  put df_info 2 num
- ret j_init
+ r = j_init
+ if ne r 0
+  ret r
+ end
+ if ne j_pair 0 b tip 0
+  ret P_IO
+ end
+ ret df_retain 0 tip true
 end
 ret 0
 end
@@ -280,6 +393,9 @@ for i ulong 999
  df_select_name add i 1
  d = df_folder
  if eq d long -2
+  if ne df_findpin add i 1 P_MISSING
+   ret P_CORRUPT
+  end
   gap = true
  else
   if lt d 0
@@ -288,7 +404,7 @@ for i ulong 999
   if ne df_one 1 ulong d 0
    ret P_IO
   end
-  if gap
+  if or gap ne df_findpin add i 1 0
    ret P_CORRUPT
   end
   latest = add i 1

@@ -1,6 +1,6 @@
 note The window retains the head it has actually displayed. Re-read and
 note compare that prefix before changing anything in the same exercise.
-note A separate external witness is required across restarts or a different run.
+note Matching checkpoints in the parent directory are mandatory across restarts.
 global g_tip uchar 32
 note page 0 view, 1 last decision, 2 storage health, 3 receipt offset, 4 account result,
 note 5 last control, 6 receipt number, 7 loaded exercise, 8 displayed revision.
@@ -51,7 +51,7 @@ end
 if not d_prefix p
  ret P_CORRUPT
 end
-ret 0
+ret df_retain get p 1 tip false
 end
 
 fn d_reload startCode ulong to void

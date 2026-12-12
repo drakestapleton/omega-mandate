@@ -78,7 +78,7 @@ check: $(addprefix $(OUT)/,$(CHECKS)) $(OUT)/examples $(OUT)/vectors
 MAC_FILE := $(CHECK_TEXT) baseline/src/cocoa-names.om mac/bridge.om $(ENGINE) src/record.om $(ASSERT) baseline/src/cocoa.om mac/files.om src/journal.om
 MAC_SESSION := $(MAC_FILE) vendor/omega/chacha.om src/inventory.om src/capsule.om mac/session.om
 DESKTOP := $(MAC_SESSION) baseline/src/appkit.om mac/language.om mac/frame.om mac/job.om mac/activity.om mac/owner.om mac/window.om mac/tour.om mac/main.om
-NATIVE := macstorage macsession desktop
+NATIVE := macstorage macsession backstop desktop
 NG_SRC := 1a76a2091720d1074dde58f53db377db66d000de2f29b3b9cb2a3859166cc297
 NG_MAC := c986c0fc64d193ac08a466d7cde9d4f6705776d725308fadfae504cc356d9fd4
 BUNDLE = $(abspath $(OUT))/Omega Mandate Pilot.app
@@ -99,6 +99,7 @@ $(OUT)/ng: baseline/ng.units Makefile | pins $(OUT)
 	@test "$$(shasum -a 256 "$@" | cut -d ' ' -f1)" = "$(NG_MAC)"
 
 $(OUT)/macstorage.om: $(MAC_FILE) tests/mac-storage.om
+$(OUT)/backstop.om: $(MAC_SESSION) tests/backstop.om
 $(OUT)/macsession.om: $(MAC_SESSION) tests/mac-session.om
 $(OUT)/desktop.om: $(DESKTOP)
 $(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE))): Makefile | $(OUT)
@@ -207,3 +208,36 @@ check-controls: check
 	  test "$$code" = 81; grep -Eq '^First failed assertion  [0-9]+$$' "$$mutant.txt"; \
 	  printf '%s  rejected  exit %s  ' "$$name" "$$code"; cat "$$mutant.txt"; \
 	done
+
+.PHONY: check-restart
+check-restart: $(addprefix $(OUT)/,backstop scout broker provider audit owner)
+	@set -eu; dir=$$(mktemp -d "$(abspath $(OUT))/restart.XXXXXXXX"); bin="$(abspath $(OUT))"; \
+	  cd "$$dir"; mkdir original; \
+	  (cd original && timeout 30 "$$bin/backstop") > first; cmp first "$(abspath tests/fixtures/backstop.stdout)"; \
+	  (cd original && timeout 30 "$$bin/backstop") > reopened; \
+	  printf 'verified prior observation\n2\n2400\n0\n' >expected; cmp reopened expected; \
+	  (cd original/run-001 && timeout 10 "$$bin/audit" </dev/null) >prior; \
+	  for copy in tail missing gap changed fork all_lost together healthy; do cp -R original "$$copy"; done; \
+	  mv tail/run-001/omega002.txn tail/event; mv tail/run-001/omega002.tip tail/check; \
+	  mv missing/run-001 missing/offline; mv gap/r001-001.wit gap/other; \
+	  cp changed/r001-000.wit changed/r001-002.wit; \
+	  mv fork/run-001/omega002.txn fork/event; mv fork/run-001/omega002.tip fork/check; \
+	  (cd fork/run-001 && echo 'OM1 propose 1 0 1500 0' | timeout 15 "$$bin/scout"); \
+	  mv all_lost/r001-000.wit all_lost/no-genesis; \
+	  for copy in tail missing gap changed fork all_lost; do \
+	    if (cd "$$copy" && timeout 30 "$$bin/backstop") >rejected; then exit 1; else code=$$?; fi; \
+	    test "$$code" = 36; grep -Fqx 'history held for inspection' rejected; \
+	    echo "$$copy refused  exit $$code"; \
+	  done; \
+	  (cd healthy/run-001 && echo 'OM1 accept 2 0 2400 0' | timeout 15 "$$bin/provider" && \
+	    echo 'OM1 lost 3 0 2400 0' | timeout 15 "$$bin/broker"); \
+	  (cd healthy && timeout 30 "$$bin/backstop") >held; printf 'verified prior observation\n4\n2400\n0\n' >expected; cmp held expected; \
+	  (cd healthy/run-001 && echo 'OM1 pause 4 0 0 0' | timeout 15 "$$bin/owner" && \
+	    echo 'OM1 observe 5 0 2400 0' | timeout 15 "$$bin/broker"); \
+	  (cd healthy && timeout 30 "$$bin/backstop") >resolved; printf 'verified prior observation\n6\n0\n2400\n' >expected; cmp resolved expected; \
+	  (cd healthy/run-001 && timeout 10 "$$bin/audit" <../../prior); \
+	  echo "OK observed extension, acceptance, reply loss, restart and reconciliation during pause"; \
+	  mv together/run-001/omega002.txn together/event; mv together/run-001/omega002.tip together/check; mv together/r001-002.wit together/witness; \
+	  (cd together && timeout 30 "$$bin/backstop") >blind; printf 'verified prior observation\n1\n0\n0\n' >expected; cmp blind expected; \
+	  if (cd together/run-001 && timeout 10 "$$bin/audit" <../../prior) >mismatch; then exit 1; else test "$$?" = 30; fi; \
+	  echo "LIMIT two local copies rolled back together. An external checkpoint detected the loss."
