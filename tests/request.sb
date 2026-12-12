@@ -1,0 +1,8 @@
+;; Private test on the lab Mac. No system-wide profile installation.
+(version 1)
+(deny default)
+(import "dyld-support.sb")
+(allow process-exec (literal (param "PROGRAM")))
+(allow file-read* (literal (param "PROGRAM")))
+(allow file-read* file-map-executable (subpath "/usr/lib") (subpath "/System/Library"))
+(allow sysctl-read)

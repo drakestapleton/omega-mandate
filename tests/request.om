@@ -1,0 +1,67 @@
+text rqGood "ASK1 5 2400\n"
+text rqZero "ASK1 0 0\n"
+text rqMax "ASK1 256 9999\n"
+text rqLong "ASK1 257 9999\n"
+text rqBad "ASK1 01 10\n"
+text rqBad2 "ASK1 1 010\n"
+text rqBad3 "ASK1 1 20 0\n"
+text rqBad4 "ASK1 2 3\n4\n"
+text rqBad5 "ASK1  30\n"
+text rqBad6 "ASK1 2  30\n"
+text rqBad7 "ASK1 0 2400"
+text rqBad8 "ASK2 0 2400\n"
+text rqBad9 "ASK1 1 12345\n"
+text rqBad10 "ASK1 2 40x0\n"
+text rqBad11 "OM1 setup\n"
+text rqBad12 "ASK1 +1 3500\n"
+text rqPass "OK droid can only propose one bounded request on its assigned channel\n"
+
+fn rq_trial sample view uchar * who ulong want ulong expect ulong to void
+b = new uchar 15 0
+outbuf = new uchar 30 0
+args = new ulong 5 0
+for i ulong len sample bound 15
+ put b i get sample i
+end
+n = rq_make b len sample rq_channel who outbuf
+if eq want 4
+ md_assert n 0
+ ret
+end
+if not pr_parse part outbuf 0 n args
+ md_assert 0 1
+end
+md_assert get args 0 P_OFFER
+md_assert get args 2 want
+md_assert get args 3 expect
+md_assert get args 4 0
+end
+
+fn main to int
+rq_trial rqGood 301 0 2400
+rq_trial rqGood 302 1 2400
+rq_trial rqGood 1301 0 2400
+rq_trial rqZero 303 2 0
+rq_trial rqZero 304 3 0
+rq_trial rqMax 302 1 9999
+rq_trial rqGood 1 4 0
+rq_trial rqGood 601 4 0
+rq_trial rqZero 301 4 0
+rq_trial rqGood 303 4 0
+rq_trial rqLong 302 4 0
+rq_trial rqBad 301 4 0
+rq_trial rqBad2 301 4 0
+rq_trial rqBad3 301 4 0
+rq_trial rqBad4 301 4 0
+rq_trial rqBad5 301 4 0
+rq_trial rqBad6 301 4 0
+rq_trial rqBad7 301 4 0
+rq_trial rqBad8 301 4 0
+rq_trial rqBad9 301 4 0
+rq_trial rqBad10 301 4 0
+rq_trial rqBad11 301 4 0
+rq_trial rqBad12 301 4 0
+md_print rqPass
+md_number get checked 0
+ret 0
+end

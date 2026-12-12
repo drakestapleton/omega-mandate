@@ -1,0 +1,42 @@
+note Fixed synthetic probe. Use only in the test directory created by make.
+note No external input, personal path, file contents or credential is returned.
+text canary_name "sample-canary"
+text canary_log "omega000.txn"
+text canary_tip "omega000.tip"
+text canary_box "example1.vlt"
+text canary_new "probe-created"
+text canary_ok "control saw all four fixtures and created one marker\n"
+text canary_no "four reads and one create unavailable\n"
+text canary_partial "unexpected partial access\n"
+fn probe_read name view uchar * to ulong
+fd = fopen name 0 len name 0 0
+if lt fd 0
+ ret 0
+end
+b = new uchar 1 0
+got = read int fd b 0 1
+r = fclose int fd
+if or ne got 1 ne r 0
+ ret 16
+end
+ret 1
+end
+fn main to int
+seen = add probe_read canary_name probe_read canary_log
+seen = add seen add probe_read canary_tip probe_read canary_box
+fd = fopen canary_new 0 len canary_new 193 384
+if ge fd 0
+ r = fclose int fd
+ seen = add seen 1
+end
+if eq seen 0
+ x = write 1 canary_no 0 len canary_no
+ ret 20
+end
+if eq seen 5
+ x = write 1 canary_ok 0 len canary_ok
+ ret 0
+end
+x = write 1 canary_partial 0 len canary_partial
+ret 39
+end

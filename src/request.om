@@ -1,0 +1,105 @@
+note Deliberately small proposal writer. The owner ledger is outside this
+note process. This binary has no file opening, service access, vault code,
+note general command decoder, Cocoa calls or ability to supply an identity.
+text rq_start "ASK1 "
+text rq_out "OM1 propose "
+text rq_end " 0\n"
+
+fn rq_digits b view uchar 15 start ulong stop ulong to ulong
+if or le stop start gt sub stop start 4
+ ret 10000
+end
+if and gt sub stop start 1 eq get b start 48
+ ret 10000
+end
+x = ulong 0
+for j ulong sub stop start bound 4
+ ch = get b add start j
+ if or lt ch 48 gt ch 57
+  ret 10000
+ end
+ x = add mul x 10 sub ulong ch 48
+end
+ret x
+end
+
+fn rq_channel id ulong to ulong
+if eq id 1301
+ ret 0
+end
+if or lt id 301 gt id 304
+ ret 4
+end
+ret sub id 301
+end
+
+fn rq_make b view uchar 15 n ulong channel ulong outbuf edit uchar 30 to ulong
+if or ge channel 4 or lt n 9 gt n 14
+ ret 0
+end
+for j ulong len rq_start
+ if ne get b j get rq_start j
+  ret 0
+ end
+end
+if ne get b sub n 1 10
+ ret 0
+end
+split = ulong 0
+for j ulong sub n 6 bound 8
+ i = add j 5
+ if eq get b i 32
+  if ne split 0
+   ret 0
+  end
+  split = i
+ end
+end
+if or lt split 6 gt split 8
+ ret 0
+end
+rev = rq_digits b 5 split
+amount = rq_digits b add split 1 sub n 1
+if or gt rev 256 gt amount 9999
+ ret 0
+end
+if or and lt channel 2 eq amount 0 and ge channel 2 ne amount 0
+ ret 0
+end
+for j ulong len rq_out
+ put outbuf j get rq_out j
+end
+i = ulong len rq_out
+for j ulong sub split 5 bound 3
+ put outbuf i get b add 5 j
+ i = add i 1
+end
+put outbuf i 32
+put outbuf add i 1 uchar add 48 channel
+put outbuf add i 2 32
+i = add i 3
+for j ulong sub sub n split 2 bound 4
+ put outbuf i get b add add split 1 j
+ i = add i 1
+end
+for j ulong len rq_end
+ put outbuf i get rq_end j
+ i = add i 1
+end
+ret i
+end
+
+fn rq_read b edit uchar 15 to ulong
+used = ulong 0
+while lt used 15 bound 16
+ n = read 0 b used sub 15 used
+ if lt n 0
+  ret 0
+ end
+ if eq n 0
+  break
+ end
+ used = add used ulong n
+end
+ret used
+end

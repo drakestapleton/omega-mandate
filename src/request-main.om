@@ -1,0 +1,18 @@
+fn main to int
+input = new uchar 15 0
+output = new uchar 30 0
+size = rq_read input
+count = rq_make input size rq_channel EXAMPLE_ID output
+if eq count 0
+ ret 20
+end
+offset = ulong 0
+while lt offset count bound 30
+ n = write 1 output offset sub count offset
+ if le n 0
+  ret 39
+ end
+ offset = add offset ulong n
+end
+ret 0
+end

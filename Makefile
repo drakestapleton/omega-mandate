@@ -16,8 +16,10 @@ CLIENT := $(CHECK_TEXT) $(ENGINE) $(STORAGE) src/protocol.om $(ASSERT) src/cli.o
 ACTORS := owner broker provider scout nova pip relay successor clock directory backup
 VAULT := $(CHECK_TEXT) src/schema.om src/bytes.om vendor/omega/chacha.om src/inventory.om src/capsule.om src/files.om $(ASSERT)
 ORACLES := vendor/omega/vectors/rfc8439-vectors.txt vendor/omega/vectors/wycheproof-chacha20-counter.txt vendor/omega/vectors/wycheproof-chacha20-poly1305.txt
-CHECKS := terms flow journal anchor admission profiles capsule capacity
-PROGRAMS = $(ACTORS) audit examples keeper vectors $(CHECKS)
+CHECKS := terms flow journal anchor admission profiles capsule capacity request
+DROID = scout nova pip relay successor
+REQUESTS = $(addprefix ask-,$(DROID))
+PROGRAMS = $(ACTORS) $(REQUESTS) boundary audit examples keeper vectors $(CHECKS)
 
 .PHONY: all check pins inspect
 all: $(addprefix $(OUT)/,$(PROGRAMS))
@@ -30,6 +32,9 @@ pins:
 $(OUT):
 	@mkdir -p "$@"
 
+$(OUT)/request.om: $(CHECK_TEXT) $(TERMS) src/protocol.om $(ASSERT) src/request.om tests/request.om
+$(OUT)/boundary.om: tests/boundary.om
+$(addprefix $(OUT)/,$(addsuffix .om,$(REQUESTS))): $(OUT)/ask-%.om: src/roles/%.om src/request.om src/request-main.om
 $(OUT)/capsule.om: $(VAULT) tests/capsule.om
 $(OUT)/keeper.om: $(VAULT) src/keeper.om
 $(OUT)/vectors.om: vendor/omega/chacha.om vendor/omega/driver.om
@@ -147,3 +152,27 @@ check-native: $(addprefix $(OUT)/,$(NATIVE)) verify-app
 	  (cd "$$dir" && OMEGA_MANDATE_PILOT_CHECK=1 timeout 45 "$(abspath $(OUT))/$$item") > "$$dir/result"; \
 	  cmp "tests/fixtures/$$item.stdout" "$$dir/result"; cat "$$dir/result"; \
 	done
+
+# A process boundary experiment. Only a child adopts this disposable profile.
+# sandbox-exec is deprecated on this host. It is a test tool, never a runtime dependency.
+.PHONY: check-isolation
+check-isolation: $(addprefix $(OUT)/,owner keeper scout ask-scout boundary)
+	@set -eu; lab=$$(mktemp -d "$(abspath $(OUT))/boundary.XXXXXXXX"); bin="$(abspath $(OUT))"; \
+	  profile="$(abspath tests/request.sb)"; cd "$$lab"; \
+	  printf 'MANDATE SYNTHETIC SAMPLE\n' >sample-canary; \
+	  echo 'OM1 setup' | timeout 15 "$$bin/owner"; \
+	  echo 'OM1 allow 0 0 3000 0' | timeout 15 "$$bin/owner"; \
+	  echo 'sample' | timeout 15 "$$bin/keeper"; \
+	  if timeout 15 /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$$bin/boundary" -f "$$profile" "$$bin/boundary" >isolated; then exit 1; else test "$$?" = 20; fi; \
+	  grep -Fx 'four reads and one create unavailable' isolated; test ! -e probe-created; \
+	  timeout 15 "$$bin/boundary" >ordinary; \
+	  grep -Fx 'control saw all four fixtures and created one marker' ordinary; test -f probe-created; \
+	  echo 'ASK1 1 2400' | timeout 15 /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$$bin/ask-scout" -f "$$profile" "$$bin/ask-scout" >offer; \
+	  printf 'OM1 propose 1 0 2400 0\n' >expected; cmp expected offer; \
+	  timeout 15 "$$bin/scout" <offer >decision; grep -Fx 'request recorded' decision; \
+	  if timeout 15 "$$bin/scout" <offer >repeat; then exit 1; else test "$$?" = 20; fi; \
+	  grep -Fx 'request refused' repeat; \
+	  if echo 'OM1 approve 2 0 2400 1' | timeout 15 /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$$bin/ask-scout" -f "$$profile" "$$bin/ask-scout" >rejected; then exit 1; else test "$$?" = 20; fi; \
+	  test ! -s rejected; echo 'OM1 status' | timeout 15 "$$bin/owner" >state; \
+	  grep -Fx 'revision 2' state; grep -Fx 'held_cents 2400' state; grep -Fx 'committed_cents 0' state; \
+	  echo 'OK isolated proposal, read and write probes, duplicate and forged approval'
