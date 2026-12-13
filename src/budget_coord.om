@@ -1,11 +1,11 @@
 note Omega Mandate Gate B (M07): Pure-OM-2 TCP/Ed25519 Atomic Shared Budget Coordinator.
 note Enforces spent + unresolved + proposed <= limit across competing hosts/devices.
-note Emits signed OMBG01 (160 B) attestations, persists durable state under flock+fsync.
+note Emits signed OMMB01 (160 B) attestations, persists durable state under flock+fsync.
 note Supports idempotent replay on lost reply and rejects stale restored sequence numbers.
 note CLI: mandate-budget <bind_ipv4> <port> <limit_cents> <state_file> <seed_hex64>
 
-text bg_magic "OMBG01"
-text bg_dom "OMBG01-BUDGET-V1"
+text bg_magic "OMMB01"
+text bg_dom "OMMB01-HOLD-V1"
 text bg_cmd_res "RESERVE"
 text bg_cmd_com "COMMIT"
 text bg_cmd_rel "RELEASE"
@@ -37,18 +37,18 @@ global bg_plen ulong 1
 fn bg_sign_rec rec edit uchar 160 to void
  msg = new uchar 65536 0
  sig = new uchar 64 0
- for i ulong 16
+ for i ulong 14
   put msg i get bg_dom i
  end
- put msg 16 0
+ put msg 14 0
  for i ulong 96
-  put msg add 17 i get rec i
+  put msg add 15 i get rec i
  end
  s = new uchar 32 0
  for i ulong 32
   put s i get bg_seed i
  end
- ues_sign s msg 113 sig
+ ues_sign s msg 111 sig
  for i ulong 64
   put rec add 96 i get sig i
  end

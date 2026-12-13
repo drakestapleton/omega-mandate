@@ -1,6 +1,6 @@
 note Omega Mandate Gate B: Pure-OM-2 Portable Mac/Linux Crypto Client (no sockets; compiles with target a64macos!).
 note Used on Drake's Mac to mint certs, sign OMDC01 challenges with Mac's local droid seed,
-note and independently verify Ed25519 OMWT01/OMBG01/OMPC01/OMRCPT01 replies from Spark daemons.
+note and independently verify Ed25519 OMWT01/OMMB01/OMMC01/OMRCPT01 replies from Spark daemons.
 
 text mc_c_pub "pubkey"
 text mc_c_mint "mint-cert"
@@ -11,8 +11,8 @@ text mc_c_vbg "verify-bg"
 text mc_c_vpc "verify-pc"
 text mc_c_vrc "verify-rcpt"
 text mc_dom_wt "OMWT01-WIT-V1"
-text mc_dom_bg "OMBG01-BUDGET-V1"
-text mc_dom_pc "OMPC01-CHAL-V1"
+text mc_dom_bg "OMMB01-HOLD-V1"
+text mc_dom_pc "OMMC01-CHAL-V1"
 text mc_dom_rc "OMRCPT01-LIVE-V1"
 text mc_dom_rv "OMREV01-V1"
 text mc_ok_str "OK\n"
@@ -211,17 +211,17 @@ end
 fn mc_vbg_sig rec view uchar 160 pub view uchar 32 to bool
  msg = new uchar 65536 0
  sig = new uchar 64 0
- for i ulong 16
+ for i ulong 14
   put msg i get mc_dom_bg i
  end
- put msg 16 0
+ put msg 14 0
  for i ulong 96
-  put msg add 17 i get rec i
+  put msg add 15 i get rec i
  end
  for i ulong 64
   put sig i get rec add 96 i
  end
- ret eq edverify pub msg 113 sig 0 1
+ ret eq edverify pub msg 111 sig 0 1
 end
 
 fn mc_do_vbg to int

@@ -6,7 +6,7 @@
   - Linux AArch64 `omc` SHA-256: `34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3`
   - macOS ARM64 `omc` SHA-256: `31e72871859828e19493d7395b9c70ff52e6f318bf1a8739863536d1897e2a72`
   - macOS ARM64 `ng` SHA-256: `c986c0fc64d193ac08a466d7cde9d4f6705776d725308fadfae504cc356d9fd4`
-- Pinned `omega-halo` closed-realm companion commit: `b3fff0a` (`/home/drakestapleton/workspace/omega-halo/bin/`).
+- Pinned `omega-halo` closed-realm companion commit: `91f775e` (`/home/drakestapleton/workspace/omega-halo/bin/`, `OM_WAIST_V1.1`, `104/104` Lean 4, `24/24` `OMEV01`).
 
 ## Implementation Register Rollup (24 Work Items)
 
@@ -25,9 +25,9 @@
 | --- | --- | --- |
 | M0 (Clean-Room Baseline) | `make OUT=build/final-all2 verify-linux` | 0 AGPL files, clean-room `src/*_clean.om`, 15/15 mutation controls + 9/9 agent defect controls killed (exit 81), `bwrap` isolation, races, damage, OpenSSL oracle, agents PASS. |
 | Crypto + Kernel `mlock` | `make OUT=build/final-all2 check-crypto` | Pure-OM-2 Argon2id (64 MiB t=3), PBKDF2-HMAC-SHA256/512 (OpenSSL 3.0.13 parity), Shamir GF(256), HOTP/TOTP, WebAuthn ES256/EdDSA, live Spark `SYS_mlock=228`+`MADV_DONTDUMP=16` (`VmLck 0 -> >=64kB -> >=65536kB -> 0, smaps lo+dd=1`), live Mac Darwin `mlock=0/munlock=0` PASS. |
-| M2 — Gate B (`M02, M05-M09`) | `make OUT=build/final-all2 check-gate-b` | Live Spark <-> Mac `OMDI01-V2` (200 B, `weights_sha256` 1 TiB Merkle `src/weight_prov.om`), external monotonic witness, overflow-safe atomic budget, durable 5160 B `OMLP01` live provider + `REVOKE` + 12/12 cross-host neg controls (`ID_ERR_WEIGHTS=66`, `62`, `64`), `omega-inspector CLEAN`. |
+| M2 — Gate B (`M02, M05-M09`) | `make OUT=build/final-all2 check-gate-b` | Live Spark <-> Mac `OMDI01-V2` (200 B, `weights_sha256` 1 TiB Merkle `src/weight_prov.om`), external monotonic witness (`OMWT01`), overflow-safe atomic budget (`OMMB01` / `OMMB01-HOLD-V1`, 160 B), durable 5160 B `OMLP01` live provider (`OMMC01` / `OMMC01-CHAL-V1`, 144 B) + `REVOKE` + 12/12 cross-host neg controls (`ID_ERR_WEIGHTS=66`, `62`, `64`), `omega-inspector CLEAN`. |
 | M3 — Gate C (`M10-M11`) | `make OUT=build/final-all2 check-gate-c` | Live Mac Device 1 <-> Spark Device 2 `OMDK01`/`OMVT01` vault, 2-of-3 `OMSS01` recovery preserving 2400-cent holds, droid-recovery refusal (`rc=20`), `OMDR02` revocation, lockout contingency. |
-| M4 — Gate D (`M12-M13`) | `make OUT=build/final-all2 check-gate-d` | Live Spark `omega-halo` (`b3fff0a`) <-> Mac Relay closed-realm Base `OMEN01`/`OMTN01` (`HTTP 200`), 176 B `OMCR01`, cases `a..g`, verifier-only `reconcile3` + 4/4 1B tamper neg controls. |
+| M4 — Gate D (`M12-M13`) | `make OUT=build/final-all2 check-gate-d` | Live Spark `omega-halo` (`91f775e`, `OM_WAIST_V1.1`, `104/104` Lean 4, `24/24` `OMEV01`) <-> Mac Relay closed-realm Base `OMEN01`/`OMTN01` (`HTTP 200`), 176 B `OMHC01` (`OMHC01-RCPT-V1`), cases `a..g`, verifier-only `reconcile3` + 4/4 1B tamper neg controls. |
 | M5 — Gate E (`M14-M16`) | `make OUT=build/final-all2 check-gate-e` | Full M14 owner parity (droids OFF) on Spark + Mac, live Mac -> Spark `OMVS01` sync & `OMSH01` X25519 share, M15 zero-disk CXF/1PUX lossless migration, M16 synthetic canary + rollback. |
 | M6 — Gate F/G (`M17-M22`) | `make OUT=build/final-all2 check-gate-fg` | M17 conformance (+6 mocks), M18 live unlinkable membership proofs (`audit-no-leak`), M19 live USD sandbox + `SUSPEND`, M21 household 2-of-n/recurrence (+10 neg), M22 8/8 operator drills. |
 | M7 — Gate A (`M03, M23-M24`) | `make OUT=build/final-all2 check-gate-a` | M03 22/22 sealed unseen suite (+1 neg), M23 12/12 WCAG AA contrast + 452 copy literals + VoiceOver/tab-order hooks (+4 neg), M24 `OMREL01` + 5/5 clean-dir restore + `OMWDR01` withdrawal (`rc=41`) + 5/5 neg on Spark + Mac. |

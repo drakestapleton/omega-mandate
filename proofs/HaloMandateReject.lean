@@ -23,7 +23,7 @@ theorem brokenLostReplyAtMostOne : (1 + 1 : Nat) ≤ 1 := by decide
 def unsafeIgnoreRowCount (_rowCount : Nat) : Bool := true
 theorem brokenExtraLeaseRejected : unsafeIgnoreRowCount 2 = false := by decide
 
--- Control 6: Ignoring broker vs issuer OMCR01 equality accepts 1-byte tampered receipt.
+-- Control 6: Ignoring broker vs issuer OMHC01 equality accepts 1-byte tampered receipt.
 def unsafeIgnoreOmcrDiff (_brokerBytes _issuerBytes : Nat) : Bool := true
 theorem brokenTamperedOmcrRejected : unsafeIgnoreOmcrDiff 3661 3662 = false := by decide
 

@@ -1,13 +1,13 @@
 note Omega Mandate Gate B (M08): Pure-OM-2 TCP/Ed25519 Live Independent Provider Daemon.
 note Holds its own Ed25519 keypair, owner root pubkey, and separate append-only ledger.
-note Issues fresh quote-bound OMPC01 (144 B) challenges, verifies droid OMDI01 V2 (200 B) + OMDC01
+note Issues fresh quote-bound OMMC01 (144 B) challenges, verifies droid OMDI01 V2 (200 B) + OMDC01
 note plus exact attested weights_sha256 and exact 7-field quote terms (refusing ANY substitution!),
 note commits at-most-once per occurrence, answers STATUS queries, returns signed
 note OMRCPT01 (160 B) receipts, and enforces revocation epoch updates.
 note CLI: mandate-provider <bind_ipv4> <port> <ledger_file> <prov_seed64> <owner_pub64>
 
-text lp_magic_chal "OMPC01"
-text lp_dom_chal "OMPC01-CHAL-V1"
+text lp_magic_chal "OMMC01"
+text lp_dom_chal "OMMC01-CHAL-V1"
 text lp_magic_rcpt "OMRCPT01"
 text lp_dom_rcpt "OMRCPT01-LIVE-V1"
 text lp_dom_terms "OMTERMS01-V1"

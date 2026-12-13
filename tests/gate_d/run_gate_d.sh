@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Omega Mandate Gate D (M12 + M13) End-to-End Dual-Host Closed-Realm Verification Runner.
 # Exercises Pure-OM-2 halo_adapter, omen_mac_tcp, omen_linux_tcp, reconcile3, and hardened
-# omega-halo (9859e1b) daemons live across Spark (Independent Halo Issuer/Exit) <-> Mac (Owner/Broker/Relay).
+# omega-halo (91f775e, OM_WAIST_V1.1) daemons live across Spark (Independent Halo Issuer/Exit) <-> Mac (Owner/Broker/Relay).
 # Strictly private closed-realm LAN only (zero public Halo network, zero personal vaults/keys).
 set -euo pipefail
 
@@ -254,7 +254,7 @@ PIDS+=($!)
 wait_listen "$EXIT_PORT_1"
 echo "OK Spark closed-realm Issuer (:$ENROLL_PORT_1) & Exit (:$EXIT_PORT_1) live"
 
-echo "=== [3/9] Case (a): Fresh Closed-Realm Base Enrollment (Mac <-> Spark) + Live Metered Exit + OMCR01 ==="
+echo "=== [3/9] Case (a): Fresh Closed-Realm Base Enrollment (Mac <-> Spark) + Live Metered Exit + OMHC01 ==="
 # Mac Owner mints pinned 192B OMPR01 cert ref and signed closed-realm Base grant (realm=42001, occ=1001, max_lane=1)
 mac_run "
   set -euo pipefail
@@ -324,10 +324,10 @@ fi
 [ "$HTTP_CODE" = "200" ] || { echo "FAIL: live dual-host metered exit expected HTTP 200 got $HTTP_CODE" >&2; exit 1; }
 
 ISSUER_OMCR="$LAB/r1/rcpt_dir/${DROID1_PUB}.omcr"
-[ -f "$ISSUER_OMCR" ] || { echo "FAIL: Spark exit did not emit OMCR01 receipt" >&2; exit 1; }
-[ "$(wc -c < "$ISSUER_OMCR" | tr -d ' ')" -eq 176 ] || { echo "FAIL: OMCR01 receipt size != 176" >&2; exit 1; }
+[ -f "$ISSUER_OMCR" ] || { echo "FAIL: Spark exit did not emit OMHC01 receipt" >&2; exit 1; }
+[ "$(wc -c < "$ISSUER_OMCR" | tr -d ' ')" -eq 176 ] || { echo "FAIL: OMHC01 receipt size != 176" >&2; exit 1; }
 RV_OUT="$("$HALO_BIN" receipt-verify "$LAB/srv.pub" "$ISSUER_OMCR" "$DROID1_PUB")"
-echo "Spark exit OMCR01: $RV_OUT"
+echo "Spark exit OMHC01: $RV_OUT"
 
 if [ "$MAC_READY" = "1" ]; then
   timeout 15 scp -q -o BatchMode=yes "$ISSUER_OMCR" "$MAC_HOST:$MAC_LAB/droid1.omcr"
@@ -336,7 +336,7 @@ else
 fi
 RCR_OUT="$(mac_run "'$MDIR/halo-adapter' record-omcr '$SRV_PUB' '$MDIR/occ1.omgr' '$MDIR/droid1.omcr' '$MDIR/jrn1.ombo'")"
 [ "$RCR_OUT" = "OK" ] || { echo "FAIL: Mac record-omcr returned '$RCR_OUT'" >&2; exit 1; }
-echo "POS_CTRL PASS (a): Fresh closed-realm Base admission + live Mac->Spark OMTN01 exit (HTTP 200) + signed 176B OMCR01 verified"
+echo "POS_CTRL PASS (a): Fresh closed-realm Base admission + live Mac->Spark OMTN01 exit (HTTP 200) + signed 176B OMHC01 verified"
 
 echo "=== [4/9] Case (b): Altered Challenge Nonce/Signature Rejected Fail-Closed ==="
 mac_run "
@@ -590,11 +590,11 @@ RC_T_STATE=$?
 "$LAB/reconcile3" "$OWNER_PUB" "$HOT_PUB" "$SRV_PUB" 42001 "$LAB/r1/occ1.omgr" "$LAB/r1/droid1.ompr" "$LAB/r1/jrn1.ombo" "$LAB/r1/tamp_omhl.omhl" "$LAB/r1/broker_droid1.omcr" "$LAB/r1/state.tsv" "$LAB/r1/state.tsv.nonces" "$ISSUER_OMCR" >/dev/null 2>&1
 RC_T_OMHL=$?
 set -e
-[ "$RC_T_IOMCR" -eq 33 ] || { echo "FAIL: tampered issuer OMCR01 expected rc=33 got $RC_T_IOMCR" >&2; exit 1; }
+[ "$RC_T_IOMCR" -eq 33 ] || { echo "FAIL: tampered issuer OMHC01 expected rc=33 got $RC_T_IOMCR" >&2; exit 1; }
 [ "$RC_T_JRN" -eq 21 ] || { echo "FAIL: tampered broker OMBO01 expected rc=21 got $RC_T_JRN" >&2; exit 1; }
 [ "$RC_T_STATE" -eq 31 ] || { echo "FAIL: extra lease in issuer state.tsv expected rc=31 got $RC_T_STATE" >&2; exit 1; }
 [ "$RC_T_OMHL" -eq 22 ] || { echo "FAIL: tampered OMHLV1 expected rc=22 got $RC_T_OMHL" >&2; exit 1; }
-echo "NEG_CTRL PASS (g): 1-byte tampered issuer OMCR01 (rc=33), broker OMBO01 (rc=21), extra lease state.tsv (rc=31), tampered OMHLV1 (rc=22) ALL failed closed"
+echo "NEG_CTRL PASS (g): 1-byte tampered issuer OMHC01 (rc=33), broker OMBO01 (rc=21), extra lease state.tsv (rc=31), tampered OMHLV1 (rc=22) ALL failed closed"
 
 echo "=== Gate D Reconciled SHA-256 Artifact Digests (Realm 42001, Occ 1001) ==="
 sha256sum \
