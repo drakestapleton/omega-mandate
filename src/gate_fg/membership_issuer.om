@@ -1,0 +1,233 @@
+note Omega Mandate Gate F (M18): Independent Privacy-Preserving Membership Issuer Daemon.
+note Issues Ed25519-signed single-fact selective-disclosure OMMP01 (176 B) attestations
+note bound to a domain-separated pairwise pseudonym:
+note   pseudo = SHA-256("OMMP01-PSEUDO-V1\0" || actor_secret[32] || verifier_rp_id[16] || epoch_u64)
+note ZERO global actor ID bytes are included in OMMP01! Different verifier RP IDs receive
+note cryptographically unlinkable pseudonyms.
+note CLI: mandate-member-issuer <bind_ipv4> <port> <issuer_seed64> <actor_secret64>
+note TCP commands:
+note   PUB
+note   ISSUE <rp_id_hex32> <chal_hex64> <fact_u64> <attr_cnt_u64> <epoch_u64>
+note   QUIT
+
+text mi_magic "OMMP01"
+text mi_dom_pseudo "OMMP01-PSEUDO-V1"
+text mi_dom_sig "OMMP01-ATTEST-V1"
+text mi_cmd_pub "PUB"
+text mi_cmd_issue "ISSUE"
+text mi_cmd_quit "QUIT"
+text mi_err_line "ERR\n"
+text mi_bye_line "BYE\n"
+
+const MI_REC_LEN ulong 176
+const MI_OK ulong 0
+const MI_ERR_ATTR ulong 71
+
+global mi_seed uchar 32
+global mi_pub uchar 32
+global mi_secret uchar 32
+
+fn mi_derive_pseudo rp view uchar 16 epoch ulong out_p edit uchar 32 to void
+ for i ulong 16
+  put sh_dat i get mi_dom_pseudo i
+ end
+ put sh_dat 16 0
+ for i ulong 32
+  put sh_dat add 17 i get mi_secret i
+ end
+ for i ulong 16
+  put sh_dat add 49 i get rp i
+ end
+ for i ulong 8
+  put sh_dat add 65 i uchar and shr epoch mul i 8 255
+ end
+ sh_all 73
+ for i ulong 32
+  put out_p i get sh_dig i
+ end
+end
+
+note OMMP01 (176 B):
+note [0..6)="OMMP01", [6]=1, [7]=0, [8..24)=rp_id(16), [24..56)=pseudo(32),
+note [56..88)=chal(32), [88..96)=fact_val(u64), [96..104)=attr_cnt(u64), [104..112)=epoch(u64),
+note [112..176)=issuer_sig(64) over "OMMP01-ATTEST-V1\0" || rec[0..112).
+fn mi_sign_att rec edit uchar 176 to void
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ s = new uchar 32 0
+ for i ulong 16
+  put msg i get mi_dom_sig i
+ end
+ put msg 16 0
+ for i ulong 112
+  put msg add 17 i get rec i
+ end
+ for i ulong 32
+  put s i get mi_seed i
+ end
+ ues_sign s msg 129 sig
+ for i ulong 64
+  put rec add 112 i get sig i
+ end
+end
+
+fn mi_build_att rp view uchar 16 chal view uchar 32 meta view ulong 3 rec edit uchar 176 to void
+ pseudo = new uchar 32 0
+ mi_derive_pseudo rp get meta 2 pseudo
+ for i ulong 176
+  put rec i 0
+ end
+ for i ulong 6
+  put rec i get mi_magic i
+ end
+ put rec 6 1
+ put rec 7 0
+ for i ulong 16
+  put rec add 8 i get rp i
+ end
+ for i ulong 32
+  put rec add 24 i get pseudo i
+  put rec add 56 i get chal i
+ end
+ gb_u64_le rec 88 get meta 0
+ gb_u64_le rec 96 get meta 1
+ gb_u64_le rec 104 get meta 2
+ mi_sign_att rec
+end
+
+fn mi_handle_issue cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ rp = new uchar 16 0
+ chal = new uchar 32 0
+ meta = new ulong 3 0
+ u0 = new ulong 1 0
+ rec = new uchar 176 0
+ hx = new uchar 353 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 rp
+  w = gb_write_all cfd mi_err_line 4
+  ret
+ end
+ if not and eq get lens 2 64 gb_hex_dec line get starts 2 32 chal
+  w = gb_write_all cfd mi_err_line 4
+  ret
+ end
+ for k ulong 3
+  if not gb_parse_u64 line get starts add k 3 get lens add k 3 u0
+   w = gb_write_all cfd mi_err_line 4
+   ret
+  end
+  put meta k get u0 0
+ end
+ note Issuer enforces single-fact disclosure (fact==1 and attr_cnt==1)
+ if or ne get meta 0 1 ne get meta 1 1
+  w2 = gb_write_all cfd mi_err_line 4
+  ret
+ end
+ mi_build_att rp chal meta rec
+ gb_hex_enc rec 176 hx
+ put hx 352 10
+ ok = gb_write_all cfd hx 353
+end
+
+fn mi_send_pub cfd int to void
+ phx = new uchar 65 0
+ pcp = new uchar 32 0
+ for i ulong 32
+  put pcp i get mi_pub i
+ end
+ gb_hex_enc pcp 32 phx
+ put phx 64 10
+ w = gb_write_all cfd phx 65
+end
+
+fn mi_init_args cfg edit ulong 2 to bool
+ if lt argcnt 5
+  ret false
+ end
+ b = new uchar 128 0
+ u0 = new ulong 1 0
+ n1 = argread 1 b 0 64
+ if or le n1 0 not gb_parse_ipv4 b ulong n1 u0
+  ret false
+ end
+ put cfg 0 get u0 0
+ n2 = argread 2 b 0 32
+ if or le n2 0 not gb_parse_u64 b 0 ulong n2 u0
+  ret false
+ end
+ put cfg 1 get u0 0
+ n3 = argread 3 b 0 128
+ if ne n3 64
+  ret false
+ end
+ sd = new uchar 32 0
+ pk = new uchar 32 0
+ if not gb_hex_dec b 0 32 sd
+  ret false
+ end
+ ues_pubkey sd pk
+ for i ulong 32
+  put mi_seed i get sd i
+  put mi_pub i get pk i
+ end
+ n4 = argread 4 b 0 128
+ if ne n4 64
+  ret false
+ end
+ sec = new uchar 32 0
+ if not gb_hex_dec b 0 32 sec
+  ret false
+ end
+ for i ulong 32
+  put mi_secret i get sec i
+ end
+ ret true
+end
+
+fn mi_dispatch cfd int line view uchar 1024 n ulong to bool
+ starts = new ulong 16 0
+ lens = new ulong 16 0
+ nt = gb_split_toks line n starts lens
+ if and ge nt 6 gb_tok_eq line get starts 0 get lens 0 mi_cmd_issue
+  mi_handle_issue cfd line starts lens
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 mi_cmd_pub
+  mi_send_pub cfd
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 mi_cmd_quit
+  w = gb_write_all cfd mi_bye_line 4
+  ret false
+ end
+ w2 = gb_write_all cfd mi_err_line 4
+ ret true
+end
+
+fn main to int
+ cfg = new ulong 2 0
+ if not mi_init_args cfg
+  ret 2
+ end
+ lfd = gb_tcp_listen get cfg 0 get cfg 1
+ if lt lfd 0
+  ret 20
+ end
+ line = new uchar 1024 0
+ running = true
+ while running bound 4096
+  cfd = accept int lfd 0
+  if eq cfd -4
+   continue
+  end
+  if lt cfd 0
+   break
+  end
+  n = gb_read_line int cfd line 1024
+  if gt n 0
+   running = mi_dispatch int cfd line ulong n
+  end
+  c1 = fclose int cfd
+ end
+ c2 = fclose int lfd
+ ret 0
+end

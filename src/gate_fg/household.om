@@ -1,0 +1,366 @@
+note Omega Mandate Gate G (M21): Shared Household Access & Joint Decisions.
+note Pure Seeded OM-2 portable engine (compiles on Linux AArch64 AND macOS a64macos).
+note Enforces:
+note   - Distinct roles: OWNER(1), CO_OWNER(2), MEMBER(3), AUDITOR(4)
+note   - Separate personal limits + shared household cap (overflow-safe)
+note   - k-of-n threshold Ed25519 joint approvals bound to exact quote_hash + epoch + distinct signers
+note   - Member removal with automatic shared-secret epoch rotation (removed member & old epoch rejected!)
+note   - Droid replacement (generation bump -> old droid rejected!)
+note   - Bounded overlapping recurring obligations (per-window count + cumulative amount cap!)
+
+text hh_dom_appr "OMHH01-APPR-V1"
+text hh_dom_rot "OMHH01-ROT-V1"
+text hh_ok "OK M21 Household engine: roles, k-of-n Ed25519 joint approval, member removal+secret rotation, droid replacement & bounded overlapping recurrence PASS (10 negative controls refused)\n"
+
+const HH_ROLE_OWNER ulong 1
+const HH_ROLE_COOWNER ulong 2
+const HH_ROLE_MEMBER ulong 3
+const HH_ROLE_AUDITOR ulong 4
+const HH_OK ulong 0
+const HH_ERR_ROLE ulong 71
+const HH_ERR_EPOCH ulong 72
+const HH_ERR_SIG ulong 73
+const HH_ERR_DUP ulong 74
+const HH_ERR_QUORUM ulong 75
+const HH_ERR_BUDGET ulong 76
+const HH_ERR_DROID ulong 77
+const HH_ERR_RECUR ulong 78
+
+note Household state in globals for clean low-register code:
+note 4 members: pub[4*32=128], role[4], active[4], personal_cap[4], personal_used[4]
+global hh_mpub uchar 128
+global hh_mrole ulong 4
+global hh_mact ulong 4
+global hh_mcap ulong 4
+global hh_mused ulong 4
+note Household globals: [0]=epoch, [1]=shared_cap, [2]=shared_used, [3]=droid_gen, [4]=recur_max_cnt, [5]=recur_max_amt, [6]=recur_cnt, [7]=recur_amt
+global hh_meta ulong 8
+global hh_secret uchar 32
+
+fn hh_sign_approval seed view uchar 32 epoch ulong qh view uchar 32 sig edit uchar 64 to void
+ msg = new uchar 65536 0
+ for i ulong 14
+  put msg i get hh_dom_appr i
+ end
+ put msg 14 0
+ for i ulong 8
+  put msg add 15 i uchar and shr epoch mul i 8 255
+ end
+ for i ulong 32
+  put msg add 23 i get qh i
+ end
+ ues_sign seed msg 55 sig
+end
+
+fn hh_verify_ed midx ulong epoch ulong qh view uchar 32 sig view uchar 64 to bool
+ msg = new uchar 65536 0
+ pub = new uchar 32 0
+ for i ulong 14
+  put msg i get hh_dom_appr i
+ end
+ put msg 14 0
+ for i ulong 8
+  sh = mul i 8
+  put msg add 15 i uchar and shr epoch sh 255
+ end
+ for i ulong 32
+  put msg add 23 i get qh i
+ end
+ off = mul midx 32
+ for i ulong 32
+  put pub i get hh_mpub add off i
+ end
+ ret eq edverify pub msg 55 sig 0 1
+end
+
+fn hh_verify_member_sig midx ulong epoch ulong qh view uchar 32 sig view uchar 64 to ulong
+ if ge midx 4
+  ret HH_ERR_ROLE
+ end
+ if eq get hh_mact midx 0
+  ret HH_ERR_ROLE
+ end
+ role = get hh_mrole midx
+ note Only OWNER(1) and CO_OWNER(2) may cast threshold joint approval votes (MEMBER/AUDITOR refused!)
+ if and ne role HH_ROLE_OWNER ne role HH_ROLE_COOWNER
+  ret HH_ERR_ROLE
+ end
+ if ne epoch get hh_meta 0
+  ret HH_ERR_EPOCH
+ end
+ if not hh_verify_ed midx epoch qh sig
+  ret HH_ERR_SIG
+ end
+ ret HH_OK
+end
+
+note Verify 2-of-n distinct active approver Ed25519 signatures for exact quote + epoch!
+note who[0]=m1, who[1]=ep1, who[2]=m2, who[3]=ep2
+fn hh_verify_joint2 who view ulong 4 s1 view uchar 64 s2 view uchar 64 qh view uchar 32 to ulong
+ if eq get who 0 get who 2
+  ret HH_ERR_DUP
+ end
+ r1 = hh_verify_member_sig get who 0 get who 1 qh s1
+ if ne r1 HH_OK
+  ret r1
+ end
+ r2 = hh_verify_member_sig get who 2 get who 3 qh s2
+ if ne r2 HH_OK
+  ret r2
+ end
+ ret HH_OK
+end
+
+note Overflow-safe personal + shared household budget check & spend.
+fn hh_charge_budget midx ulong amt ulong to ulong
+ if or ge midx 4 eq get hh_mact midx 0
+  ret HH_ERR_ROLE
+ end
+ if eq get hh_mrole midx HH_ROLE_AUDITOR
+  ret HH_ERR_ROLE
+ end
+ pcap = get hh_mcap midx
+ pused = get hh_mused midx
+ scap = get hh_meta 1
+ sused = get hh_meta 2
+ if or eq amt 0 or gt pused pcap gt sused scap
+  ret HH_ERR_BUDGET
+ end
+ if or gt amt sub pcap pused gt amt sub scap sused
+  ret HH_ERR_BUDGET
+ end
+ put hh_mused midx add pused amt
+ put hh_meta 2 add sused amt
+ ret HH_OK
+end
+
+note Remove member midx and automatically rotate shared secret + increment epoch!
+fn hh_remove_and_rotate midx ulong to void
+ if lt midx 4
+  put hh_mact midx 0
+ end
+ nep = add get hh_meta 0 1
+ put hh_meta 0 nep
+ for i ulong 13
+  put sh_dat i get hh_dom_rot i
+ end
+ put sh_dat 13 0
+ for i ulong 32
+  put sh_dat add 14 i get hh_secret i
+ end
+ for i ulong 8
+  put sh_dat add 46 i uchar and shr nep mul i 8 255
+ end
+ for m ulong 4
+  put sh_dat add 54 m uchar get hh_mact m
+ end
+ sh_all 58
+ for i ulong 32
+  put hh_secret i get sh_dig i
+ end
+end
+
+note Bounded overlapping recurring obligation check: enforces droid_gen, window count cap,
+note window amount cap, AND shared household budget cap!
+fn hh_recur_charge midx ulong dgen ulong amt ulong to ulong
+ if ne dgen get hh_meta 3
+  ret HH_ERR_DROID
+ end
+ max_c = get hh_meta 4
+ max_a = get hh_meta 5
+ cur_c = get hh_meta 6
+ cur_a = get hh_meta 7
+ if ge cur_c max_c
+  ret HH_ERR_RECUR
+ end
+ if or gt cur_a max_a gt amt sub max_a cur_a
+  ret HH_ERR_RECUR
+ end
+ brc = hh_charge_budget midx amt
+ if ne brc HH_OK
+  ret brc
+ end
+ put hh_meta 6 add cur_c 1
+ put hh_meta 7 add cur_a amt
+ ret HH_OK
+end
+
+fn hh_init_members s0 edit uchar 32 s1 edit uchar 32 s2 edit uchar 32 s3 edit uchar 32 to void
+ pk = new uchar 32 0
+ for i ulong 32
+  put s0 i uchar add 11 i
+  put s1 i uchar add 22 i
+  put s2 i uchar add 33 i
+  put s3 i uchar add 44 i
+  put hh_secret i uchar add 77 i
+ end
+ ues_pubkey s0 pk
+ for i ulong 32
+  put hh_mpub i get pk i
+ end
+ ues_pubkey s1 pk
+ for i ulong 32
+  put hh_mpub add 32 i get pk i
+ end
+ ues_pubkey s2 pk
+ for i ulong 32
+  put hh_mpub add 64 i get pk i
+ end
+ ues_pubkey s3 pk
+ for i ulong 32
+  put hh_mpub add 96 i get pk i
+ end
+ put hh_mrole 0 HH_ROLE_OWNER
+ put hh_mrole 1 HH_ROLE_COOWNER
+ put hh_mrole 2 HH_ROLE_COOWNER
+ put hh_mrole 3 HH_ROLE_AUDITOR
+ for m ulong 4
+  put hh_mact m 1
+  put hh_mused m 0
+ end
+ put hh_mcap 0 4000
+ put hh_mcap 1 3000
+ put hh_mcap 2 3000
+ put hh_mcap 3 0
+ put hh_meta 0 1
+ put hh_meta 1 5000
+ put hh_meta 2 0
+ put hh_meta 3 1
+ put hh_meta 4 2
+ put hh_meta 5 3500
+ put hh_meta 6 0
+ put hh_meta 7 0
+end
+
+fn hh_check_joint_ep1 s0 view uchar 32 s1 view uchar 32 s3 view uchar 32 qh view uchar 32 to void
+ sig0 = new uchar 64 0
+ sig1 = new uchar 64 0
+ sig3 = new uchar 64 0
+ who = new ulong 4 0
+ hh_sign_approval s0 1 qh sig0
+ hh_sign_approval s1 1 qh sig1
+ hh_sign_approval s3 1 qh sig3
+ note Positive: 2-of-3 distinct OWNER + CO_OWNER approval at epoch 1
+ put who 0 0
+ put who 1 1
+ put who 2 1
+ put who 3 1
+ if ne hh_verify_joint2 who sig0 sig1 qh HH_OK
+  exit 10
+ end
+ note Neg 1: duplicate signer (same member twice) -> HH_ERR_DUP
+ put who 2 0
+ if ne hh_verify_joint2 who sig0 sig1 qh HH_ERR_DUP
+  exit 11
+ end
+ note Neg 2: AUDITOR role cannot approve -> HH_ERR_ROLE
+ put who 2 3
+ if ne hh_verify_joint2 who sig0 sig3 qh HH_ERR_ROLE
+  exit 12
+ end
+ note Neg 3: wrong quote hash -> HH_ERR_SIG
+ put who 2 1
+ bad_qh = new uchar 32 0
+ for i ulong 32
+  put bad_qh i get qh i
+ end
+ put bad_qh 0 xor get bad_qh 0 1
+ if ne hh_verify_joint2 who sig0 sig1 bad_qh HH_ERR_SIG
+  exit 13
+ end
+end
+
+fn hh_check_joint_ep2 s0 view uchar 32 s1 view uchar 32 s2 view uchar 32 qh view uchar 32 to void
+ sig0 = new uchar 64 0
+ sig1 = new uchar 64 0
+ sig2 = new uchar 64 0
+ who = new ulong 4 0
+ hh_sign_approval s0 1 qh sig0
+ hh_sign_approval s1 1 qh sig1
+ old_sec = new uchar 32 0
+ for i ulong 32
+  put old_sec i get hh_secret i
+ end
+ hh_remove_and_rotate 1
+ sdiff = uchar 0
+ for i ulong 32
+  sdiff = or sdiff xor get old_sec i get hh_secret i
+ end
+ if eq sdiff 0
+  exit 14
+ end
+ note Neg 4: old epoch-1 approval from removed member fails closed
+ put who 0 0
+ put who 1 1
+ put who 2 1
+ put who 3 1
+ if eq hh_verify_joint2 who sig0 sig1 qh HH_OK
+  exit 15
+ end
+ note Neg 5: removed member signing at new epoch 2 STILL refused -> HH_ERR_ROLE
+ put who 1 2
+ put who 3 2
+ hh_sign_approval s0 2 qh sig0
+ hh_sign_approval s1 2 qh sig1
+ if ne hh_verify_joint2 who sig0 sig1 qh HH_ERR_ROLE
+  exit 16
+ end
+ note Positive: remaining OWNER(0) + CO_OWNER(2) approve at rotated epoch 2
+ put who 2 2
+ hh_sign_approval s2 2 qh sig2
+ if ne hh_verify_joint2 who sig0 sig2 qh HH_OK
+  exit 17
+ end
+end
+
+fn hh_check_joint s0 view uchar 32 s1 view uchar 32 s2 view uchar 32 s3 view uchar 32 qh view uchar 32 to void
+ hh_check_joint_ep1 s0 s1 s3 qh
+ hh_check_joint_ep2 s0 s1 s2 qh
+end
+
+fn hh_check_recur to void
+ note Neg 6: AUDITOR cannot spend -> HH_ERR_ROLE
+ if ne hh_charge_budget 3 100 HH_ERR_ROLE
+  exit 20
+ end
+ note Neg 7: removed member 1 cannot spend -> HH_ERR_ROLE
+ if ne hh_charge_budget 1 100 HH_ERR_ROLE
+  exit 21
+ end
+ note Droid replacement: gen 1 -> gen 2; Neg 8: stale droid gen 1 refused -> HH_ERR_DROID
+ put hh_meta 3 2
+ if ne hh_recur_charge 0 1 1500 HH_ERR_DROID
+  exit 22
+ end
+ note Positive: two overlapping renewals under window cap ($15 + $18 = $33 <= $35, count 2 <= 2)
+ if ne hh_recur_charge 0 2 1500 HH_OK
+  exit 23
+ end
+ if ne hh_recur_charge 2 2 1800 HH_OK
+  exit 24
+ end
+ note Neg 9: third renewal exceeds window count cap (2) -> HH_ERR_RECUR
+ if ne hh_recur_charge 0 2 100 HH_ERR_RECUR
+  exit 25
+ end
+ note Neg 10: shared household cap overflow ($33 + $18 = $51 > $50) -> HH_ERR_BUDGET
+ if ne hh_charge_budget 0 1800 HH_ERR_BUDGET
+  exit 26
+ end
+end
+
+fn main to int
+ s0 = new uchar 32 0
+ s1 = new uchar 32 0
+ s2 = new uchar 32 0
+ s3 = new uchar 32 0
+ qh = new uchar 32 0
+ for i ulong 32
+  put qh i uchar add 100 i
+ end
+ hh_init_members s0 s1 s2 s3
+ hh_check_joint s0 s1 s2 s3 qh
+ hh_check_recur
+ w = write 1 hh_ok 0 len hh_ok
+ ret 0
+end

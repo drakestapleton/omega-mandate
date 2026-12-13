@@ -1,0 +1,239 @@
+note Omega Mandate Gate F (M19/M20): Portable Mac/Linux Payment Sandbox Crypto Client.
+note Compiles on BOTH Linux AArch64 AND macOS a64macos (zero sockets).
+note Subcommands:
+note   verify-pay <ompy_hex320> <payee_pub64> <exp_status> <exp_state> <exp_total>
+note   sign-susp <owner_seed64> <epoch_u64>
+note   quote-hash <occ32> <subtotal> <tax> <fee> <total> <currency>
+
+text pc_c_vpay "verify-pay"
+text pc_c_susp "sign-susp"
+text pc_c_qh "quote-hash"
+text pc_dom_pay "OMPY01-PAY-V1"
+text pc_dom_q "OMPY01-QUOTE-V1"
+text pc_dom_susp "OMPY01-SUSP-V1"
+text pc_ok "OK\n"
+
+fn pc_rd64 b view uchar * off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get b add off i mul i 8
+ end
+ ret v
+end
+
+fn pc_hex_nib c uchar to int
+ if and ge c 48 le c 57
+  ret int sub c 48
+ end
+ if and ge c 97 le c 102
+  ret int add 10 sub c 97
+ end
+ if and ge c 65 le c 70
+  ret int add 10 sub c 65
+ end
+ ret -1
+end
+
+fn pc_hex_enc src view uchar * n ulong dst edit uchar * to void
+ for i ulong n bound 256
+  v = uint get src i
+  put dst mul i 2 sh_hexd shr v 4
+  put dst add mul i 2 1 sh_hexd and v 15
+ end
+end
+
+fn pc_hex_dec src view uchar * nbytes ulong dst edit uchar * to bool
+ if lt len src mul nbytes 2
+  ret false
+ end
+ for i ulong nbytes bound 256
+  hi = pc_hex_nib get src mul i 2
+  lo = pc_hex_nib get src add mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret false
+  end
+  put dst i uchar or shl uint hi 4 uint lo
+ end
+ ret true
+end
+
+fn pc_parse_u64 b view uchar * n ulong out_v edit ulong 1 to bool
+ if eq n 0
+  ret false
+ end
+ v = ulong 0
+ for i ulong n bound 32
+  c = get b i
+  if or lt c 48 gt c 57
+   ret false
+  end
+  v = add mul v 10 ulong sub c 48
+ end
+ put out_v 0 v
+ ret true
+end
+
+fn pc_arg_eq idx ulong lit view uchar * to bool
+ b = new uchar 64 0
+ n = argread idx b 0 64
+ if ne n long len lit
+  ret false
+ end
+ for i ulong len lit bound 64
+  if ne get b i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn pc_arg_u64 idx ulong out_v edit ulong 1 to bool
+ b = new uchar 32 0
+ n = argread idx b 0 32
+ if le n 0
+  ret false
+ end
+ ret pc_parse_u64 b ulong n out_v
+end
+
+fn pc_arg_hex idx ulong nbytes ulong dst edit uchar * to bool
+ b = new uchar 512 0
+ n = argread idx b 0 512
+ if ne n long mul nbytes 2
+  ret false
+ end
+ ret pc_hex_dec b nbytes dst
+end
+
+fn pc_vpay_sig rec view uchar 160 pub view uchar 32 to bool
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 13
+  put msg i get pc_dom_pay i
+ end
+ put msg 13 0
+ for i ulong 96
+  put msg add 14 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 96 i
+ end
+ ret eq edverify pub msg 110 sig 0 1
+end
+
+fn pc_do_vpay to int
+ rec = new uchar 160 0
+ pub = new uchar 32 0
+ u_st = new ulong 1 0
+ u_ls = new ulong 1 0
+ u_tot = new ulong 1 0
+ if not pc_arg_hex 2 160 rec
+  ret 2
+ end
+ if not pc_arg_hex 3 32 pub
+  ret 2
+ end
+ if not pc_arg_u64 4 u_st
+  ret 2
+ end
+ if not pc_arg_u64 5 u_ls
+  ret 2
+ end
+ if not pc_arg_u64 6 u_tot
+  ret 2
+ end
+ if not pc_vpay_sig rec pub
+  ret 61
+ end
+ if ne pc_rd64 rec 8 get u_st 0
+  ret 62
+ end
+ if ne pc_rd64 rec 16 get u_ls 0
+  ret 63
+ end
+ if ne pc_rd64 rec 24 get u_tot 0
+  ret 64
+ end
+ w = write 1 pc_ok 0 3
+ ret 0
+end
+
+fn pc_do_sign_susp to int
+ osd = new uchar 32 0
+ u_ep = new ulong 1 0
+ if not and pc_arg_hex 2 32 osd pc_arg_u64 3 u_ep
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 14
+  put msg i get pc_dom_susp i
+ end
+ put msg 14 0
+ ep = get u_ep 0
+ for i ulong 8
+  put msg add 15 i uchar and shr ep mul i 8 255
+ end
+ ues_sign osd msg 23 sig
+ hx = new uchar 129 0
+ pc_hex_enc sig 64 hx
+ put hx 128 10
+ w = write 1 hx 0 129
+ ret 0
+end
+
+fn pc_do_qh to int
+ occ = new uchar 16 0
+ v = new ulong 5 0
+ u0 = new ulong 1 0
+ if not pc_arg_hex 2 16 occ
+  ret 2
+ end
+ for k ulong 5
+  if not pc_arg_u64 add k 3 u0
+   ret 2
+  end
+  put v k get u0 0
+ end
+ for i ulong 15
+  put sh_dat i get pc_dom_q i
+ end
+ put sh_dat 15 0
+ for i ulong 16
+  put sh_dat add 16 i get occ i
+ end
+ for k ulong 5
+  val = get v k
+  base = add 32 mul k 8
+  for j ulong 8
+   sh = mul j 8
+   put sh_dat add base j uchar and shr val sh 255
+  end
+ end
+ sh_all 72
+ dig = new uchar 32 0
+ for i ulong 32
+  put dig i get sh_dig i
+ end
+ hx = new uchar 65 0
+ pc_hex_enc dig 32 hx
+ put hx 64 10
+ w = write 1 hx 0 65
+ ret 0
+end
+
+fn main to int
+ if lt argcnt 2
+  ret 2
+ end
+ if pc_arg_eq 1 pc_c_vpay
+  ret pc_do_vpay
+ end
+ if pc_arg_eq 1 pc_c_susp
+  ret pc_do_sign_susp
+ end
+ if pc_arg_eq 1 pc_c_qh
+  ret pc_do_qh
+ end
+ ret 2
+end

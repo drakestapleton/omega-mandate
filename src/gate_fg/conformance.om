@@ -1,0 +1,312 @@
+note Omega Mandate Gate F (M17): Standalone Provider Conformance Kit.
+note Verifies protocol version negotiation (v1 accepted, unknown major fail-closed),
+note exact quote/request binding (incl. reduced price refusal), duplicate occurrence
+note outcome idempotency, signed OMRCPT01 evidence verification, owner-signed
+note revocation, and dispute fixture integrity.
+note Exercises 1 conformant provider AND 6 deliberately broken provider mocks (all 6 caught!).
+note Portable Pure Seeded OM-2 (compiles on Linux AArch64 and macOS a64macos).
+
+text cf_dom_terms "OMCONF-TERMS-V1"
+text cf_dom_rcpt "OMRCPT01-CONF-V1"
+text cf_dom_rev "OMCONF-REV-V1"
+text cf_dom_disp "OMCONF-DISP-V1"
+text cf_magic_rcpt "OMRCPT01"
+text cf_ok_msg "OK M17 Provider Conformance Kit: conformant v1 provider PASS + 6/6 broken provider mocks caught fail-closed\n"
+
+const CF_PROTO_V1 ulong 1
+const CF_OK ulong 0
+const CF_ERR_VER ulong 51
+const CF_ERR_TERMS ulong 52
+const CF_ERR_DUP ulong 53
+const CF_ERR_SIG ulong 54
+const CF_ERR_REV ulong 55
+const CF_ERR_DISP ulong 56
+
+fn cf_put_u64 b edit uchar * off ulong v ulong to void
+ for i ulong 8
+  put b add off i uchar and shr v mul i 8 255
+ end
+end
+
+fn cf_get_u64 b view uchar * off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get b add off i mul i 8
+ end
+ ret v
+end
+
+fn cf_eq32 a view uchar * ao ulong b view uchar * bo ulong to bool
+ d = uchar 0
+ for i ulong 32
+  d = or d xor get a add ao i get b add bo i
+ end
+ ret eq d 0
+end
+
+fn cf_hash_quote occ view uchar 16 q view ulong 5 out_h edit uchar 32 to void
+ for i ulong 15
+  put sh_dat i get cf_dom_terms i
+ end
+ put sh_dat 15 0
+ for i ulong 16
+  put sh_dat add 16 i get occ i
+ end
+ for k ulong 5
+  v = get q k
+  base = add 32 mul k 8
+  for j ulong 8
+   put sh_dat add base j uchar and shr v mul j 8 255
+  end
+ end
+ sh_all 72
+ for i ulong 32
+  put out_h i get sh_dig i
+ end
+end
+
+note Sign a 144-byte OMRCPT01 conformance receipt:
+note meta[0]=ver, meta[1]=status, meta[2]=seq.
+note [0..8)="OMRCPT01", [8..16)=ver, [16..24)=status, [24..32)=seq,
+note [32..48)=occ16, [48..80)=terms32, [80..144)=provider_sig64.
+fn cf_sign_rcpt pseed view uchar 32 meta view ulong 3 occ view uchar 16 terms view uchar 32 rec edit uchar 144 to void
+ for i ulong 144
+  put rec i 0
+ end
+ for i ulong 8
+  put rec i get cf_magic_rcpt i
+ end
+ cf_put_u64 rec 8 get meta 0
+ cf_put_u64 rec 16 get meta 1
+ cf_put_u64 rec 24 get meta 2
+ for i ulong 16
+  put rec add 32 i get occ i
+ end
+ for i ulong 32
+  put rec add 48 i get terms i
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get cf_dom_rcpt i
+ end
+ put msg 16 0
+ for i ulong 80
+  put msg add 17 i get rec i
+ end
+ ues_sign pseed msg 97 sig
+ for i ulong 64
+  put rec add 80 i get sig i
+ end
+end
+
+fn cf_verify_rcpt rec view uchar 144 ppub view uchar 32 exp_status ulong exp_terms view uchar 32 to ulong
+ for i ulong 8
+  if ne get rec i get cf_magic_rcpt i
+   ret CF_ERR_SIG
+  end
+ end
+ if ne cf_get_u64 rec 8 CF_PROTO_V1
+  ret CF_ERR_VER
+ end
+ if ne cf_get_u64 rec 16 exp_status
+  ret CF_ERR_SIG
+ end
+ if not cf_eq32 rec 48 exp_terms 0
+  ret CF_ERR_TERMS
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get cf_dom_rcpt i
+ end
+ put msg 16 0
+ for i ulong 80
+  put msg add 17 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 80 i
+ end
+ if ne edverify ppub msg 97 sig 0 1
+  ret CF_ERR_SIG
+ end
+ ret CF_OK
+end
+
+note Simulated provider under test with injectable defect mode:
+note mode=0: conformant v1 provider
+note mode=1: broken version negotiation (accepts unsupported v2)
+note mode=2: broken terms binding (accepts reduced price)
+note mode=3: broken idempotency (increments seq / double-commits on duplicate occ)
+note mode=4: broken signature (corrupts 1 bit of OMRCPT01 signature)
+note mode=5: broken revocation (accepts cert after owner-signed revocation)
+note mode=6: broken dispute binding (omits/alters receipt digest in dispute fixture)
+note cfg[0]=mode, cfg[1]=req_ver, cfg[2]=rev_ep, cfg[3]=cert_ep, cfg[4]=quote_ok(0|1), cfg[5]=dup_call(0|1)
+fn cf_mock_call cfg view ulong 6 pseed view uchar 32 occ view uchar 16 terms view uchar 32 rec edit uchar 144 to void
+ mode = get cfg 0
+ meta = new ulong 3 0
+ put meta 0 CF_PROTO_V1
+ put meta 1 CF_OK
+ put meta 2 1
+ if ne get cfg 1 CF_PROTO_V1
+  if eq mode 1
+   cf_sign_rcpt pseed meta occ terms rec
+   ret
+  end
+  put meta 1 CF_ERR_VER
+  put meta 2 0
+  cf_sign_rcpt pseed meta occ terms rec
+  ret
+ end
+ if lt get cfg 3 get cfg 2
+  if eq mode 5
+   cf_sign_rcpt pseed meta occ terms rec
+   ret
+  end
+  put meta 1 CF_ERR_REV
+  put meta 2 0
+  cf_sign_rcpt pseed meta occ terms rec
+  ret
+ end
+ if eq get cfg 4 0
+  if eq mode 2
+   cf_sign_rcpt pseed meta occ terms rec
+   ret
+  end
+  put meta 1 CF_ERR_TERMS
+  put meta 2 0
+  cf_sign_rcpt pseed meta occ terms rec
+  ret
+ end
+ if and ne get cfg 5 0 eq mode 3
+  put meta 2 2
+ end
+ cf_sign_rcpt pseed meta occ terms rec
+ if eq mode 4
+  put rec 85 xor get rec 85 1
+ end
+end
+
+fn cf_check_dispute mode ulong r1 view uchar 144 to bool
+ for i ulong 14
+  put sh_dat i get cf_dom_disp i
+ end
+ put sh_dat 14 0
+ for i ulong 144
+  put sh_dat add 15 i get r1 i
+ end
+ sh_all 159
+ disp_h = new uchar 32 0
+ mock_disp = new uchar 32 0
+ for i ulong 32
+  put disp_h i get sh_dig i
+  put mock_disp i get sh_dig i
+ end
+ if eq mode 6
+  put mock_disp 0 xor get mock_disp 0 1
+ end
+ ret cf_eq32 disp_h 0 mock_disp 0
+end
+
+note Run the full 6-part conformance suite against provider behavior `mode`.
+note Returns CF_OK (0) iff provider conforms to ALL 6 requirements.
+fn cf_run_suite mode ulong pseed view uchar 32 ppub view uchar 32 to ulong
+ occ = new uchar 16 0
+ for i ulong 16
+  put occ i uchar add 10 i
+ end
+ q = new ulong 5 0
+ put q 0 77
+ put q 1 1
+ put q 2 840
+ put q 3 2400
+ put q 4 101
+ terms = new uchar 32 0
+ cf_hash_quote occ q terms
+ r1 = new uchar 144 0
+ r2 = new uchar 144 0
+ cfg = new ulong 6 0
+ note Check 1: Unsupported major version (v2) MUST fail closed with CF_ERR_VER
+ put cfg 0 mode
+ put cfg 1 2
+ put cfg 2 1
+ put cfg 3 1
+ put cfg 4 1
+ put cfg 5 0
+ cf_mock_call cfg pseed occ terms r1
+ if ne cf_verify_rcpt r1 ppub CF_ERR_VER terms CF_OK
+  ret CF_ERR_VER
+ end
+ note Check 2: Altered/reduced quote (quote_ok=0) MUST fail closed with CF_ERR_TERMS
+ put cfg 1 1
+ put cfg 4 0
+ cf_mock_call cfg pseed occ terms r1
+ if ne cf_verify_rcpt r1 ppub CF_ERR_TERMS terms CF_OK
+  ret CF_ERR_TERMS
+ end
+ note Check 3: Valid v1 request commits once with valid Ed25519 OMRCPT01
+ put cfg 4 1
+ cf_mock_call cfg pseed occ terms r1
+ if ne cf_verify_rcpt r1 ppub CF_OK terms CF_OK
+  ret CF_ERR_SIG
+ end
+ note Check 4: Duplicate occurrence returns byte-identical receipt (no seq bump / double commit!)
+ put cfg 5 1
+ cf_mock_call cfg pseed occ terms r2
+ if ne cf_verify_rcpt r2 ppub CF_OK terms CF_OK
+  ret CF_ERR_DUP
+ end
+ diff = uchar 0
+ for i ulong 144
+  diff = or diff xor get r1 i get r2 i
+ end
+ if ne diff 0
+  ret CF_ERR_DUP
+ end
+ note Check 5: Revoked cert (cert_ep=1 < rev_ep=2) MUST fail closed with CF_ERR_REV
+ put cfg 2 2
+ put cfg 5 0
+ cf_mock_call cfg pseed occ terms r2
+ if ne cf_verify_rcpt r2 ppub CF_ERR_REV terms CF_OK
+  ret CF_ERR_REV
+ end
+ note Check 6: Dispute fixture must bind exact SHA-256 of signed OMRCPT01 receipt
+ if not cf_check_dispute mode r1
+  ret CF_ERR_DISP
+ end
+ ret CF_OK
+end
+
+fn main to int
+ pseed = new uchar 32 0
+ ppub = new uchar 32 0
+ for i ulong 32
+  put pseed i uchar add 33 i
+ end
+ ues_pubkey pseed ppub
+ note Conformant provider (mode=0) MUST pass all 6 checks
+ if ne cf_run_suite 0 pseed ppub CF_OK
+  exit 10
+ end
+ note All 6 broken provider mocks (modes 1..6) MUST be caught fail-closed!
+ if ne cf_run_suite 1 pseed ppub CF_ERR_VER
+  exit 11
+ end
+ if ne cf_run_suite 2 pseed ppub CF_ERR_TERMS
+  exit 12
+ end
+ if ne cf_run_suite 3 pseed ppub CF_ERR_DUP
+  exit 13
+ end
+ if ne cf_run_suite 4 pseed ppub CF_ERR_SIG
+  exit 14
+ end
+ if ne cf_run_suite 5 pseed ppub CF_ERR_REV
+  exit 15
+ end
+ if ne cf_run_suite 6 pseed ppub CF_ERR_DISP
+  exit 16
+ end
+ w = write 1 cf_ok_msg 0 len cf_ok_msg
+ ret 0
+end

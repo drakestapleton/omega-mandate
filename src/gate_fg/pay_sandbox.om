@@ -1,0 +1,614 @@
+note Omega Mandate Gate F (M19 & M20): Independent Single-Payee Payment Sandbox Daemon.
+note Pure Seeded OM-2 TCP/Ed25519 payee server (synthetic USD only, zero real money!).
+note Enforces:
+note   - single currency USD (840)
+note   - overflow-safe exact subtotal + tax + fee == total
+note   - exact owner review match (including reduced-price invalidation!)
+note   - full lifecycle: QUOTE -> AUTH_HOLD (ACCEPTED) -> CAPTURE (SETTLED) | VOID | REFUND | DISPUTE
+note   - strict separation of ACCEPTED (state=2) vs SETTLED (state=3)
+note   - idempotent duplicate handling & dropped-reply STATUS reconciliation
+note   - durable restart persistence (flock + fsync BEFORE RAM mutation)
+note   - owner-signed emergency SUSPEND (blocks new quotes/holds, preserves STATUS/DISPUTE)
+note CLI: mandate-pay-sandbox <bind_ipv4> <port> <state_file> <payee_seed64> <owner_pub64>
+
+text ps_magic "OMPY01"
+text ps_dom_pay "OMPY01-PAY-V1"
+text ps_dom_q "OMPY01-QUOTE-V1"
+text ps_dom_susp "OMPY01-SUSP-V1"
+text ps_magic_st "OMPS01"
+text ps_c_quote "QUOTE"
+text ps_c_auth "AUTH"
+text ps_c_cap "CAPTURE"
+text ps_c_void "VOID"
+text ps_c_ref "REFUND"
+text ps_c_disp "DISPUTE"
+text ps_c_st "STATUS"
+text ps_c_susp "SUSPEND"
+text ps_c_pub "PUB"
+text ps_c_quit "QUIT"
+text ps_err "ERR\n"
+text ps_ok "OK\n"
+text ps_bye "BYE\n"
+
+const PS_USD ulong 840
+const PS_MAX_OCC ulong 32
+const PS_ENT_LEN ulong 104
+const PS_HDR_LEN ulong 40
+const PS_ST_LEN ulong 3368
+const PS_ST_NONE ulong 0
+const PS_ST_QUOTED ulong 1
+const PS_ST_ACCEPTED ulong 2
+const PS_ST_SETTLED ulong 3
+const PS_ST_VOIDED ulong 4
+const PS_ST_REFUNDED ulong 5
+const PS_ST_DISPUTED ulong 6
+const PS_OK ulong 0
+const PS_OK_REPLAY ulong 1
+const PS_ERR_CURR ulong 21
+const PS_ERR_MATH ulong 22
+const PS_ERR_REVIEW ulong 23
+const PS_ERR_SUSP ulong 24
+const PS_ERR_STATE ulong 30
+const PS_ERR_FULL ulong 35
+const PS_ERR_ABSENT ulong 38
+const PS_ERR_IO ulong 39
+
+global ps_seed uchar 32
+global ps_pub uchar 32
+global ps_owner_pub uchar 32
+global ps_path uchar 256
+global ps_plen ulong 1
+note Durable state: [0..40) header (magic6, ver1, 0, suspended8, susp_ep8, seq8, cnt8),
+note [40..3368) 32 entries * 104 B: occ16, qhash32, subtotal8, tax8, fee8, total8, curr8, state8, rev8.
+global ps_state uchar 3368
+
+fn ps_st_get off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get ps_state add off i mul i 8
+ end
+ ret v
+end
+
+fn ps_hash_quote occ view uchar 16 v view ulong 5 out_h edit uchar 32 to void
+ for i ulong 15
+  put sh_dat i get ps_dom_q i
+ end
+ put sh_dat 15 0
+ for i ulong 16
+  put sh_dat add 16 i get occ i
+ end
+ for k ulong 5
+  val = get v k
+  base = add 32 mul k 8
+  for j ulong 8
+   sh = mul j 8
+   put sh_dat add base j uchar and shr val sh 255
+  end
+ end
+ sh_all 72
+ for i ulong 32
+  put out_h i get sh_dig i
+ end
+end
+
+fn ps_commit_buf cand view uchar 3368 to bool
+ p = new uchar 256 0
+ pl = get ps_plen 0
+ for i ulong pl bound 256
+  put p i get ps_path i
+ end
+ if not gb_file_write_durable p pl cand 3368
+  ret false
+ end
+ for i ulong 3368
+  put ps_state i get cand i
+ end
+ ret true
+end
+
+fn ps_load_state to void
+ p = new uchar 256 0
+ pl = get ps_plen 0
+ for i ulong pl bound 256
+  put p i get ps_path i
+ end
+ buf = new uchar 3368 0
+ if eq gb_file_read_exact p pl buf 3368 0
+  ok = eq get buf 6 1
+  for i ulong 6
+   if ne get buf i get ps_magic_st i
+    ok = false
+   end
+  end
+  if and ok le gb_rd_u64_le buf 32 32
+   for i ulong 3368
+    put ps_state i get buf i
+   end
+   ret
+  end
+ end
+ for i ulong 3368
+  put buf i 0
+ end
+ for i ulong 6
+  put buf i get ps_magic_st i
+ end
+ put buf 6 1
+ sv = ps_commit_buf buf
+end
+
+fn ps_find_occ occ view uchar 16 to ulong
+ cnt = ps_st_get 32
+ for i ulong cnt bound 32
+  off = add 40 mul i 104
+  d = uchar 0
+  for j ulong 16
+   d = or d xor get occ j get ps_state add off j
+  end
+  if eq d 0
+   ret i
+  end
+ end
+ ret 32
+end
+
+fn ps_sign_rec rec edit uchar 160 to void
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ s = new uchar 32 0
+ for i ulong 13
+  put msg i get ps_dom_pay i
+ end
+ put msg 13 0
+ for i ulong 96
+  put msg add 14 i get rec i
+ end
+ for i ulong 32
+  put s i get ps_seed i
+ end
+ ues_sign s msg 110 sig
+ for i ulong 64
+  put rec add 96 i get sig i
+ end
+end
+
+fn ps_send_reply cfd int status ulong st ulong tot ulong occ view uchar 16 qh view uchar 32 to void
+ rec = new uchar 160 0
+ hx = new uchar 321 0
+ for i ulong 6
+  put rec i get ps_magic i
+ end
+ put rec 6 1
+ put rec 7 0
+ gb_u64_le rec 8 status
+ gb_u64_le rec 16 st
+ gb_u64_le rec 24 tot
+ gb_u64_le rec 32 PS_USD
+ gb_u64_le rec 40 ps_st_get 24
+ for i ulong 16
+  put rec add 48 i get occ i
+ end
+ for i ulong 32
+  put rec add 64 i get qh i
+ end
+ ps_sign_rec rec
+ gb_hex_enc rec 160 hx
+ put hx 320 10
+ w = gb_write_all cfd hx 321
+end
+
+fn ps_copy_state cand edit uchar 3368 to void
+ for i ulong 3368
+  put cand i get ps_state i
+ end
+end
+
+fn ps_write_quote occ view uchar 16 v view ulong 5 qh view uchar 32 to ulong
+ cnt = ps_st_get 32
+ if ge cnt 32
+  ret PS_ERR_FULL
+ end
+ cand = new uchar 3368 0
+ ps_copy_state cand
+ off = add 40 mul cnt 104
+ for j ulong 16
+  put cand add off j get occ j
+ end
+ for j ulong 32
+  put cand add add off 16 j get qh j
+ end
+ gb_u64_le cand add off 48 get v 0
+ gb_u64_le cand add off 56 get v 1
+ gb_u64_le cand add off 64 get v 2
+ gb_u64_le cand add off 72 get v 3
+ gb_u64_le cand add off 80 get v 4
+ gb_u64_le cand add off 88 PS_ST_QUOTED
+ gb_u64_le cand add off 96 add ps_st_get 24 1
+ gb_u64_le cand 24 add ps_st_get 24 1
+ gb_u64_le cand 32 add cnt 1
+ if not ps_commit_buf cand
+  ret PS_ERR_IO
+ end
+ ret PS_OK
+end
+
+fn ps_check_quote_math v view ulong 5 to bool
+ max_u = ulong 18446744073709551615
+ sub_v = get v 0
+ tax_v = get v 1
+ fee_v = get v 2
+ tot_v = get v 3
+ if eq tot_v 0
+  ret false
+ end
+ if gt tax_v sub max_u sub_v
+  ret false
+ end
+ s1 = add sub_v tax_v
+ if gt fee_v sub max_u s1
+  ret false
+ end
+ ret eq add s1 fee_v tot_v
+end
+
+fn ps_qhash_eq idx ulong qh view uchar 32 to bool
+ base = add add 40 mul idx 104 16
+ d = uchar 0
+ for j ulong 32
+  d = or d xor get qh j get ps_state add base j
+ end
+ ret eq d 0
+end
+
+note QUOTE <occ32> <subtotal> <tax> <fee> <total> <currency>
+fn ps_handle_quote cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ occ = new uchar 16 0
+ v = new ulong 5 0
+ u0 = new ulong 1 0
+ qh = new uchar 32 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd ps_err 4
+  ret
+ end
+ for k ulong 5
+  if not gb_parse_u64 line get starts add k 2 get lens add k 2 u0
+   w = gb_write_all cfd ps_err 4
+   ret
+  end
+  put v k get u0 0
+ end
+ if ne ps_st_get 8 0
+  ps_send_reply cfd PS_ERR_SUSP PS_ST_NONE get v 3 occ qh
+  ret
+ end
+ if ne get v 4 PS_USD
+  ps_send_reply cfd PS_ERR_CURR PS_ST_NONE get v 3 occ qh
+  ret
+ end
+ if not ps_check_quote_math v
+  ps_send_reply cfd PS_ERR_MATH PS_ST_NONE get v 3 occ qh
+  ret
+ end
+ ps_hash_quote occ v qh
+ idx = ps_find_occ occ
+ if lt idx 32
+  off = add 40 mul idx 104
+  if ps_qhash_eq idx qh
+   ps_send_reply cfd PS_OK_REPLAY ps_st_get add off 88 ps_st_get add off 72 occ qh
+   ret
+  end
+  ps_send_reply cfd PS_ERR_STATE ps_st_get add off 88 ps_st_get add off 72 occ qh
+  ret
+ end
+ rc = ps_write_quote occ v qh
+ st_out = PS_ST_QUOTED
+ if ne rc PS_OK
+  st_out = PS_ST_NONE
+ end
+ ps_send_reply cfd rc st_out get v 3 occ qh
+end
+
+fn ps_write_state idx ulong new_st ulong to ulong
+ cand = new uchar 3368 0
+ ps_copy_state cand
+ off = add 40 mul idx 104
+ gb_u64_le cand add off 88 new_st
+ gb_u64_le cand 24 add ps_st_get 24 1
+ if not ps_commit_buf cand
+  ret PS_ERR_IO
+ end
+ ret PS_OK
+end
+
+fn ps_load_qh idx ulong qh edit uchar 32 to void
+ base = add add 40 mul idx 104 16
+ for j ulong 32
+  put qh j get ps_state add base j
+ end
+end
+
+fn ps_apply_auth cfd int occ view uchar 16 rtot ulong rqh view uchar 32 to void
+ qh = new uchar 32 0
+ if ne ps_st_get 8 0
+  ps_send_reply cfd PS_ERR_SUSP PS_ST_NONE rtot occ rqh
+  ret
+ end
+ idx = ps_find_occ occ
+ if ge idx 32
+  ps_send_reply cfd PS_ERR_ABSENT PS_ST_NONE 0 occ qh
+  ret
+ end
+ ps_load_qh idx qh
+ off = add 40 mul idx 104
+ cur_st = ps_st_get add off 88
+ q_tot = ps_st_get add off 72
+ if or ne rtot q_tot not ps_qhash_eq idx rqh
+  ps_send_reply cfd PS_ERR_REVIEW cur_st q_tot occ qh
+  ret
+ end
+ if eq cur_st PS_ST_ACCEPTED
+  ps_send_reply cfd PS_OK_REPLAY cur_st q_tot occ qh
+  ret
+ end
+ if ne cur_st PS_ST_QUOTED
+  ps_send_reply cfd PS_ERR_STATE cur_st q_tot occ qh
+  ret
+ end
+ rc = ps_write_state idx PS_ST_ACCEPTED
+ ps_send_reply cfd rc ps_st_get add off 88 q_tot occ qh
+end
+
+note AUTH <occ32> <reviewed_total> <reviewed_qhash64>
+fn ps_handle_auth cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ occ = new uchar 16 0
+ u_tot = new ulong 1 0
+ rqh = new uchar 32 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd ps_err 4
+  ret
+ end
+ if not gb_parse_u64 line get starts 2 get lens 2 u_tot
+  w = gb_write_all cfd ps_err 4
+  ret
+ end
+ if not and eq get lens 3 64 gb_hex_dec line get starts 3 32 rqh
+  w = gb_write_all cfd ps_err 4
+  ret
+ end
+ ps_apply_auth cfd occ get u_tot 0 rqh
+end
+
+note Transition CAPTURE (2->3), VOID (2->4), REFUND (3->5), DISPUTE (3->6)
+fn ps_handle_trans cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 req_from ulong target_st ulong to void
+ occ = new uchar 16 0
+ qh = new uchar 32 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd ps_err 4
+  ret
+ end
+ idx = ps_find_occ occ
+ if ge idx 32
+  ps_send_reply cfd PS_ERR_ABSENT PS_ST_NONE 0 occ qh
+  ret
+ end
+ off = add 40 mul idx 104
+ for j ulong 32
+  put qh j get ps_state add add off 16 j
+ end
+ cur_st = ps_st_get add off 88
+ q_tot = ps_st_get add off 72
+ if eq cur_st target_st
+  ps_send_reply cfd PS_OK_REPLAY cur_st q_tot occ qh
+  ret
+ end
+ if ne cur_st req_from
+  ps_send_reply cfd PS_ERR_STATE cur_st q_tot occ qh
+  ret
+ end
+ rc = ps_write_state idx target_st
+ ps_send_reply cfd rc ps_st_get add off 88 q_tot occ qh
+end
+
+fn ps_handle_status cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ occ = new uchar 16 0
+ qh = new uchar 32 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd ps_err 4
+  ret
+ end
+ idx = ps_find_occ occ
+ if ge idx 32
+  ps_send_reply cfd PS_ERR_ABSENT PS_ST_NONE 0 occ qh
+  ret
+ end
+ off = add 40 mul idx 104
+ for j ulong 32
+  put qh j get ps_state add add off 16 j
+ end
+ ps_send_reply cfd PS_OK ps_st_get add off 88 ps_st_get add off 72 occ qh
+end
+
+fn ps_verify_susp ep ulong sig view uchar 64 to bool
+ msg = new uchar 65536 0
+ opub = new uchar 32 0
+ for i ulong 14
+  put msg i get ps_dom_susp i
+ end
+ put msg 14 0
+ for i ulong 8
+  put msg add 15 i uchar and shr ep mul i 8 255
+ end
+ for i ulong 32
+  put opub i get ps_owner_pub i
+ end
+ ret eq edverify opub msg 23 sig 0 1
+end
+
+fn ps_handle_suspend cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ u_ep = new ulong 1 0
+ sig = new uchar 64 0
+ cand = new uchar 3368 0
+ if not gb_parse_u64 line get starts 1 get lens 1 u_ep
+  w1 = gb_write_all cfd ps_err 4
+  ret
+ end
+ if not and eq get lens 2 128 gb_hex_dec line get starts 2 64 sig
+  w2 = gb_write_all cfd ps_err 4
+  ret
+ end
+ ep = get u_ep 0
+ if not ps_verify_susp ep sig
+  w3 = gb_write_all cfd ps_err 4
+  ret
+ end
+ ps_copy_state cand
+ gb_u64_le cand 8 1
+ gb_u64_le cand 16 ep
+ if not ps_commit_buf cand
+  w4 = gb_write_all cfd ps_err 4
+  ret
+ end
+ w5 = gb_write_all cfd ps_ok 3
+end
+
+fn ps_send_pub cfd int to void
+ phx = new uchar 65 0
+ pcp = new uchar 32 0
+ for i ulong 32
+  put pcp i get ps_pub i
+ end
+ gb_hex_enc pcp 32 phx
+ put phx 64 10
+ w = gb_write_all cfd phx 65
+end
+
+fn ps_init_args cfg edit ulong 2 to bool
+ if lt argcnt 6
+  ret false
+ end
+ b = new uchar 256 0
+ u0 = new ulong 1 0
+ n1 = argread 1 b 0 64
+ if or le n1 0 not gb_parse_ipv4 b ulong n1 u0
+  ret false
+ end
+ put cfg 0 get u0 0
+ n2 = argread 2 b 0 32
+ if or le n2 0 not gb_parse_u64 b 0 ulong n2 u0
+  ret false
+ end
+ put cfg 1 get u0 0
+ n3 = argread 3 b 0 256
+ if le n3 0
+  ret false
+ end
+ put ps_plen 0 ulong n3
+ for i ulong ulong n3 bound 256
+  put ps_path i get b i
+ end
+ n4 = argread 4 b 0 128
+ if ne n4 64
+  ret false
+ end
+ sd = new uchar 32 0
+ pk = new uchar 32 0
+ if not gb_hex_dec b 0 32 sd
+  ret false
+ end
+ ues_pubkey sd pk
+ for i ulong 32
+  put ps_seed i get sd i
+  put ps_pub i get pk i
+ end
+ n5 = argread 5 b 0 128
+ if ne n5 64
+  ret false
+ end
+ op = new uchar 32 0
+ if not gb_hex_dec b 0 32 op
+  ret false
+ end
+ for i ulong 32
+  put ps_owner_pub i get op i
+ end
+ ret true
+end
+
+fn ps_dispatch cfd int line view uchar 1024 n ulong to bool
+ starts = new ulong 16 0
+ lens = new ulong 16 0
+ nt = gb_split_toks line n starts lens
+ if and ge nt 7 gb_tok_eq line get starts 0 get lens 0 ps_c_quote
+  ps_handle_quote cfd line starts lens
+  ret true
+ end
+ if and ge nt 4 gb_tok_eq line get starts 0 get lens 0 ps_c_auth
+  ps_handle_auth cfd line starts lens
+  ret true
+ end
+ if and ge nt 2 gb_tok_eq line get starts 0 get lens 0 ps_c_cap
+  ps_handle_trans cfd line starts lens PS_ST_ACCEPTED PS_ST_SETTLED
+  ret true
+ end
+ if and ge nt 2 gb_tok_eq line get starts 0 get lens 0 ps_c_void
+  ps_handle_trans cfd line starts lens PS_ST_ACCEPTED PS_ST_VOIDED
+  ret true
+ end
+ if and ge nt 2 gb_tok_eq line get starts 0 get lens 0 ps_c_ref
+  ps_handle_trans cfd line starts lens PS_ST_SETTLED PS_ST_REFUNDED
+  ret true
+ end
+ if and ge nt 2 gb_tok_eq line get starts 0 get lens 0 ps_c_disp
+  ps_handle_trans cfd line starts lens PS_ST_SETTLED PS_ST_DISPUTED
+  ret true
+ end
+ if and ge nt 2 gb_tok_eq line get starts 0 get lens 0 ps_c_st
+  ps_handle_status cfd line starts lens
+  ret true
+ end
+ if and ge nt 3 gb_tok_eq line get starts 0 get lens 0 ps_c_susp
+  ps_handle_suspend cfd line starts lens
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 ps_c_pub
+  ps_send_pub cfd
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 ps_c_quit
+  w = gb_write_all cfd ps_bye 4
+  ret false
+ end
+ w2 = gb_write_all cfd ps_err 4
+ ret true
+end
+
+fn main to int
+ cfg = new ulong 2 0
+ if not ps_init_args cfg
+  ret 2
+ end
+ ps_load_state
+ lfd = gb_tcp_listen get cfg 0 get cfg 1
+ if lt lfd 0
+  ret 20
+ end
+ line = new uchar 1024 0
+ running = true
+ while running bound 4096
+  cfd = accept int lfd 0
+  if eq cfd -4
+   continue
+  end
+  if lt cfd 0
+   break
+  end
+  n = gb_read_line int cfd line 1024
+  if gt n 0
+   running = ps_dispatch int cfd line ulong n
+  end
+  c1 = fclose int cfd
+ end
+ c2 = fclose int lfd
+ ret 0
+end

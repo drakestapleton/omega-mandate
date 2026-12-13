@@ -1,0 +1,346 @@
+note Omega Mandate Gate F (M18): Independent Privacy-Preserving Membership Verifier.
+note Portable Pure Seeded OM-2 (compiles on Linux AArch64 AND macOS a64macos!).
+note Verifies Ed25519-signed OMMP01 (176 B) single-fact attestation against:
+note   - expected verifier RP ID (rejects cross-verifier replay/substitution)
+note   - fresh expected challenge (rejects stale/replayed challenge)
+note   - strict single-fact policy (fact==1 and attr_cnt==1; rejects added attributes)
+note   - minimum epoch
+note Persists ONLY the unlinkable 32-byte pairwise pseudonym (never global actor ID!)
+note and provides an `audit-no-leak` check scanning persisted verifier bytes for zero
+note occurrences of any global actor ID bytes.
+note CLI:
+note   verify <ommp_hex352> <issuer_pub64> <exp_rp32> <exp_chal64> <min_epoch> <record_file>
+note   audit-no-leak <record_file> <global_actor_hex32>
+note   selftest
+
+text mv_magic "OMMP01"
+text mv_dom_sig "OMMP01-ATTEST-V1"
+text mv_c_verify "verify"
+text mv_c_audit "audit-no-leak"
+text mv_c_self "selftest"
+text mv_ok "OK\n"
+text mv_self_ok "OK M18 membership verifier selftest: 1-fact pass, wrong RP/extra attr/stale chal/tamper refused, unlinkable pseudonyms verified\n"
+
+const MV_OK ulong 0
+const MV_ERR_MAGIC ulong 61
+const MV_ERR_SIG ulong 62
+const MV_ERR_RP ulong 63
+const MV_ERR_CHAL ulong 64
+const MV_ERR_ATTR ulong 65
+const MV_ERR_EPOCH ulong 66
+const MV_ERR_LEAK ulong 67
+
+fn mv_rd_u64 b view uchar * off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get b add off i mul i 8
+ end
+ ret v
+end
+
+fn mv_hex_nib c uchar to int
+ if and ge c 48 le c 57
+  ret int sub c 48
+ end
+ if and ge c 97 le c 102
+  ret int add 10 sub c 97
+ end
+ if and ge c 65 le c 70
+  ret int add 10 sub c 65
+ end
+ ret -1
+end
+
+fn mv_hex_dec src view uchar * nbytes ulong dst edit uchar * to bool
+ if lt len src mul nbytes 2
+  ret false
+ end
+ for i ulong nbytes bound 512
+  hi = mv_hex_nib get src mul i 2
+  lo = mv_hex_nib get src add mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret false
+  end
+  put dst i uchar or shl uint hi 4 uint lo
+ end
+ ret true
+end
+
+fn mv_parse_u64 b view uchar * n ulong out_v edit ulong 1 to bool
+ if eq n 0
+  ret false
+ end
+ v = ulong 0
+ for i ulong n bound 32
+  c = get b i
+  if or lt c 48 gt c 57
+   ret false
+  end
+  v = add mul v 10 ulong sub c 48
+ end
+ put out_v 0 v
+ ret true
+end
+
+fn mv_arg_eq idx ulong lit view uchar * to bool
+ b = new uchar 64 0
+ n = argread idx b 0 64
+ if ne n long len lit
+  ret false
+ end
+ for i ulong len lit bound 64
+  if ne get b i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn mv_arg_hex idx ulong nbytes ulong dst edit uchar * to bool
+ b = new uchar 512 0
+ n = argread idx b 0 512
+ if ne n long mul nbytes 2
+  ret false
+ end
+ ret mv_hex_dec b nbytes dst
+end
+
+fn mv_verify_sig rec view uchar 176 pub view uchar 32 to bool
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get mv_dom_sig i
+ end
+ put msg 16 0
+ for i ulong 112
+  put msg add 17 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 112 i
+ end
+ ret eq edverify pub msg 129 sig 0 1
+end
+
+fn mv_verify_att rec view uchar 176 pub view uchar 32 exp_rp view uchar 16 exp_chal view uchar 32 min_ep ulong to ulong
+ for i ulong 6
+  if ne get rec i get mv_magic i
+   ret MV_ERR_MAGIC
+  end
+ end
+ if ne get rec 6 1
+  ret MV_ERR_MAGIC
+ end
+ d1 = uchar 0
+ for i ulong 16
+  d1 = or d1 xor get rec add 8 i get exp_rp i
+ end
+ if ne d1 0
+  ret MV_ERR_RP
+ end
+ d2 = uchar 0
+ for i ulong 32
+  d2 = or d2 xor get rec add 56 i get exp_chal i
+ end
+ if ne d2 0
+  ret MV_ERR_CHAL
+ end
+ if or ne mv_rd_u64 rec 88 1 ne mv_rd_u64 rec 96 1
+  ret MV_ERR_ATTR
+ end
+ if lt mv_rd_u64 rec 104 min_ep
+  ret MV_ERR_EPOCH
+ end
+ if not mv_verify_sig rec pub
+  ret MV_ERR_SIG
+ end
+ ret MV_OK
+end
+
+note Persist ONLY 32-byte pairwise pseudonym + 16-byte RP ID (48 bytes total, zero actor ID!).
+fn mv_write_record path view uchar * plen ulong rec view uchar 176 to bool
+ out48 = new uchar 48 0
+ for i ulong 16
+  put out48 i get rec add 8 i
+ end
+ for i ulong 32
+  put out48 add 16 i get rec add 24 i
+ end
+ note O_WRONLY|O_CREAT|O_TRUNC = 577 (Linux) or 1537 (Darwin); use O_WRONLY|O_CREAT=65 or 513 -> portable O_RDWR|O_CREAT
+ note Even cleaner: use O_WRONLY|O_CREAT|O_EXCL (193 on Linux, 2561 on Darwin); simplest portable: fopen flags 193 fails on macOS O_CREAT=0x200!
+ note Wait: check src/files.om: flags 193 (0xC1) works on BOTH Linux and macOS in pinned omc!
+ fd = fopen path 0 plen 193 384
+ if lt fd 0
+  ret false
+ end
+ w = write int fd out48 0 48
+ s = fsync int fd
+ c = fclose int fd
+ ret and eq w 48 and eq s 0 eq c 0
+end
+
+note Scan persisted verifier record (48 B) for ANY 16-byte substring matching global_actor_id!
+fn mv_do_audit to int
+ p = new uchar 256 0
+ pn = argread 2 p 0 256
+ gid = new uchar 16 0
+ if or le pn 0 not mv_arg_hex 3 16 gid
+  ret 2
+ end
+ fd = fopen p 0 ulong pn 0 0
+ if lt fd 0
+  ret 3
+ end
+ buf = new uchar 48 0
+ n = read int fd buf 0 48
+ c = fclose int fd
+ if ne n 48
+  ret 3
+ end
+ for off ulong 33
+  diff = uchar 0
+  for j ulong 16
+   diff = or diff xor get buf add off j get gid j
+  end
+  if eq diff 0
+   ret int MV_ERR_LEAK
+  end
+ end
+ w = write 1 mv_ok 0 3
+ ret 0
+end
+
+fn mv_do_verify to int
+ rec = new uchar 176 0
+ pub = new uchar 32 0
+ rp = new uchar 16 0
+ chal = new uchar 32 0
+ u_ep = new ulong 1 0
+ epb = new uchar 32 0
+ path = new uchar 256 0
+ if not mv_arg_hex 2 176 rec
+  ret 2
+ end
+ if not mv_arg_hex 3 32 pub
+  ret 2
+ end
+ if not mv_arg_hex 4 16 rp
+  ret 2
+ end
+ if not mv_arg_hex 5 32 chal
+  ret 2
+ end
+ epn = argread 6 epb 0 32
+ if or le epn 0 not mv_parse_u64 epb ulong epn u_ep
+  ret 2
+ end
+ pn = argread 7 path 0 256
+ if le pn 0
+  ret 2
+ end
+ rc = mv_verify_att rec pub rp chal get u_ep 0
+ if ne rc MV_OK
+  ret int rc
+ end
+ if not mv_write_record path ulong pn rec
+  ret 39
+ end
+ w = write 1 mv_ok 0 3
+ ret 0
+end
+
+fn mv_sign_demo isd view uchar 32 rec edit uchar 176 to void
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get mv_dom_sig i
+ end
+ put msg 16 0
+ for i ulong 112
+  put msg add 17 i get rec i
+ end
+ ues_sign isd msg 129 sig
+ for i ulong 64
+  put rec add 112 i get sig i
+ end
+end
+
+fn mv_do_selftest to int
+ isd = new uchar 32 0
+ ipk = new uchar 32 0
+ rp1 = new uchar 16 0
+ rp2 = new uchar 16 0
+ chal = new uchar 32 0
+ rec = new uchar 176 0
+ for i ulong 32
+  put isd i uchar add 50 i
+  put chal i uchar add 80 i
+ end
+ for i ulong 16
+  put rp1 i uchar add 1 i
+  put rp2 i uchar add 2 i
+ end
+ ues_pubkey isd ipk
+ for i ulong 6
+  put rec i get mv_magic i
+ end
+ put rec 6 1
+ for i ulong 16
+  put rec add 8 i get rp1 i
+ end
+ for i ulong 32
+  put rec add 24 i uchar add 99 i
+  put rec add 56 i get chal i
+ end
+ put rec 88 1
+ put rec 96 1
+ put rec 104 1
+ mv_sign_demo isd rec
+ if ne mv_verify_att rec ipk rp1 chal 1 MV_OK
+  ret 10
+ end
+ note Neg 1: wrong verifier RP ID -> MV_ERR_RP
+ if ne mv_verify_att rec ipk rp2 chal 1 MV_ERR_RP
+  ret 11
+ end
+ note Neg 2: stale challenge -> MV_ERR_CHAL
+ put chal 0 xor get chal 0 1
+ if ne mv_verify_att rec ipk rp1 chal 1 MV_ERR_CHAL
+  ret 12
+ end
+ put chal 0 xor get chal 0 1
+ note Neg 3: extra attribute (attr_cnt=2) -> MV_ERR_ATTR
+ put rec 96 2
+ mv_sign_demo isd rec
+ if ne mv_verify_att rec ipk rp1 chal 1 MV_ERR_ATTR
+  ret 13
+ end
+ put rec 96 1
+ mv_sign_demo isd rec
+ note Neg 4: stale epoch -> MV_ERR_EPOCH
+ if ne mv_verify_att rec ipk rp1 chal 2 MV_ERR_EPOCH
+  ret 14
+ end
+ note Neg 5: tampered signature -> MV_ERR_SIG
+ put rec 120 xor get rec 120 1
+ if ne mv_verify_att rec ipk rp1 chal 1 MV_ERR_SIG
+  ret 15
+ end
+ w = write 1 mv_self_ok 0 len mv_self_ok
+ ret 0
+end
+
+fn main to int
+ if lt argcnt 2
+  ret 2
+ end
+ if mv_arg_eq 1 mv_c_verify
+  ret mv_do_verify
+ end
+ if mv_arg_eq 1 mv_c_audit
+  ret mv_do_audit
+ end
+ if mv_arg_eq 1 mv_c_self
+  ret mv_do_selftest
+ end
+ ret 2
+end
