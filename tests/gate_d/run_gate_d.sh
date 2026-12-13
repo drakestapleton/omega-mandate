@@ -564,15 +564,21 @@ printf '%s\n' "$SPK_REC_OUT" | grep -q '^RECONCILE3_OK realm=42001 occ=1001 leas
   echo "FAIL: Spark reconcile3 output mismatch" >&2; exit 1;
 }
 
-# 4 x 1-byte tamper negative controls on reconcile3 (MUST ALL fail closed!)
+# 4 x 1-byte tamper negative controls on reconcile3 (deterministic XOR 0xff, MUST ALL fail closed!)
+flip_byte_d() {
+  local f="$1" off="$2" oh nd
+  oh="$(od -An -tx1 -j "$off" -N 1 "$f" | tr -d ' \n')"
+  nd=$(( 0x$oh ^ 0xff ))
+  printf "\\$(printf '%03o' "$nd")" | dd of="$f" bs=1 seek="$off" count=1 conv=notrunc 2>/dev/null
+}
 cp "$ISSUER_OMCR" "$LAB/r1/tamp_issuer.omcr"
-printf '\xff' | dd of="$LAB/r1/tamp_issuer.omcr" bs=1 seek=80 count=1 conv=notrunc 2>/dev/null
+flip_byte_d "$LAB/r1/tamp_issuer.omcr" 80
 cp "$LAB/r1/jrn1.ombo" "$LAB/r1/tamp_jrn.ombo"
-printf '\xff' | dd of="$LAB/r1/tamp_jrn.ombo" bs=1 seek=100 count=1 conv=notrunc 2>/dev/null
+flip_byte_d "$LAB/r1/tamp_jrn.ombo" 100
 cp "$LAB/r1/state.tsv" "$LAB/r1/tamp_state.tsv"
 printf '%s\t1\t0\t0\t0\t%s\t%s\n' "$DROID2_PUB" "$NOW_S" "$((NOW_S + 3600))" >> "$LAB/r1/tamp_state.tsv"
 cp "$LAB/r1/droid1.omhl" "$LAB/r1/tamp_omhl.omhl"
-printf '\xff' | dd of="$LAB/r1/tamp_omhl.omhl" bs=1 seek=90 count=1 conv=notrunc 2>/dev/null
+flip_byte_d "$LAB/r1/tamp_omhl.omhl" 90
 
 set +e
 "$LAB/reconcile3" "$OWNER_PUB" "$HOT_PUB" "$SRV_PUB" 42001 "$LAB/r1/occ1.omgr" "$LAB/r1/droid1.ompr" "$LAB/r1/jrn1.ombo" "$LAB/r1/droid1.omhl" "$LAB/r1/broker_droid1.omcr" "$LAB/r1/state.tsv" "$LAB/r1/state.tsv.nonces" "$LAB/r1/tamp_issuer.omcr" >/dev/null 2>&1

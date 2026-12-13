@@ -180,9 +180,11 @@ timeout 45 ssh -o BatchMode=yes "$MAC_HOST" "
   set -e
   test \"\$rc\" = 21 || { echo \"FAIL revoked Mac dev1 expected rc=21 got rc=\$rc\" >&2; exit 1; }
 
-  # Tamper 1 byte in revoke.omdr -> signature check fails closed (rc=23)
+  # Tamper 1 byte in revoke.omdr deterministically (XOR 0xff) -> signature check fails closed (rc=23)
   cp '$MAC_WORK/dev1/revoke.omdr' '$MAC_WORK/dev1/revoke.orig'
-  printf '\xff' | dd of='$MAC_WORK/dev1/revoke.omdr' bs=1 seek=85 count=1 conv=notrunc 2>/dev/null
+  OLD_HEX=\$(od -An -tx1 -j 85 -N 1 '$MAC_WORK/dev1/revoke.omdr' | tr -d ' \n')
+  NEW_DEC=\$(( 0x\$OLD_HEX ^ 0xff ))
+  printf \"\\\\\$(printf '%03o' \"\$NEW_DEC\")\" | dd of='$MAC_WORK/dev1/revoke.omdr' bs=1 seek=85 count=1 conv=notrunc 2>/dev/null
   set +e
   printf '%s\n%s\n%s\n%s\n%s\n' '$MAC_DEV' \"\$DEV_SEC\" '$MAC_PW' 'https://bank.example' '1' | '$MAC_WORK/gate_c_cli_mac' signin '$MAC_WORK/dev1'
   rc=\$?

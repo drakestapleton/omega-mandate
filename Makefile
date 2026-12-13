@@ -297,7 +297,7 @@ check-coverage: $(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE)))
 	  fi; \
 	done
 
-.PHONY: check-restart-linux check-gate-b check-gate-b-proof check-all-proofs check-crypto check-gate-c check-gate-d check-gate-e check-gate-fg check-gate-a verify-linux verify-all verify
+.PHONY: check-restart-linux check-gate-b check-gate-b-proof check-all-proofs check-crypto check-gate-c check-gate-d check-gate-e check-gate-fg check-gate-a check-extras verify-linux verify-all verify
 GB_CRYPTO := vendor/halo/sha256.om vendor/halo/sha512.om vendor/halo/ed25519.om vendor/halo/ed_sign.om
 GB_PORTABLE := gate-b-unit mandate-mac-client
 GB_LINUX_ONLY := mandate-witness mandate-budget mandate-provider mandate-tcp-cli
@@ -339,9 +339,9 @@ check-gate-b-proof: | $(OUT)
 	@test "$$(grep -c "^'Distributed\\." "$(OUT)/Distributed.lean.log")" = "$$(grep -c '^theorem ' proofs/Distributed.lean)"
 	@! grep "^'Distributed\\." "$(OUT)/Distributed.lean.log" | grep -Ev '(does not depend on any axioms|depends on axioms: \[(propext|Quot.sound|Classical.choice)(, (propext|Quot.sound|Classical.choice))*\])$$'
 	@if timeout 60 "$(LEAN)" -DwarningAsError=true proofs/DistributedReject.lean > "$(OUT)/DistributedReject.lean.log" 2>&1; then exit 1; else test "$$?" = 1; fi
-	@test "$$(grep -c 'is false' "$(OUT)/DistributedReject.lean.log")" = 5
-	@test "$$(grep -c 'error:' "$(OUT)/DistributedReject.lean.log")" = 5
-	@echo "OK Distributed.lean (17 theorems) + DistributedReject.lean (5 rejected false claims)"
+	@test "$$(grep -c 'is false' "$(OUT)/DistributedReject.lean.log")" = 8
+	@test "$$(grep -c 'error:' "$(OUT)/DistributedReject.lean.log")" = 8
+	@echo "OK Distributed.lean (20 theorems) + DistributedReject.lean (8 rejected false claims)"
 
 check-gate-b: $(addprefix $(OUT)/,$(GB_BINS) owner scout keeper boundary) check-gate-b-proof
 	@timeout 120 bash tests/gate_b/run_gate_b.sh "$(OUT)"
@@ -391,7 +391,7 @@ check-all-proofs: | $(OUT)
 	  for spec in \
 	    "Ledger:Pilot:26" \
 	    "Agent:Agent:15" \
-	    "Distributed:Distributed:17" \
+	    "Distributed:Distributed:20" \
 	    "Recovery:Recovery:22" \
 	    "HaloMandate:HaloMandate:21" \
 	    "Household:Household:17"; do \
@@ -405,7 +405,7 @@ check-all-proofs: | $(OUT)
 	  for spec in \
 	    "Reject:2" \
 	    "AgentReject:3" \
-	    "DistributedReject:5" \
+	    "DistributedReject:8" \
 	    "RecoveryReject:6" \
 	    "HaloMandateReject:6" \
 	    "HouseholdReject:6"; do \
@@ -416,7 +416,7 @@ check-all-proofs: | $(OUT)
 	    test "$$(grep -c 'is false' "$(OUT)/$$file.all.log")" = "$$want"; \
 	    test "$$(grep -c 'error:' "$(OUT)/$$file.all.log")" = "$$want"; \
 	  done; \
-	  echo "OK Lean 4 all 12 files: 118/118 theorems + 28/28 broken controls refuted (0 sorry, 0 native_decide, core axioms only)"
+	  echo "OK Lean 4 all 12 files: 121/121 theorems + 31/31 broken controls refuted (0 sorry, 0 native_decide, core axioms only)"
 
 check-crypto: pins
 	@OMC="$(abspath $(OMC))" timeout 120 bash tests/crypto/run_crypto_tests.sh
@@ -436,11 +436,14 @@ check-gate-fg: pins
 check-gate-a: pins
 	@timeout 120 bash tests/gate_a/run_gate_a.sh "$(OUT)/gate-a"
 
+check-extras: pins
+	@OMC="$(abspath $(OMC))" timeout 120 bash tests/extras/run_extras.sh
+
 verify-linux: all check check-controls check-proof check-isolation check-restart-linux check-races check-damage check-oracle check-agents
 	@echo "OK private pilot portable Linux suite (macOS AppKit/Cocoa targets remain macOS-only)"
 
-verify-all: verify-linux check-all-proofs check-crypto check-gate-b check-gate-c check-gate-d check-gate-e check-gate-fg check-gate-a
-	@echo "OK unified private pilot Spark+Mac verification suite (Milestones 0-7, 12/12 Lean 4 files, Gates A-G)"
+verify-all: verify-linux check-all-proofs check-crypto check-gate-b check-gate-c check-gate-d check-gate-e check-gate-fg check-gate-a check-extras
+	@echo "OK unified private pilot Spark+Mac verification suite (Milestones 0-7, 12/12 Lean 4 files, Gates A-G + Daily-Driver Bridges)"
 
 verify: all check-native check-controls check-proof check-isolation check-restart check-races check-damage check-oracle check-agents
 	@echo "OK private pilot suite"
