@@ -1,0 +1,720 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note src/gate_d/reconcile3.om
+note Omega Mandate M13: Independent 3-Way Owner/Broker/Issuer Ledger Reconciler (Pure Seeded OM-2).
+note Portable across Spark (a64linux) and Mac (a64macos) pinned omc compilers.
+note Verifier-only: links after vendor/halo/{sha256,sha512,ed25519}.om (zero signing code).
+note Usage: reconcile3 <owner_pub> <issuer_pub> <exit_pub> <realm> <omgr> <ompr> <ombo> <omhl> <broker_omcr> <state_tsv> <nonces_tsv> <issuer_omcr>
+
+const R3_BASE_LANE      ulong 1
+const R3_BASE_QUOTA_MIB ulong 5120
+const R3_ST_CONSUMED    ulong 4
+
+text r3_m_omgr "OMGR01"
+text r3_m_ompr "OMPR01"
+text r3_m_ombo "OMBO01"
+text r3_m_omhl "OMHLV1"
+text r3_m_omcr "OMCR01"
+text r3_d_omgr "OMGR01-GRANT-V1"
+text r3_d_ompr "OMPR01-REALM-V1"
+text r3_d_ombo "OMBO01-JRN-V1"
+text r3_d_omhl "OMHLV1-LEASE-V1"
+text r3_d_omcr "OMCR01-RCPT-V1"
+text r3_s_p1   "RECONCILE3_OK realm="
+text r3_s_p2   " occ="
+text r3_s_p3   " leases=1 consumed_nonces=1 lane=1 quota_mib=5120 bytes="
+
+global r3_path  uchar 512
+global r3_opk   uchar 32
+global r3_ipk   uchar 32
+global r3_epk   uchar 32
+global r3_dpk   uchar 32
+global r3_nc    uchar 16
+global r3_meta  ulong 16
+global r3_outb  uchar 256
+
+fn r3_get_u16 b view uchar * o ulong to ulong
+ ret or ulong get b o shl ulong get b add o 1 8
+end
+
+fn r3_get_u64 b view uchar * o ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get b add o i mul i 8
+ end
+ ret v
+end
+
+fn r3_nib c uchar to int
+ if and ge c 48 le c 57
+  ret int sub c 48
+ end
+ if and ge c 97 le c 102
+  ret int add 10 sub c 97
+ end
+ if and ge c 65 le c 70
+  ret int add 10 sub c 65
+ end
+ ret -1
+end
+
+fn r3_hex_dec src view uchar * nbytes ulong dst edit uchar * to bool
+ if lt len src mul nbytes 2
+  ret false
+ end
+ for i ulong nbytes bound 64
+  hi = r3_nib get src mul i 2
+  lo = r3_nib get src add mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret false
+  end
+  put dst i uchar or shl uint hi 4 uint lo
+ end
+ ret true
+end
+
+fn r3_eq a view uchar * b view uchar * to bool
+ n = len a
+ if ne n len b
+  ret false
+ end
+ for i ulong n bound 256
+  if ne get a i get b i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn r3_parse_u64 b view uchar * n ulong out_v edit ulong 1 to bool
+ if eq n 0
+  ret false
+ end
+ v = ulong 0
+ for i ulong n bound 32
+  c = get b i
+  if or lt c 48 gt c 57
+   ret false
+  end
+  v = add mul v 10 ulong sub c 48
+ end
+ put out_v 0 v
+ ret true
+end
+
+fn r3_arg_u64 idx ulong out_v edit ulong 1 to bool
+ b = new uchar 32 0
+ n = argread idx b 0 32
+ if le n 0
+  ret false
+ end
+ ret r3_parse_u64 b ulong n out_v
+end
+
+fn r3_arg_hex32 idx ulong dst edit uchar 32 to bool
+ b = new uchar 64 0
+ n = argread idx b 0 64
+ if ne n 64
+  ret false
+ end
+ ret r3_hex_dec b 32 dst
+end
+
+fn r3_read_file idx ulong dst edit uchar * cap ulong to long
+ p = new uchar 512 0
+ pl = argread idx p 0 512
+ if or le pl 0 gt pl 510
+  ret -1
+ end
+ fd = fopen p 0 ulong pl 0 0
+ if lt fd 0
+  ret -2
+ end
+ got = ulong 0
+ while lt got cap bound 32768
+  k = read int fd dst got sub cap got
+  if eq k -4
+   continue
+  end
+  if lt k 0
+   c0 = fclose int fd
+   ret -3
+  end
+  if eq k 0
+   break
+  end
+  got = add got ulong k
+ end
+ cl = fclose int fd
+ if ne cl 0
+  ret -3
+ end
+ ret long got
+end
+
+fn r3_sha256 src view uchar * n ulong dig edit uchar 32 to void
+ for i ulong n bound 256
+  put sh_dat i get src i
+ end
+ sh_all n
+ for i ulong 32
+  put dig i get sh_dig i
+ end
+end
+
+fn r3_verify_dom pk view uchar 32 dom view uchar * pay view uchar * sig view uchar 64 to bool
+ m = new uchar 65536 0
+ dl = len dom
+ plen = len pay
+ for i ulong dl bound 32
+  put m i get dom i
+ end
+ put m dl 0
+ off = add dl 1
+ for i ulong plen bound 512
+  put m add off i get pay i
+ end
+ ret eq edverify pk m add off plen sig 0 1
+end
+
+fn r3_check_owner_grant erlm ulong to int
+ g = new uchar 176 0
+ opk = new uchar 32 0
+ ipk = new uchar 32 0
+ sg = new uchar 64 0
+ if ne r3_read_file 5 g 176 176
+  ret 11
+ end
+ if not r3_eq part g 0 6 r3_m_omgr
+  ret 11
+ end
+ if ne r3_get_u16 g 6 1
+  ret 11
+ end
+ if or ne r3_get_u64 g 8 erlm eq erlm 0
+  ret 11
+ end
+ occ = r3_get_u64 g 16
+ if eq occ 0
+  ret 11
+ end
+ if or gt r3_get_u64 g 88 r3_get_u64 g 96 ne r3_get_u64 g 104 R3_BASE_LANE
+  ret 11
+ end
+ for i ulong 32
+  put opk i get r3_opk i
+  put ipk i get r3_ipk i
+  put r3_dpk i get g add 24 i
+ end
+ if not r3_eq part g 56 32 ipk
+  ret 11
+ end
+ for i ulong 64
+  put sg i get g add 112 i
+ end
+ if not r3_verify_dom opk r3_d_omgr part g 0 112 sg
+  ret 11
+ end
+ put r3_meta 0 erlm
+ put r3_meta 1 occ
+ ret 0
+end
+
+fn r3_check_owner_cert to int
+ cert = new uchar 192 0
+ opk = new uchar 32 0
+ dpk = new uchar 32 0
+ sg = new uchar 64 0
+ if ne r3_read_file 6 cert 192 192
+  ret 12
+ end
+ if not r3_eq part cert 0 6 r3_m_ompr
+  ret 12
+ end
+ if or ne get cert 6 1 ne get cert 7 0
+  ret 12
+ end
+ for i ulong 32
+  put opk i get r3_opk i
+  put dpk i get r3_dpk i
+ end
+ if not r3_eq part cert 8 32 dpk
+  ret 12
+ end
+ if not r3_eq part cert 40 32 opk
+  ret 12
+ end
+ for i ulong 64
+  put sg i get cert add 128 i
+ end
+ if not r3_verify_dom opk r3_d_ompr part cert 0 128 sg
+  ret 12
+ end
+ ret 0
+end
+
+fn r3_jrn_seal_ok j view uchar 256 to bool
+ dig = new uchar 32 0
+ dl = len r3_d_ombo
+ for i ulong dl bound 32
+  put sh_dat i get r3_d_ombo i
+ end
+ put sh_dat dl 0
+ off = add dl 1
+ for i ulong 224
+  put sh_dat add off i get j i
+ end
+ sh_all add off 224
+ for i ulong 32
+  put dig i get sh_dig i
+ end
+ ret r3_eq part j 224 32 dig
+end
+
+fn r3_check_broker_jrn j edit uchar 256 to int
+ dpk = new uchar 32 0
+ ipk = new uchar 32 0
+ if ne r3_read_file 7 j 256 256
+  ret 21
+ end
+ if not r3_eq part j 0 6 r3_m_ombo
+  ret 21
+ end
+ if ne r3_get_u16 j 6 1
+  ret 21
+ end
+ if not r3_jrn_seal_ok j
+  ret 21
+ end
+ if or ne r3_get_u64 j 8 get r3_meta 0 ne r3_get_u64 j 16 get r3_meta 1
+  ret 21
+ end
+ if ne r3_get_u64 j 24 R3_ST_CONSUMED
+  ret 21
+ end
+ for i ulong 32
+  put dpk i get r3_dpk i
+  put ipk i get r3_ipk i
+ end
+ if or not r3_eq part j 32 32 dpk not r3_eq part j 64 32 ipk
+  ret 21
+ end
+ for i ulong 16
+  put r3_nc i get j add 96 i
+ end
+ ret 0
+end
+
+fn r3_check_omhl_fields lease view uchar 192 j view uchar 256 to bool
+ if ne r3_get_u64 lease 104 R3_BASE_LANE
+  ret false
+ end
+ if or ne r3_get_u64 lease 96 R3_BASE_QUOTA_MIB ne r3_get_u64 lease 88 0
+  ret false
+ end
+ if or ne r3_get_u64 lease 112 0 ne r3_get_u64 lease 120 0
+  ret false
+ end
+ if gt r3_get_u64 lease 72 r3_get_u64 lease 80
+  ret false
+ end
+ if or ne r3_get_u64 j 112 R3_BASE_LANE ne r3_get_u64 j 120 R3_BASE_QUOTA_MIB
+  ret false
+ end
+ if ne r3_get_u64 j 128 0
+  ret false
+ end
+ if or ne r3_get_u64 j 136 r3_get_u64 lease 72 ne r3_get_u64 j 144 r3_get_u64 lease 80
+  ret false
+ end
+ put r3_meta 2 r3_get_u64 lease 72
+ put r3_meta 3 r3_get_u64 lease 80
+ ret true
+end
+
+fn r3_check_broker_omhl j view uchar 256 to int
+ lease = new uchar 192 0
+ dpk = new uchar 32 0
+ ipk = new uchar 32 0
+ dig = new uchar 32 0
+ sg = new uchar 64 0
+ if ne r3_read_file 8 lease 192 192
+  ret 22
+ end
+ if or not r3_eq part lease 0 6 r3_m_omhl or ne get lease 6 1 ne get lease 7 0
+  ret 22
+ end
+ for i ulong 32
+  put dpk i get r3_dpk i
+  put ipk i get r3_ipk i
+ end
+ if or not r3_eq part lease 8 32 dpk not r3_eq part lease 40 32 ipk
+  ret 22
+ end
+ if not r3_check_omhl_fields lease j
+  ret 22
+ end
+ for i ulong 64
+  put sg i get lease add 128 i
+ end
+ if not r3_verify_dom ipk r3_d_omhl part lease 0 128 sg
+  ret 22
+ end
+ r3_sha256 lease 192 dig
+ if not r3_eq part j 160 32 dig
+  ret 22
+ end
+ ret 0
+end
+
+fn r3_check_omcr_pair j view uchar 256 to int
+ brc = new uchar 176 0
+ irc = new uchar 176 0
+ epk = new uchar 32 0
+ dpk = new uchar 32 0
+ if ne r3_read_file 9 brc 176 176
+  ret 23
+ end
+ if ne r3_read_file 12 irc 176 176
+  ret 33
+ end
+ if not r3_eq brc irc
+  ret 33
+ end
+ if or not r3_eq part brc 0 6 r3_m_omcr or ne get brc 6 1 ne get brc 7 0
+  ret 23
+ end
+ for i ulong 32
+  put epk i get r3_epk i
+  put dpk i get r3_dpk i
+ end
+ if or not r3_eq part brc 8 32 dpk not r3_eq part brc 40 32 epk
+  ret 23
+ end
+ bin = r3_get_u64 brc 72
+ bout = r3_get_u64 brc 80
+ tot = r3_get_u64 brc 88
+ qcap = r3_get_u64 brc 96
+ if or eq bin 0 eq bout 0
+  ret 23
+ end
+ if or ne add bin bout tot le tot bin
+  ret 23
+ end
+ if and gt qcap 0 gt tot qcap
+  ret 23
+ end
+ if ne r3_get_u64 j 152 tot
+  ret 23
+ end
+ put r3_meta 4 tot
+ ret 0
+end
+
+fn r3_check_omcr_sig j view uchar 256 to int
+ brc = new uchar 176 0
+ epk = new uchar 32 0
+ dig = new uchar 32 0
+ sg = new uchar 64 0
+ if ne r3_read_file 9 brc 176 176
+  ret 23
+ end
+ for i ulong 32
+  put epk i get r3_epk i
+ end
+ for i ulong 64
+  put sg i get brc add 112 i
+ end
+ if not r3_verify_dom epk r3_d_omcr part brc 0 112 sg
+  ret 23
+ end
+ r3_sha256 brc 176 dig
+ if not r3_eq part j 192 32 dig
+  ret 23
+ end
+ ret 0
+end
+
+fn r3_tsv_col buf view uchar 32768 pos ulong lim ulong out_end edit ulong 1 to ulong
+ p = pos
+ while lt p lim bound 32768
+  c = get buf p
+  if or eq c 9 or eq c 10 eq c 13
+   break
+  end
+  p = add p 1
+ end
+ put out_end 0 p
+ ret sub p pos
+end
+
+fn r3_skip_eol buf view uchar 32768 pos ulong lim ulong to ulong
+ p = pos
+ while lt p lim bound 32768
+  c = get buf p
+  p = add p 1
+  if eq c 10
+   break
+  end
+ end
+ ret p
+end
+
+fn r3_tsv_u64 buf view uchar 32768 pos ulong ln ulong out_v edit ulong 1 to bool
+ if or eq ln 0 gt ln 32
+  ret false
+ end
+ b = new uchar 32 0
+ for i ulong ln bound 32
+  put b i get buf add pos i
+ end
+ ret r3_parse_u64 b ln out_v
+end
+
+fn r3_tsv_hex_eq buf view uchar 32768 pos ulong ln ulong want view uchar * to bool
+ nb = len want
+ if ne ln mul nb 2
+  ret false
+ end
+ hb = new uchar 64 0
+ dec = new uchar 32 0
+ for i ulong ln bound 64
+  put hb i get buf add pos i
+ end
+ if not r3_hex_dec hb nb dec
+  ret false
+ end
+ ret r3_eq part dec 0 nb want
+end
+
+fn r3_state_cols_ok buf view uchar 32768 q0 ulong blen ulong to bool
+ ce = new ulong 1 0
+ vs = new ulong 6 0
+ v = new ulong 1 0
+ q = q0
+ for k ulong 6
+  lk = r3_tsv_col buf q blen ce
+  if not r3_tsv_u64 buf q lk v
+   ret false
+  end
+  put vs k get v 0
+  q = add get ce 0 1
+ end
+ if or ne get vs 0 R3_BASE_LANE ne get vs 1 0
+  ret false
+ end
+ if or ne get vs 2 0 ne get vs 3 0
+  ret false
+ end
+ ret and eq get vs 4 get r3_meta 2 eq get vs 5 get r3_meta 3
+end
+
+fn r3_check_issuer_state to int
+ buf = new uchar 32768 0
+ dpk = new uchar 32 0
+ ce = new ulong 1 0
+ blen = r3_read_file 10 buf 32768
+ if le blen 0
+  ret 31
+ end
+ for i ulong 32
+  put dpk i get r3_dpk i
+ end
+ p = ulong 0
+ rows = ulong 0
+ matched = ulong 0
+ while lt p ulong blen bound 4096
+  c0 = get buf p
+  if or eq c0 35 or eq c0 10 eq c0 13
+   p = r3_skip_eol buf p ulong blen
+   continue
+  end
+  rows = add rows 1
+  l0 = r3_tsv_col buf p ulong blen ce
+  if not r3_tsv_hex_eq buf p l0 dpk
+   ret 31
+  end
+  if not r3_state_cols_ok buf add get ce 0 1 ulong blen
+   ret 31
+  end
+  matched = add matched 1
+  p = r3_skip_eol buf p ulong blen
+ end
+ if or ne rows 1 ne matched 1
+  ret 31
+ end
+ ret 0
+end
+
+fn r3_nonce_seen_val buf view uchar 32768 q0 ulong blen ulong to long
+ ce = new ulong 1 0
+ v = new ulong 1 0
+ q = q0
+ for k ulong 6
+  lk = r3_tsv_col buf q blen ce
+  if not r3_tsv_u64 buf q lk v
+   ret -1
+  end
+  q = add get ce 0 1
+ end
+ ret long get v 0
+end
+
+fn r3_nonce_row_eval buf view uchar 32768 p ulong blen ulong cnts edit ulong 2 to int
+ ce = new ulong 1 0
+ dpk = new uchar 32 0
+ nc = new uchar 16 0
+ for i ulong 32
+  put dpk i get r3_dpk i
+ end
+ for i ulong 16
+  put nc i get r3_nc i
+ end
+ l0 = r3_tsv_col buf p blen ce
+ p1 = add get ce 0 1
+ l1 = r3_tsv_col buf p1 blen ce
+ sv = r3_nonce_seen_val buf add get ce 0 1 blen
+ if lt sv 0
+  ret 32
+ end
+ if eq sv 1
+  put cnts 0 add get cnts 0 1
+  if and r3_tsv_hex_eq buf p l0 dpk r3_tsv_hex_eq buf p1 l1 nc
+   put cnts 1 add get cnts 1 1
+  end
+ end
+ ret 0
+end
+
+fn r3_check_issuer_nonces to int
+ buf = new uchar 32768 0
+ cnts = new ulong 2 0
+ blen = r3_read_file 11 buf 32768
+ if le blen 0
+  ret 32
+ end
+ p = ulong 0
+ while lt p ulong blen bound 4096
+  c0 = get buf p
+  if or eq c0 35 or eq c0 10 eq c0 13
+   p = r3_skip_eol buf p ulong blen
+   continue
+  end
+  rc = r3_nonce_row_eval buf p ulong blen cnts
+  if ne rc 0
+   ret rc
+  end
+  p = r3_skip_eol buf p ulong blen
+ end
+ if or ne get cnts 0 1 ne get cnts 1 1
+  ret 32
+ end
+ ret 0
+end
+
+fn r3_put_str pos ulong s view uchar * to ulong
+ n = len s
+ for i ulong n bound 128
+  put r3_outb add pos i get s i
+ end
+ ret add pos n
+end
+
+fn r3_put_u64 pos ulong v ulong to ulong
+ tmp = new uchar 32 0
+ if eq v 0
+  put r3_outb pos 48
+  ret add pos 1
+ end
+ d = ulong 0
+ x = v
+ while gt x 0 bound 32
+  put tmp d uchar add 48 rem x 10
+  x = div x 10
+  d = add d 1
+ end
+ for i ulong d bound 32
+  put r3_outb add pos i get tmp sub sub d 1 i
+ end
+ ret add pos d
+end
+
+fn r3_emit_summary to void
+ pos = r3_put_str 0 r3_s_p1
+ pos = r3_put_u64 pos get r3_meta 0
+ pos = r3_put_str pos r3_s_p2
+ pos = r3_put_u64 pos get r3_meta 1
+ pos = r3_put_str pos r3_s_p3
+ pos = r3_put_u64 pos get r3_meta 4
+ put r3_outb pos 10
+ pos = add pos 1
+ outb = new uchar 256 0
+ for i ulong pos bound 256
+  put outb i get r3_outb i
+ end
+ w = write 1 outb 0 pos
+end
+
+fn r3_load_args out_rlm edit ulong 1 to bool
+ pk = new uchar 32 0
+ if not r3_arg_hex32 1 pk
+  ret false
+ end
+ for i ulong 32
+  put r3_opk i get pk i
+ end
+ if not r3_arg_hex32 2 pk
+  ret false
+ end
+ for i ulong 32
+  put r3_ipk i get pk i
+ end
+ if not r3_arg_hex32 3 pk
+  ret false
+ end
+ for i ulong 32
+  put r3_epk i get pk i
+ end
+ ret r3_arg_u64 4 out_rlm
+end
+
+fn main to int
+ erlm = new ulong 1 0
+ j = new uchar 256 0
+ if not r3_load_args erlm
+  ret 2
+ end
+ rc = r3_check_owner_grant get erlm 0
+ if ne rc 0
+  ret rc
+ end
+ rc = r3_check_owner_cert
+ if ne rc 0
+  ret rc
+ end
+ rc = r3_check_broker_jrn j
+ if ne rc 0
+  ret rc
+ end
+ rc = r3_check_broker_omhl j
+ if ne rc 0
+  ret rc
+ end
+ rc = r3_check_omcr_pair j
+ if ne rc 0
+  ret rc
+ end
+ rc = r3_check_omcr_sig j
+ if ne rc 0
+  ret rc
+ end
+ rc = r3_check_issuer_state
+ if ne rc 0
+  ret rc
+ end
+ rc = r3_check_issuer_nonces
+ if ne rc 0
+  ret rc
+ end
+ r3_emit_summary
+ ret 0
+end

@@ -1,0 +1,1353 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note src/gate_d/halo_adapter.om
+note Omega Mandate M12: Isolated Live OMEN01 Mandate Adapter (Pure Seeded OM-2).
+note Portable across Spark (a64linux) and Mac (a64macos) pinned omc compilers.
+note Links after vendor/halo/{sha256,sha512,ed25519,ed_sign,halo_enroll_policy,halo_science_shard}.om.
+
+const GD_BASE_LANE      ulong 1
+const GD_BASE_QUOTA_MIB ulong 5120
+const GD_ST_HOLD        ulong 1
+const GD_ST_DISPATCHED  ulong 2
+const GD_ST_ADMITTED    ulong 3
+const GD_ST_CONSUMED    ulong 4
+
+text gd_m_omgr "OMGR01"
+text gd_m_ompr "OMPR01"
+text gd_m_omsd "OMSD01"
+text gd_m_omen "OMEN01"
+text gd_m_omhl "OMHLV1"
+text gd_m_omcr "OMCR01"
+text gd_m_ombo "OMBO01"
+text gd_d_omgr "OMGR01-GRANT-V1"
+text gd_d_ompr "OMPR01-REALM-V1"
+text gd_d_omsd "OMSD01-DIR-V1"
+text gd_d_chal "OMEN01-CHAL-V1"
+text gd_d_sub  "OMEN01-SUB-V1"
+text gd_d_omhl "OMHLV1-LEASE-V1"
+text gd_d_omcr "OMCR01-RCPT-V1"
+text gd_d_ombo "OMBO01-JRN-V1"
+text gd_c_pub  "pubkey"
+text gd_c_mct  "mint-cert"
+text gd_c_mgr  "mint-grant"
+text gd_c_pch  "prepare-chal"
+text gd_c_ssb  "solve-submit"
+text gd_c_fsb  "finish-submit"
+text gd_c_rcr  "record-omcr"
+text gd_c_rcv  "recover-dispatched"
+text gd_c_chk  "check-omhl"
+text gd_s_ok   "OK\n"
+
+global gd_path   uchar 512
+global gd_fbuf   uchar 16640
+global gd_grant  uchar 176
+global gd_jrn    uchar 256
+global gd_omsd   uchar 16640
+global gd_chal_p uchar 128
+global gd_sub_f  uchar 2304
+global gd_hex_o  uchar 4800
+global gd_tsv    uchar 32768
+global gd_tok    uchar 128
+global gd_meta   ulong 16
+
+fn gd_now_s to ulong
+ t = realns
+ if lt t 0
+  ret 0
+ end
+ ret div ulong t 1000000000
+end
+
+fn gd_put_u16 b edit uchar * o ulong v ulong to void
+ put b o uchar and v 255
+ put b add o 1 uchar and shr v 8 255
+end
+
+fn gd_get_u16 b view uchar * o ulong to ulong
+ ret or ulong get b o shl ulong get b add o 1 8
+end
+
+fn gd_put_u64 b edit uchar * o ulong v ulong to void
+ for i ulong 8
+  put b add o i uchar and shr v mul i 8 255
+ end
+end
+
+fn gd_get_u64 b view uchar * o ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get b add o i mul i 8
+ end
+ ret v
+end
+
+fn gd_nib c uchar to int
+ if and ge c 48 le c 57
+  ret int sub c 48
+ end
+ if and ge c 97 le c 102
+  ret int add 10 sub c 97
+ end
+ if and ge c 65 le c 70
+  ret int add 10 sub c 65
+ end
+ ret -1
+end
+
+fn gd_hex_dec src view uchar * nbytes ulong dst edit uchar * to bool
+ if lt len src mul nbytes 2
+  ret false
+ end
+ for i ulong nbytes bound 2304
+  hi = gd_nib get src mul i 2
+  lo = gd_nib get src add mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret false
+  end
+  put dst i uchar or shl uint hi 4 uint lo
+ end
+ ret true
+end
+
+fn gd_hex_enc src view uchar * n ulong dst edit uchar * to void
+ for i ulong n bound 2304
+  v = uint get src i
+  put dst mul i 2 sh_hexd shr v 4
+  put dst add mul i 2 1 sh_hexd and v 15
+ end
+end
+
+fn gd_eq_bytes a view uchar * b view uchar * to bool
+ n = len a
+ if ne n len b
+  ret false
+ end
+ for i ulong n bound 128
+  if ne get a i get b i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn gd_parse_u64 b view uchar * n ulong out_v edit ulong 1 to bool
+ if eq n 0
+  ret false
+ end
+ v = ulong 0
+ for i ulong n bound 32
+  c = get b i
+  if or lt c 48 gt c 57
+   ret false
+  end
+  v = add mul v 10 ulong sub c 48
+ end
+ put out_v 0 v
+ ret true
+end
+
+fn gd_arg_eq idx ulong lit view uchar * to bool
+ b = new uchar 64 0
+ n = argread idx b 0 64
+ if ne n long len lit
+  ret false
+ end
+ for i ulong len lit bound 64
+  if ne get b i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn gd_arg_u64 idx ulong out_v edit ulong 1 to bool
+ b = new uchar 32 0
+ n = argread idx b 0 32
+ if le n 0
+  ret false
+ end
+ ret gd_parse_u64 b ulong n out_v
+end
+
+fn gd_arg_hex32 idx ulong dst edit uchar 32 to bool
+ b = new uchar 64 0
+ n = argread idx b 0 64
+ if ne n 64
+  ret false
+ end
+ ret gd_hex_dec b 32 dst
+end
+
+fn gd_arg_path idx ulong to long
+ p = new uchar 512 0
+ n = argread idx p 0 512
+ if or le n 0 gt n 510
+  ret -1
+ end
+ for i ulong ulong n bound 512
+  put gd_path i get p i
+ end
+ ret n
+end
+
+fn gd_read_file idx ulong dst edit uchar * cap ulong to long
+ pl = gd_arg_path idx
+ if le pl 0
+  ret -1
+ end
+ p = new uchar 512 0
+ for i ulong ulong pl bound 512
+  put p i get gd_path i
+ end
+ fd = fopen p 0 ulong pl 0 0
+ if lt fd 0
+  ret -2
+ end
+ got = ulong 0
+ while lt got cap bound 32768
+  k = read int fd dst got sub cap got
+  if eq k -4
+   continue
+  end
+  if lt k 0
+   c0 = fclose int fd
+   ret -3
+  end
+  if eq k 0
+   break
+  end
+  got = add got ulong k
+ end
+ cl = fclose int fd
+ if ne cl 0
+  ret -3
+ end
+ ret long got
+end
+
+fn gd_write_file idx ulong src view uchar * n ulong to bool
+ pl = gd_arg_path idx
+ if le pl 0
+  ret false
+ end
+ p = new uchar 512 0
+ for i ulong ulong pl bound 512
+  put p i get gd_path i
+ end
+ fd = fopen p 0 ulong pl 577 384
+ if lt fd 0
+  ret false
+ end
+ sent = ulong 0
+ while lt sent n bound 16384
+  k = write int fd src sent sub n sent
+  if eq k -4
+   continue
+  end
+  if le k 0
+   c0 = fclose int fd
+   ret false
+  end
+  sent = add sent ulong k
+ end
+ sy = fsync int fd
+ cl = fclose int fd
+ ret and eq sent n and eq sy 0 eq cl 0
+end
+
+fn gd_write_stdout src view uchar * n ulong to bool
+ sent = ulong 0
+ while lt sent n bound 8192
+  k = write 1 src sent sub n sent
+  if eq k -4
+   continue
+  end
+  if le k 0
+   ret false
+  end
+  sent = add sent ulong k
+ end
+ ret eq sent n
+end
+
+fn gd_print_hex_ln src view uchar * n ulong to bool
+ obuf = new uchar 4800 0
+ gd_hex_enc src n obuf
+ put obuf mul n 2 10
+ ret gd_write_stdout obuf add mul n 2 1
+end
+
+fn gd_sha256_bytes src view uchar * n ulong dig edit uchar 32 to void
+ for i ulong n bound 256
+  put sh_dat i get src i
+ end
+ sh_all n
+ for i ulong 32
+  put dig i get sh_dig i
+ end
+end
+
+fn gd_verify_dom pk view uchar 32 dom view uchar * pay view uchar * sig view uchar 64 to bool
+ m = new uchar 65536 0
+ dl = len dom
+ plen = len pay
+ for i ulong dl bound 32
+  put m i get dom i
+ end
+ put m dl 0
+ off = add dl 1
+ for i ulong plen bound 16640
+  put m add off i get pay i
+ end
+ ret eq edverify pk m add off plen sig 0 1
+end
+
+fn gd_sign_dom sd view uchar 32 dom view uchar * pay view uchar * sig edit uchar 64 to void
+ m = new uchar 65536 0
+ dl = len dom
+ plen = len pay
+ for i ulong dl bound 32
+  put m i get dom i
+ end
+ put m dl 0
+ off = add dl 1
+ for i ulong plen bound 4096
+  put m add off i get pay i
+ end
+ ues_sign sd m add off plen sig
+end
+
+fn gd_jrn_hash j edit uchar 256 dig edit uchar 32 to void
+ dl = len gd_d_ombo
+ for i ulong dl bound 32
+  put sh_dat i get gd_d_ombo i
+ end
+ put sh_dat dl 0
+ off = add dl 1
+ for i ulong 224
+  put sh_dat add off i get j i
+ end
+ sh_all add off 224
+ for i ulong 32
+  put dig i get sh_dig i
+ end
+end
+
+fn gd_jrn_seal_and_write idx ulong j edit uchar 256 to bool
+ dig = new uchar 32 0
+ gd_jrn_hash j dig
+ for i ulong 32
+  put j add 224 i get dig i
+ end
+ ret gd_write_file idx j 256
+end
+
+fn gd_jrn_load_verify idx ulong j edit uchar 256 to int
+ n = gd_read_file idx j 256
+ if eq n -2
+  ret 2
+ end
+ if ne n 256
+  ret -1
+ end
+ if not gd_eq_bytes part j 0 6 gd_m_ombo
+  ret -1
+ end
+ if ne gd_get_u16 j 6 1
+  ret -1
+ end
+ dig = new uchar 32 0
+ gd_jrn_hash j dig
+ if not gd_eq_bytes part j 224 32 dig
+  ret -1
+ end
+ ret 0
+end
+
+fn gd_verify_omgr owner_pk view uchar 32 g view uchar 176 now_s ulong to bool
+ if not gd_eq_bytes part g 0 6 gd_m_omgr
+  ret false
+ end
+ if ne gd_get_u16 g 6 1
+  ret false
+ end
+ if eq gd_get_u64 g 8 0
+  ret false
+ end
+ if eq gd_get_u64 g 16 0
+  ret false
+ end
+ iss = gd_get_u64 g 88
+ exp_s = gd_get_u64 g 96
+ if or lt now_s iss gt now_s exp_s
+  ret false
+ end
+ if ne gd_get_u64 g 104 GD_BASE_LANE
+  ret false
+ end
+ sg = new uchar 64 0
+ for i ulong 64
+  put sg i get g add 112 i
+ end
+ ret gd_verify_dom owner_pk gd_d_omgr part g 0 112 sg
+end
+
+fn gd_verify_ompr owner_pk view uchar 32 droid_pk view uchar 32 cert view uchar 192 to bool
+ if not gd_eq_bytes part cert 0 6 gd_m_ompr
+  ret false
+ end
+ if or ne get cert 6 1 ne get cert 7 0
+  ret false
+ end
+ if not gd_eq_bytes part cert 8 32 droid_pk
+  ret false
+ end
+ if not gd_eq_bytes part cert 40 32 owner_pk
+  ret false
+ end
+ sg = new uchar 64 0
+ for i ulong 64
+  put sg i get cert add 128 i
+ end
+ ret gd_verify_dom owner_pk gd_d_ompr part cert 0 128 sg
+end
+
+fn gd_verify_omsd_buf issuer_pk view uchar 32 buf view uchar 16640 blen ulong now_s ulong to bool
+ if lt blen 256
+  ret false
+ end
+ if not gd_eq_bytes part buf 0 6 gd_m_omsd
+  ret false
+ end
+ if ne hep_envelope_ok gd_get_u16 buf 6 gd_get_u16 buf 8 gd_get_u16 buf 10 1
+  ret false
+ end
+ cnt = gd_get_u16 buf 12
+ if or eq cnt 0 gt cnt 16
+  ret false
+ end
+ body_len = add 64 mul cnt 128
+ if ne blen add body_len 64
+  ret false
+ end
+ iss = gd_get_u64 buf 16
+ exp_s = gd_get_u64 buf 24
+ if or lt now_s iss gt now_s exp_s
+  ret false
+ end
+ if not gd_eq_bytes part buf 32 32 issuer_pk
+  ret false
+ end
+ sg = new uchar 64 0
+ for i ulong 64
+  put sg i get buf add body_len i
+ end
+ put gd_meta 0 exp_s
+ ret gd_verify_dom issuer_pk gd_d_omsd part buf 0 body_len sg
+end
+
+fn gd_verify_omhl_strict iss_pk view uchar 32 dpk view uchar 32 lease view uchar 192 now_s ulong to int
+ if not gd_eq_bytes part lease 0 6 gd_m_omhl
+  ret 61
+ end
+ if or ne get lease 6 1 ne get lease 7 0
+  ret 61
+ end
+ if not gd_eq_bytes part lease 8 32 dpk
+  ret 61
+ end
+ if not gd_eq_bytes part lease 40 32 iss_pk
+  ret 61
+ end
+ iss = gd_get_u64 lease 72
+ exp_s = gd_get_u64 lease 80
+ if or gt iss exp_s gt now_s exp_s
+  ret 62
+ end
+ if ne gd_get_u64 lease 120 0
+  ret 67
+ end
+ if ne gd_get_u64 lease 104 GD_BASE_LANE
+  ret 75
+ end
+ if or ne gd_get_u64 lease 96 GD_BASE_QUOTA_MIB ne gd_get_u64 lease 88 0
+  ret 75
+ end
+ sg = new uchar 64 0
+ for i ulong 64
+  put sg i get lease add 128 i
+ end
+ if not gd_verify_dom iss_pk gd_d_omhl part lease 0 128 sg
+  ret 61
+ end
+ ret 0
+end
+
+fn gd_verify_omcr_strict exit_pk view uchar 32 dpk view uchar 32 rcpt view uchar 176 out_tot edit ulong 1 to int
+ if not gd_eq_bytes part rcpt 0 6 gd_m_omcr
+  ret 61
+ end
+ if or ne get rcpt 6 1 ne get rcpt 7 0
+  ret 61
+ end
+ if not gd_eq_bytes part rcpt 8 32 dpk
+  ret 61
+ end
+ if not gd_eq_bytes part rcpt 40 32 exit_pk
+  ret 61
+ end
+ bin = gd_get_u64 rcpt 72
+ bout = gd_get_u64 rcpt 80
+ tot = gd_get_u64 rcpt 88
+ qcap = gd_get_u64 rcpt 96
+ if or eq bin 0 eq bout 0
+  ret 63
+ end
+ if or ne add bin bout tot le tot bin
+  ret 63
+ end
+ if and gt qcap 0 gt tot qcap
+  ret 63
+ end
+ sg = new uchar 64 0
+ for i ulong 64
+  put sg i get rcpt add 112 i
+ end
+ if not gd_verify_dom exit_pk gd_d_omcr part rcpt 0 112 sg
+  ret 61
+ end
+ put out_tot 0 tot
+ ret 0
+end
+
+fn gd_cmd_pubkey to int
+ sd = new uchar 32 0
+ pk = new uchar 32 0
+ if not gd_arg_hex32 2 sd
+  ret 2
+ end
+ ues_pubkey sd pk
+ if not gd_print_hex_ln pk 32
+  ret 3
+ end
+ ret 0
+end
+
+fn gd_cmd_mint_cert to int
+ rsd = new uchar 32 0
+ rpk = new uchar 32 0
+ dpk = new uchar 32 0
+ cert = new uchar 192 0
+ sg = new uchar 64 0
+ if not gd_arg_hex32 2 rsd
+  ret 2
+ end
+ if not gd_arg_hex32 3 dpk
+  ret 2
+ end
+ ues_pubkey rsd rpk
+ for i ulong 6
+  put cert i get gd_m_ompr i
+ end
+ put cert 6 1
+ put cert 7 0
+ for i ulong 32
+  put cert add 8 i get dpk i
+  put cert add 40 i get rpk i
+ end
+ gd_sign_dom rsd gd_d_ompr part cert 0 128 sg
+ for i ulong 64
+  put cert add 128 i get sg i
+ end
+ if not gd_write_file 4 cert 192
+  ret 3
+ end
+ ret 0
+end
+
+fn gd_mg_fill_keys g edit uchar 176 to bool
+ pk = new uchar 32 0
+ if not gd_arg_hex32 5 pk
+  ret false
+ end
+ for i ulong 32
+  put g add 24 i get pk i
+ end
+ if not gd_arg_hex32 6 pk
+  ret false
+ end
+ for i ulong 32
+  put g add 56 i get pk i
+ end
+ ret true
+end
+
+fn gd_mg_sign_write g edit uchar 176 to int
+ osd = new uchar 32 0
+ sg = new uchar 64 0
+ if not gd_arg_hex32 2 osd
+  ret 2
+ end
+ gd_sign_dom osd gd_d_omgr part g 0 112 sg
+ for i ulong 64
+  put g add 112 i get sg i
+ end
+ if not gd_write_file 10 g 176
+  ret 3
+ end
+ ret 0
+end
+
+fn gd_cmd_mint_grant to int
+ g = new uchar 176 0
+ u_v = new ulong 1 0
+ for i ulong 6
+  put g i get gd_m_omgr i
+ end
+ gd_put_u16 g 6 1
+ if not gd_arg_u64 3 u_v
+  ret 2
+ end
+ gd_put_u64 g 8 get u_v 0
+ if not gd_arg_u64 4 u_v
+  ret 2
+ end
+ gd_put_u64 g 16 get u_v 0
+ if not gd_mg_fill_keys g
+  ret 2
+ end
+ if not gd_arg_u64 7 u_v
+  ret 2
+ end
+ gd_put_u64 g 88 get u_v 0
+ if not gd_arg_u64 8 u_v
+  ret 2
+ end
+ gd_put_u64 g 96 get u_v 0
+ if not gd_arg_u64 9 u_v
+  ret 2
+ end
+ gd_put_u64 g 104 get u_v 0
+ ret gd_mg_sign_write g
+end
+
+fn gd_pack_omen_hdr dst edit uchar * mtype ulong plen ulong to void
+ for i ulong 6
+  put dst i get gd_m_omen i
+ end
+ gd_put_u16 dst 6 1
+ gd_put_u16 dst 8 1
+ gd_put_u16 dst 10 1
+ gd_put_u16 dst 12 mtype
+ gd_put_u16 dst 14 plen
+end
+
+fn gd_init_hold_jrn g view uchar 176 j edit uchar 256 to void
+ for i ulong 256
+  put j i 0
+ end
+ for i ulong 6
+  put j i get gd_m_ombo i
+ end
+ gd_put_u16 j 6 1
+ gd_put_u64 j 8 gd_get_u64 g 8
+ gd_put_u64 j 16 gd_get_u64 g 16
+ gd_put_u64 j 24 GD_ST_HOLD
+ for i ulong 32
+  put j add 32 i get g add 24 i
+  put j add 64 i get g add 56 i
+ end
+end
+
+fn gd_pch_check_prereqs opk view uchar 32 erlm ulong eipk view uchar 32 g view uchar 176 to int
+ dpk = new uchar 32 0
+ cert = new uchar 192 0
+ omsd = new uchar 16640 0
+ now_s = gd_now_s
+ if not gd_verify_omgr opk g now_s
+  ret 61
+ end
+ if ne gd_get_u64 g 8 erlm
+  ret 64
+ end
+ if not gd_eq_bytes part g 56 32 eipk
+  ret 64
+ end
+ for i ulong 32
+  put dpk i get g add 24 i
+ end
+ if ne gd_read_file 6 cert 192 192
+  ret 61
+ end
+ if not gd_verify_ompr opk dpk cert
+  ret 61
+ end
+ olen = gd_read_file 7 omsd 16640
+ if le olen 0
+  ret 61
+ end
+ if not gd_verify_omsd_buf eipk omsd ulong olen now_s
+  ret 62
+ end
+ ret 0
+end
+
+fn gd_pch_emit_req g view uchar 176 to int
+ j = new uchar 256 0
+ req = new uchar 48 0
+ jst = gd_jrn_load_verify 8 j
+ if eq jst -1
+  ret 71
+ end
+ if eq jst 0
+  if ge gd_get_u64 j 24 GD_ST_DISPATCHED
+   ret 72
+  end
+ end
+ gd_init_hold_jrn g j
+ if not gd_jrn_seal_and_write 8 j
+  ret 3
+ end
+ gd_pack_omen_hdr req 1 32
+ for i ulong 32
+  put req add 16 i get g add 24 i
+ end
+ if not gd_print_hex_ln req 48
+  ret 3
+ end
+ ret 0
+end
+
+fn gd_cmd_prepare_chal to int
+ opk = new uchar 32 0
+ eipk = new uchar 32 0
+ g = new uchar 176 0
+ erlm = new ulong 1 0
+ if not gd_arg_hex32 2 opk
+  ret 2
+ end
+ if not gd_arg_u64 3 erlm
+  ret 2
+ end
+ if not gd_arg_hex32 4 eipk
+  ret 2
+ end
+ if ne gd_read_file 5 g 176 176
+  ret 3
+ end
+ rc = gd_pch_check_prereqs opk get erlm 0 eipk g
+ if ne rc 0
+  ret rc
+ end
+ ret gd_pch_emit_req g
+end
+
+fn gd_verify_chal_frame dpk view uchar 32 ipk view uchar 32 frm view uchar 118 omsd_exp ulong to int
+ if not gd_eq_bytes part frm 0 6 gd_m_omen
+  ret 61
+ end
+ if ne hep_envelope_ok gd_get_u16 frm 6 gd_get_u16 frm 8 gd_get_u16 frm 10 1
+  ret 64
+ end
+ if or ne gd_get_u16 frm 12 2 ne gd_get_u16 frm 14 102
+  ret 61
+ end
+ body = new uchar 70 0
+ sg = new uchar 64 0
+ for i ulong 32
+  put body i get dpk i
+ end
+ for i ulong 38
+  put body add 32 i get frm add 16 i
+ end
+ for i ulong 64
+  put sg i get frm add 54 i
+ end
+ if not gd_verify_dom ipk gd_d_chal body sg
+  ret 61
+ end
+ iss = gd_get_u64 frm 38
+ exp_s = gd_get_u64 frm 46
+ if or gt iss exp_s gt iss omsd_exp
+  ret 62
+ end
+ now_s = gd_now_s
+ if gt now_s add exp_s 30
+  ret 62
+ end
+ ret 0
+end
+
+fn gd_pack_sub_frame pay view uchar 2200 plen ulong to ulong
+ hdr = new uchar 16 0
+ gd_pack_omen_hdr hdr 3 plen
+ for i ulong 16
+  put gd_sub_f i get hdr i
+ end
+ for i ulong plen bound 2200
+  put gd_sub_f add 16 i get pay i
+ end
+ ret add 16 plen
+end
+
+fn gd_build_sub_payload sd view uchar 32 frm view uchar 118 wit view uchar 2048 wl ulong esc ulong to ulong
+ dpk = new uchar 32 0
+ pay = new uchar 2200 0
+ sg = new uchar 64 0
+ ues_pubkey sd dpk
+ for i ulong 32
+  put pay i get dpk i
+ end
+ for i ulong 22
+  put pay add 32 i get frm add 16 i
+ end
+ if ne esc 0
+  gd_put_u64 pay 54 HEP_MAX_TURING_UB
+  gd_put_u16 pay 62 1
+ else
+  gd_put_u64 pay 54 0
+  gd_put_u16 pay 62 0
+ end
+ gd_put_u16 pay 64 wl
+ for i ulong wl bound 2048
+  put pay add 66 i get wit i
+ end
+ blen = add 66 wl
+ gd_sign_dom sd gd_d_sub part pay 0 blen sg
+ for i ulong 64
+  put pay add blen i get sg i
+ end
+ ret gd_pack_sub_frame pay add 130 wl
+end
+
+fn gd_ssb_parse_chal idx ulong frm edit uchar 118 to bool
+ hb = new uchar 256 0
+ hn = argread idx hb 0 256
+ if ne hn 236
+  ret false
+ end
+ ret gd_hex_dec hb 118 frm
+end
+
+fn gd_ssb_solve_and_build sd view uchar 32 frm view uchar 118 esc ulong to long
+ nc = new uchar 16 0
+ wit = new uchar 2048 0
+ for i ulong 16
+  put nc i get frm add 16 i
+ end
+ kd = gd_get_u16 frm 32
+ pa = gd_get_u16 frm 34
+ pb = gd_get_u16 frm 36
+ wl = hs_solve_shard kd pa pb nc wit HS_WIT_CAP
+ if or eq wl 0 gt wl HS_WIT_CAP
+  ret -1
+ end
+ if ne hs_verify_shard kd pa pb nc wit wl 1
+  ret -1
+ end
+ ret long gd_build_sub_payload sd frm wit wl esc
+end
+
+fn gd_jrn_matches_grant j view uchar 256 g view uchar 176 to bool
+ if or ne gd_get_u64 j 8 gd_get_u64 g 8 ne gd_get_u64 j 16 gd_get_u64 g 16
+  ret false
+ end
+ if not gd_eq_bytes part j 32 32 part g 24 32
+  ret false
+ end
+ ret gd_eq_bytes part j 64 32 part g 56 32
+end
+
+fn gd_ssb_verify_all sd view uchar 32 frm view uchar 118 j view uchar 256 to int
+ g = new uchar 176 0
+ omsd = new uchar 16640 0
+ dpk = new uchar 32 0
+ ipk = new uchar 32 0
+ if ne gd_read_file 3 g 176 176
+  ret 3
+ end
+ if not gd_jrn_matches_grant j g
+  ret 71
+ end
+ if lt gd_read_file 4 omsd 16640 256
+  ret 3
+ end
+ ues_pubkey sd dpk
+ if not gd_eq_bytes dpk part g 24 32
+  ret 61
+ end
+ for i ulong 32
+  put ipk i get g add 56 i
+ end
+ ret gd_verify_chal_frame dpk ipk frm gd_get_u64 omsd 24
+end
+
+fn gd_cmd_solve_submit to int
+ sd = new uchar 32 0
+ frm = new uchar 118 0
+ j = new uchar 256 0
+ esc = new ulong 1 0
+ if not gd_arg_hex32 2 sd
+  ret 2
+ end
+ if not gd_ssb_parse_chal 5 frm
+  ret 61
+ end
+ if ne gd_jrn_load_verify 6 j 0
+  ret 71
+ end
+ if not gd_arg_u64 7 esc
+  ret 2
+ end
+ if ne gd_get_u64 j 24 GD_ST_HOLD
+  ret 72
+ end
+ rc = gd_ssb_verify_all sd frm j
+ if ne rc 0
+  ret rc
+ end
+ flen = gd_ssb_solve_and_build sd frm get esc 0
+ if le flen 0
+  ret 68
+ end
+ gd_put_u64 j 24 GD_ST_DISPATCHED
+ for i ulong 16
+  put j add 96 i get frm add 16 i
+ end
+ if not gd_jrn_seal_and_write 6 j
+  ret 3
+ end
+ obuf = new uchar 2304 0
+ for i ulong ulong flen bound 2304
+  put obuf i get gd_sub_f i
+ end
+ if not gd_print_hex_ln obuf ulong flen
+  ret 3
+ end
+ ret 0
+end
+
+fn gd_parse_resp_hex idx ulong dst edit uchar 256 out_n edit ulong 1 to bool
+ hb = new uchar 512 0
+ hn = argread idx hb 0 512
+ if or lt hn 80 gt hn 512
+  ret false
+ end
+ if ne and ulong hn 1 0
+  ret false
+ end
+ nb = shr ulong hn 1
+ if not gd_hex_dec hb nb dst
+  ret false
+ end
+ put out_n 0 nb
+ ret true
+end
+
+fn gd_update_jrn_admitted j edit uchar 256 lease view uchar 192 to void
+ dig = new uchar 32 0
+ gd_sha256_bytes lease 192 dig
+ gd_put_u64 j 24 GD_ST_ADMITTED
+ gd_put_u64 j 112 gd_get_u64 lease 104
+ gd_put_u64 j 120 gd_get_u64 lease 96
+ gd_put_u64 j 128 gd_get_u64 lease 88
+ gd_put_u64 j 136 gd_get_u64 lease 72
+ gd_put_u64 j 144 gd_get_u64 lease 80
+ for i ulong 32
+  put j add 160 i get dig i
+ end
+end
+
+fn gd_fsb_check_hdr resp view uchar 256 rlen ulong to int
+ if not gd_eq_bytes part resp 0 6 gd_m_omen
+  ret 61
+ end
+ if ne hep_envelope_ok gd_get_u16 resp 6 gd_get_u16 resp 8 gd_get_u16 resp 10 1
+  ret 64
+ end
+ plen = gd_get_u16 resp 14
+ if or ne gd_get_u16 resp 12 4 ne add 16 plen rlen
+  ret 61
+ end
+ if lt plen 24
+  ret 61
+ end
+ st = gd_get_u16 resp 16
+ if eq st 3
+  ret 66
+ end
+ if eq st 1
+  ret 75
+ end
+ if ne st 0
+  ret int add 60 st
+ end
+ if ne plen 216
+  ret 61
+ end
+ ret 0
+end
+
+fn gd_fsb_verify_lease g view uchar 176 resp view uchar 256 lease edit uchar 192 to int
+ dpk = new uchar 32 0
+ ipk = new uchar 32 0
+ for i ulong 192
+  put lease i get resp add 40 i
+ end
+ for i ulong 32
+  put dpk i get g add 24 i
+  put ipk i get g add 56 i
+ end
+ ret gd_verify_omhl_strict ipk dpk lease gd_now_s
+end
+
+fn gd_cmd_finish_submit to int
+ g = new uchar 176 0
+ resp = new uchar 256 0
+ j = new uchar 256 0
+ rlen = new ulong 1 0
+ lease = new uchar 192 0
+ if ne gd_read_file 2 g 176 176
+  ret 3
+ end
+ if not gd_parse_resp_hex 3 resp rlen
+  ret 61
+ end
+ if ne gd_jrn_load_verify 4 j 0
+  ret 71
+ end
+ if not gd_jrn_matches_grant j g
+  ret 71
+ end
+ if ne gd_get_u64 j 24 GD_ST_DISPATCHED
+  ret 72
+ end
+ hrc = gd_fsb_check_hdr resp get rlen 0
+ if ne hrc 0
+  ret hrc
+ end
+ rc = gd_fsb_verify_lease g resp lease
+ if ne rc 0
+  ret rc
+ end
+ if not gd_write_file 5 lease 192
+  ret 3
+ end
+ gd_update_jrn_admitted j lease
+ if not gd_jrn_seal_and_write 4 j
+  ret 3
+ end
+ w = gd_write_stdout gd_s_ok 3
+ ret 0
+end
+
+fn gd_rcr_apply epk view uchar 32 g view uchar 176 rcpt view uchar 176 j edit uchar 256 to int
+ dpk = new uchar 32 0
+ tot = new ulong 1 0
+ dig = new uchar 32 0
+ for i ulong 32
+  put dpk i get g add 24 i
+ end
+ rc = gd_verify_omcr_strict epk dpk rcpt tot
+ if ne rc 0
+  ret rc
+ end
+ gd_sha256_bytes rcpt 176 dig
+ gd_put_u64 j 24 GD_ST_CONSUMED
+ gd_put_u64 j 152 get tot 0
+ for i ulong 32
+  put j add 192 i get dig i
+ end
+ ret 0
+end
+
+fn gd_cmd_record_omcr to int
+ epk = new uchar 32 0
+ g = new uchar 176 0
+ rcpt = new uchar 176 0
+ j = new uchar 256 0
+ if not gd_arg_hex32 2 epk
+  ret 2
+ end
+ if ne gd_read_file 3 g 176 176
+  ret 3
+ end
+ if ne gd_read_file 4 rcpt 176 176
+  ret 61
+ end
+ if ne gd_jrn_load_verify 5 j 0
+  ret 71
+ end
+ if not gd_jrn_matches_grant j g
+  ret 71
+ end
+ if ne gd_get_u64 j 24 GD_ST_ADMITTED
+  ret 72
+ end
+ rc = gd_rcr_apply epk g rcpt j
+ if ne rc 0
+  ret rc
+ end
+ if not gd_jrn_seal_and_write 5 j
+  ret 3
+ end
+ w = gd_write_stdout gd_s_ok 3
+ ret 0
+end
+
+fn gd_tsv_next_col buf view uchar 32768 pos ulong lim ulong out_end edit ulong 1 to ulong
+ p = pos
+ while lt p lim bound 32768
+  c = get buf p
+  if or eq c 9 or eq c 10 eq c 13
+   break
+  end
+  p = add p 1
+ end
+ put out_end 0 p
+ ret sub p pos
+end
+
+fn gd_tsv_col_u64 buf view uchar 32768 pos ulong ln ulong out_v edit ulong 1 to bool
+ if or eq ln 0 gt ln 32
+  ret false
+ end
+ b = new uchar 32 0
+ for i ulong ln bound 32
+  put b i get buf add pos i
+ end
+ ret gd_parse_u64 b ln out_v
+end
+
+fn gd_tsv_col_eq_hex buf view uchar 32768 pos ulong ln ulong want view uchar * to bool
+ nbytes = len want
+ if ne ln mul nbytes 2
+  ret false
+ end
+ dec = new uchar 32 0
+ hb = new uchar 64 0
+ for i ulong ln bound 64
+  put hb i get buf add pos i
+ end
+ if not gd_hex_dec hb nbytes dec
+  ret false
+ end
+ ret gd_eq_bytes part dec 0 nbytes want
+end
+
+fn gd_skip_eol buf view uchar 32768 pos ulong lim ulong to ulong
+ p = pos
+ while lt p lim bound 32768
+  c = get buf p
+  p = add p 1
+  if eq c 10
+   break
+  end
+ end
+ ret p
+end
+
+fn gd_nonce_row_seen buf view uchar 32768 q0 ulong blen ulong to bool
+ ce = new ulong 1 0
+ v = new ulong 1 0
+ q = q0
+ for k ulong 6
+  lk = gd_tsv_next_col buf q blen ce
+  if not gd_tsv_col_u64 buf q lk v
+   ret false
+  end
+  q = add get ce 0 1
+ end
+ ret eq get v 0 1
+end
+
+fn gd_check_nonce_seen buf view uchar 32768 blen ulong dpk view uchar 32 nc view uchar 16 to bool
+ p = ulong 0
+ ce = new ulong 1 0
+ while lt p blen bound 4096
+  if eq get buf p 35
+   p = gd_skip_eol buf p blen
+   continue
+  end
+  l0 = gd_tsv_next_col buf p blen ce
+  if not gd_tsv_col_eq_hex buf p l0 dpk
+   p = gd_skip_eol buf p blen
+   continue
+  end
+  p1 = add get ce 0 1
+  l1 = gd_tsv_next_col buf p1 blen ce
+  if not gd_tsv_col_eq_hex buf p1 l1 nc
+   p = gd_skip_eol buf p blen
+   continue
+  end
+  if gd_nonce_row_seen buf add get ce 0 1 blen
+   ret true
+  end
+  p = gd_skip_eol buf p blen
+ end
+ ret false
+end
+
+fn gd_check_state_cols buf view uchar 32768 q0 ulong blen ulong lease view uchar 192 to bool
+ ce = new ulong 1 0
+ vs = new ulong 6 0
+ v = new ulong 1 0
+ q = q0
+ for k ulong 6
+  lk = gd_tsv_next_col buf q blen ce
+  if not gd_tsv_col_u64 buf q lk v
+   ret false
+  end
+  put vs k get v 0
+  q = add get ce 0 1
+ end
+ if or ne get vs 0 GD_BASE_LANE ne get vs 1 0
+  ret false
+ end
+ if or ne get vs 2 0 ne get vs 3 0
+  ret false
+ end
+ ret and eq get vs 4 gd_get_u64 lease 72 eq get vs 5 gd_get_u64 lease 80
+end
+
+fn gd_check_state_row buf view uchar 32768 blen ulong dpk view uchar 32 lease view uchar 192 to bool
+ p = ulong 0
+ ce = new ulong 1 0
+ matches = ulong 0
+ while lt p blen bound 4096
+  if eq get buf p 35
+   p = gd_skip_eol buf p blen
+   continue
+  end
+  l0 = gd_tsv_next_col buf p blen ce
+  if not gd_tsv_col_eq_hex buf p l0 dpk
+   p = gd_skip_eol buf p blen
+   continue
+  end
+  if not gd_check_state_cols buf add get ce 0 1 blen lease
+   ret false
+  end
+  matches = add matches 1
+  p = gd_skip_eol buf p blen
+ end
+ ret eq matches 1
+end
+
+fn gd_rcv_check_issuer dpk view uchar 32 nc view uchar 16 lease view uchar 192 to int
+ tsv = new uchar 32768 0
+ slen = gd_read_file 3 tsv 32768
+ if le slen 0
+  ret 3
+ end
+ if not gd_check_state_row tsv ulong slen dpk lease
+  ret 73
+ end
+ nlen = gd_read_file 4 tsv 32768
+ if le nlen 0
+  ret 3
+ end
+ if not gd_check_nonce_seen tsv ulong nlen dpk nc
+  ret 74
+ end
+ ret 0
+end
+
+fn gd_rcv_verify_all g view uchar 176 lease view uchar 192 j view uchar 256 to int
+ dpk = new uchar 32 0
+ ipk = new uchar 32 0
+ nc = new uchar 16 0
+ for i ulong 32
+  put dpk i get g add 24 i
+  put ipk i get g add 56 i
+ end
+ for i ulong 16
+  put nc i get j add 96 i
+ end
+ rc = gd_verify_omhl_strict ipk dpk lease gd_now_s
+ if ne rc 0
+  ret rc
+ end
+ ret gd_rcv_check_issuer dpk nc lease
+end
+
+fn gd_cmd_recover_dispatched to int
+ g = new uchar 176 0
+ lease = new uchar 192 0
+ j = new uchar 256 0
+ if ne gd_read_file 2 g 176 176
+  ret 3
+ end
+ if ne gd_read_file 5 lease 192 192
+  ret 61
+ end
+ if ne gd_jrn_load_verify 6 j 0
+  ret 71
+ end
+ if not gd_jrn_matches_grant j g
+  ret 71
+ end
+ if ne gd_get_u64 j 24 GD_ST_DISPATCHED
+  ret 72
+ end
+ rc = gd_rcv_verify_all g lease j
+ if ne rc 0
+  ret rc
+ end
+ gd_update_jrn_admitted j lease
+ if not gd_jrn_seal_and_write 6 j
+  ret 3
+ end
+ w = gd_write_stdout gd_s_ok 3
+ ret 0
+end
+
+fn gd_cmd_check_omhl to int
+ ipk = new uchar 32 0
+ dpk = new uchar 32 0
+ lease = new uchar 192 0
+ if not gd_arg_hex32 2 ipk
+  ret 2
+ end
+ if not gd_arg_hex32 3 dpk
+  ret 2
+ end
+ if ne gd_read_file 4 lease 192 192
+  ret 61
+ end
+ rc = gd_verify_omhl_strict ipk dpk lease gd_now_s
+ if ne rc 0
+  ret rc
+ end
+ w = gd_write_stdout gd_s_ok 3
+ ret 0
+end
+
+fn main to int
+ if gd_arg_eq 1 gd_c_pub
+  ret gd_cmd_pubkey
+ end
+ if gd_arg_eq 1 gd_c_mct
+  ret gd_cmd_mint_cert
+ end
+ if gd_arg_eq 1 gd_c_mgr
+  ret gd_cmd_mint_grant
+ end
+ if gd_arg_eq 1 gd_c_pch
+  ret gd_cmd_prepare_chal
+ end
+ if gd_arg_eq 1 gd_c_ssb
+  ret gd_cmd_solve_submit
+ end
+ if gd_arg_eq 1 gd_c_fsb
+  ret gd_cmd_finish_submit
+ end
+ if gd_arg_eq 1 gd_c_rcr
+  ret gd_cmd_record_omcr
+ end
+ if gd_arg_eq 1 gd_c_rcv
+  ret gd_cmd_recover_dispatched
+ end
+ if gd_arg_eq 1 gd_c_chk
+  ret gd_cmd_check_omhl
+ end
+ ret 2
+end

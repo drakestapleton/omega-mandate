@@ -1,0 +1,301 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note src/gate_d/omen_linux_tcp.om
+note Pure-OM-2 Linux AArch64 Native Binary OMEN01 TCP Transceiver (pinned omc-linux).
+note Identical stdin/stdout contract to omen_mac_tcp.om (zero C, zero nc, zero Python).
+note Stdin line 1: "<ipv4> <port> <mode>\n" (mode: 0=normal, 1=drop-reply exit 70, 2=tamper-chal nonce byte)
+note Stdin line 2: "<req_frame_hex>\n" -> Stdout: "<resp_frame_hex>\n"
+
+text ol_hex "0123456789abcdef"
+
+global ol_sa uchar 16
+global ol_line uchar 8192
+global ol_hdr uchar 128
+global ol_bin uchar 4096
+
+fn ol_nib c uchar to int
+ if and ge c 48 le c 57
+  ret int sub c 48
+ end
+ if and ge c 97 le c 102
+  ret int add 10 sub c 97
+ end
+ if and ge c 65 le c 70
+  ret int add 10 sub c 65
+ end
+ ret -1
+end
+
+fn ol_parse_ip sp ulong out_ip edit ulong 1 to bool
+ ip = ulong 0
+ oct = ulong 0
+ parts = ulong 0
+ digits = ulong 0
+ for i ulong sp bound 32
+  c = get ol_hdr i
+  if eq c 46
+   if or eq digits 0 gt oct 255
+    ret false
+   end
+   ip = or shl ip 8 oct
+   oct = 0
+   digits = 0
+   parts = add parts 1
+  else
+   if or lt c 48 gt c 57
+    ret false
+   end
+   oct = add mul oct 10 ulong sub c 48
+   digits = add digits 1
+   if gt oct 255
+    ret false
+   end
+  end
+ end
+ if or ne parts 3 eq digits 0
+  ret false
+ end
+ put out_ip 0 or shl ip 8 oct
+ ret true
+end
+
+fn ol_parse_u64 st ulong en ulong out_v edit ulong 1 to bool
+ if ge st en
+  ret false
+ end
+ v = ulong 0
+ ln = sub en st
+ for i ulong ln bound 16
+  c = get ol_hdr add st i
+  if or lt c 48 gt c 57
+   ret false
+  end
+  v = add mul v 10 ulong sub c 48
+ end
+ put out_v 0 v
+ ret true
+end
+
+fn ol_parse_hdr n ulong cfg edit ulong 3 to bool
+ sp1 = ulong 0
+ while lt sp1 n bound 128
+  if eq get ol_hdr sp1 32
+   break
+  end
+  sp1 = add sp1 1
+ end
+ if or eq sp1 0 ge add sp1 1 n
+  ret false
+ end
+ sp2 = add sp1 1
+ while lt sp2 n bound 128
+  if eq get ol_hdr sp2 32
+   break
+  end
+  sp2 = add sp2 1
+ end
+ if or le sp2 add sp1 1 ge add sp2 1 n
+  ret false
+ end
+ ip_o = new ulong 1 0
+ pt_o = new ulong 1 0
+ md_o = new ulong 1 0
+ if not ol_parse_ip sp1 ip_o
+  ret false
+ end
+ if not ol_parse_u64 add sp1 1 sp2 pt_o
+  ret false
+ end
+ if not ol_parse_u64 add sp2 1 n md_o
+  ret false
+ end
+ if eq get pt_o 0 0
+  ret false
+ end
+ put cfg 0 get ip_o 0
+ put cfg 1 get pt_o 0
+ put cfg 2 get md_o 0
+ ret true
+end
+
+fn ol_fill_sa ipv4 ulong port ulong to void
+ for i ulong 16
+  put ol_sa i 0
+ end
+ put ol_sa 0 2
+ put ol_sa 1 0
+ put ol_sa 2 uchar and shr port 8 255
+ put ol_sa 3 uchar and port 255
+ put ol_sa 4 uchar and shr ipv4 24 255
+ put ol_sa 5 uchar and shr ipv4 16 255
+ put ol_sa 6 uchar and shr ipv4 8 255
+ put ol_sa 7 uchar and ipv4 255
+end
+
+fn ol_read_line fd int to long
+ used = ulong 0
+ ch = new uchar 1 0
+ while lt used 8190 bound 8192
+  k = read fd ch 0 1
+  if eq k -4
+   continue
+  end
+  if le k 0
+   break
+  end
+  b = get ch 0
+  if eq b 10
+   ret long used
+  end
+  if ne b 13
+   put ol_line used b
+   used = add used 1
+  end
+ end
+ if eq used 0
+  ret -1
+ end
+ ret long used
+end
+
+fn ol_write_bin fd int n ulong to bool
+ sent = ulong 0
+ while lt sent n bound 4096
+  k = write fd ol_bin sent sub n sent
+  if eq k -4
+   continue
+  end
+  if le k 0
+   ret false
+  end
+  sent = add sent ulong k
+ end
+ ret eq sent n
+end
+
+fn ol_write_line fd int n ulong to bool
+ sent = ulong 0
+ while lt sent n bound 8192
+  k = write fd ol_line sent sub n sent
+  if eq k -4
+   continue
+  end
+  if le k 0
+   ret false
+  end
+  sent = add sent ulong k
+ end
+ ret eq sent n
+end
+
+fn ol_read_exact fd int off ulong need ulong to bool
+ got = ulong 0
+ while lt got need bound 4096
+  k = read fd ol_bin add off got sub need got
+  if eq k -4
+   continue
+  end
+  if le k 0
+   ret false
+  end
+  got = add got ulong k
+ end
+ ret eq got need
+end
+
+fn ol_hex_to_bin hlen ulong to long
+ if or eq hlen 0 ne and hlen 1 0
+  ret -1
+ end
+ nb = shr hlen 1
+ if gt nb 4096
+  ret -1
+ end
+ for i ulong nb bound 4096
+  hi = ol_nib get ol_line mul i 2
+  lo = ol_nib get ol_line add mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret -1
+  end
+  put ol_bin i uchar or shl uint hi 4 uint lo
+ end
+ ret long nb
+end
+
+fn ol_bin_to_hex nb ulong to void
+ for i ulong nb bound 4096
+  v = ulong get ol_bin i
+  put ol_line mul i 2 get ol_hex shr v 4
+  put ol_line add mul i 2 1 get ol_hex and v 15
+ end
+ put ol_line mul nb 2 10
+end
+
+fn ol_exchange fd int req_len ulong out_rlen edit ulong 1 to int
+ if not ol_write_bin fd req_len
+  ret 22
+ end
+ if not ol_read_exact fd 0 16
+  ret 23
+ end
+ plen = or ulong get ol_bin 14 shl ulong get ol_bin 15 8
+ if gt plen 2304
+  ret 24
+ end
+ if gt plen 0
+  if not ol_read_exact fd 16 plen
+   ret 25
+  end
+ end
+ put out_rlen 0 add 16 plen
+ ret 0
+end
+
+fn main to int
+ hn = ol_read_line 0
+ if or le hn 0 gt hn 120
+  ret 2
+ end
+ for i ulong ulong hn bound 128
+  put ol_hdr i get ol_line i
+ end
+ cfg = new ulong 3 0
+ if not ol_parse_hdr ulong hn cfg
+  ret 2
+ end
+ rn = ol_read_line 0
+ if le rn 0
+  ret 3
+ end
+ req_len = ol_hex_to_bin ulong rn
+ if lt req_len 16
+  ret 4
+ end
+ fd = socknew 2 1 0
+ if lt fd 0
+  ret 20
+ end
+ ol_fill_sa get cfg 0 get cfg 1
+ cr = connect int fd ol_sa 0 16
+ if ne cr 0
+  c0 = fclose int fd
+  ret 21
+ end
+ rlen = new ulong 1 0
+ rc = ol_exchange int fd ulong req_len rlen
+ c1 = fclose int fd
+ if ne rc 0
+  ret rc
+ end
+ mode = get cfg 2
+ if eq mode 1
+  ret 70
+ end
+ if and eq mode 2 gt get rlen 0 16
+  put ol_bin 16 xor get ol_bin 16 uchar 1
+ end
+ ol_bin_to_hex get rlen 0
+ if not ol_write_line 1 add mul get rlen 0 2 1
+  ret 26
+ end
+ ret 0
+end
