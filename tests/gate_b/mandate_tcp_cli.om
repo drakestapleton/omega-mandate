@@ -1,0 +1,372 @@
+note Omega Mandate Gate B: Pure-OM-2 Linux TCP & Ed25519 CLI Tool (zero Python/curl/nc).
+note Subcommands:
+note   pubkey <seed64>
+note   mint-cert <owner_seed64> <droid_pub64> <role> <host_id> <gen> <issued> <expires> <rev_epoch>
+note   sign-chal <droid_seed64> <cert336> <chal64> <terms64> <host_id> <role>
+note   verify-wt <wt_hex368> <wit_pub64> <exp_status> <exp_obs_seq>
+note   verify-bg <bg_hex320> <bg_pub64> <exp_status> <exp_spent> <exp_unres>
+note   verify-pc <pc_hex288> <prov_pub64>
+note   verify-rcpt <rcpt_hex320> <prov_pub64> <exp_status>
+note   send <ipv4> <port>   (reads 1 line from stdin, sends over TCP, writes 1 reply line to stdout)
+
+text tc_c_pub "pubkey"
+text tc_c_mint "mint-cert"
+text tc_c_sign "sign-chal"
+text tc_c_srev "sign-rev"
+text tc_c_vwt "verify-wt"
+text tc_c_vbg "verify-bg"
+text tc_c_vpc "verify-pc"
+text tc_c_vrc "verify-rcpt"
+text tc_c_snd "send"
+text tc_dom_wt "OMWT01-WIT-V1"
+text tc_dom_bg "OMBG01-BUDGET-V1"
+text tc_dom_pc "OMPC01-CHAL-V1"
+text tc_dom_rc "OMRCPT01-LIVE-V1"
+text tc_dom_rv "OMREV01-V1"
+text tc_ok_str "OK\n"
+text tc_nl "\n"
+
+fn tc_arg_eq idx ulong lit view uchar * to bool
+ b = new uchar 64 0
+ n = argread idx b 0 64
+ if ne n long len lit
+  ret false
+ end
+ for i ulong len lit bound 64
+  if ne get b i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn tc_arg_u64 idx ulong out_v edit ulong 1 to bool
+ b = new uchar 32 0
+ n = argread idx b 0 32
+ if le n 0
+  ret false
+ end
+ ret gb_parse_u64 b 0 ulong n out_v
+end
+
+fn tc_arg_hex idx ulong nbytes ulong dst edit uchar * to bool
+ b = new uchar 512 0
+ n = argread idx b 0 512
+ if ne n long mul nbytes 2
+  ret false
+ end
+ ret gb_hex_dec b 0 nbytes dst
+end
+
+fn tc_print_hex buf view uchar * n ulong to void
+ hx = new uchar 512 0
+ gb_hex_enc buf n hx
+ put hx mul n 2 10
+ w = write 1 hx 0 add mul n 2 1
+end
+
+fn tc_do_pubkey to int
+ sd = new uchar 32 0
+ if not tc_arg_hex 2 32 sd
+  ret 2
+ end
+ pk = new uchar 32 0
+ ues_pubkey sd pk
+ tc_print_hex pk 32
+ ret 0
+end
+
+fn tc_do_mint to int
+ osd = new uchar 32 0
+ dpk = new uchar 32 0
+ u0 = new ulong 1 0
+ u1 = new ulong 1 0
+ u2 = new ulong 1 0
+ u3 = new ulong 1 0
+ u4 = new ulong 1 0
+ u5 = new ulong 1 0
+ ok1 = and tc_arg_hex 2 32 osd tc_arg_hex 3 32 dpk
+ ok2 = and tc_arg_u64 4 u0 and tc_arg_u64 5 u1 tc_arg_u64 6 u2
+ ok3 = and tc_arg_u64 7 u3 and tc_arg_u64 8 u4 tc_arg_u64 9 u5
+ if not and ok1 and ok2 ok3
+  ret 2
+ end
+ gid = new uchar 16 0
+ for i ulong 16
+  put gid i uchar add 1 i
+ end
+ meta = new ulong 6 0
+ put meta 0 get u0 0
+ put meta 1 get u1 0
+ put meta 2 get u2 0
+ put meta 3 get u3 0
+ put meta 4 get u4 0
+ put meta 5 get u5 0
+ cert = new uchar 168 0
+ id_build_cert_hdr dpk gid meta cert
+ id_sign_cert osd cert
+ tc_print_hex cert 168
+ ret 0
+end
+
+fn tc_do_sign to int
+ dsd = new uchar 32 0
+ cert = new uchar 168 0
+ chal = new uchar 32 0
+ terms = new uchar 32 0
+ u_h = new ulong 1 0
+ u_r = new ulong 1 0
+ ok1 = and tc_arg_hex 2 32 dsd tc_arg_hex 3 168 cert
+ ok2 = and tc_arg_hex 4 32 chal tc_arg_hex 5 32 terms
+ ok3 = and tc_arg_u64 6 u_h tc_arg_u64 7 u_r
+ if not and ok1 and ok2 ok3
+  ret 2
+ end
+ meta = new ulong 2 0
+ put meta 0 get u_h 0
+ put meta 1 get u_r 0
+ resp = new uchar 152 0
+ id_sign_chal dsd cert chal terms meta resp
+ tc_print_hex resp 152
+ ret 0
+end
+
+fn tc_do_vwt to int
+ rec = new uchar 184 0
+ pub = new uchar 32 0
+ u_st = new ulong 1 0
+ u_sq = new ulong 1 0
+ if not and tc_arg_hex 2 184 rec and tc_arg_hex 3 32 pub and tc_arg_u64 4 u_st tc_arg_u64 5 u_sq
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 13
+  put msg i get tc_dom_wt i
+ end
+ put msg 13 0
+ for i ulong 120
+  put msg add 14 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 120 i
+ end
+ if ne edverify pub msg 134 sig 0 1
+  ret 61
+ end
+ st = gb_rd_u64_le rec 104
+ osq = gb_rd_u64_le rec 112
+ if or ne st get u_st 0 ne osq get u_sq 0
+  ret 62
+ end
+ w = write 1 tc_ok_str 0 3
+ ret 0
+end
+
+fn tc_vbg_sig rec view uchar 160 pub view uchar 32 to bool
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get tc_dom_bg i
+ end
+ put msg 16 0
+ for i ulong 96
+  put msg add 17 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 96 i
+ end
+ ret eq edverify pub msg 113 sig 0 1
+end
+
+fn tc_do_vbg to int
+ rec = new uchar 160 0
+ pub = new uchar 32 0
+ u_st = new ulong 1 0
+ u_sp = new ulong 1 0
+ u_un = new ulong 1 0
+ if not tc_arg_hex 2 160 rec
+  ret 2
+ end
+ if not tc_arg_hex 3 32 pub
+  ret 2
+ end
+ if not tc_arg_u64 4 u_st
+  ret 2
+ end
+ if not tc_arg_u64 5 u_sp
+  ret 2
+ end
+ if not tc_arg_u64 6 u_un
+  ret 2
+ end
+ if not tc_vbg_sig rec pub
+  ret 61
+ end
+ if ne gb_rd_u64_le rec 8 get u_st 0
+  ret 62
+ end
+ if ne gb_rd_u64_le rec 24 get u_sp 0
+  ret 62
+ end
+ if ne gb_rd_u64_le rec 32 get u_un 0
+  ret 62
+ end
+ w = write 1 tc_ok_str 0 3
+ ret 0
+end
+
+fn tc_do_vpc to int
+ rec = new uchar 144 0
+ pub = new uchar 32 0
+ if not and tc_arg_hex 2 144 rec tc_arg_hex 3 32 pub
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 14
+  put msg i get tc_dom_pc i
+ end
+ put msg 14 0
+ for i ulong 80
+  put msg add 15 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 80 i
+ end
+ if ne edverify pub msg 95 sig 0 1
+  ret 61
+ end
+ w = write 1 tc_ok_str 0 3
+ ret 0
+end
+
+fn tc_do_vrc to int
+ rec = new uchar 160 0
+ pub = new uchar 32 0
+ u_st = new ulong 1 0
+ if not and tc_arg_hex 2 160 rec and tc_arg_hex 3 32 pub tc_arg_u64 4 u_st
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get tc_dom_rc i
+ end
+ put msg 16 0
+ for i ulong 96
+  put msg add 17 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 96 i
+ end
+ if ne edverify pub msg 113 sig 0 1
+  ret 61
+ end
+ st = or ulong get rec 10 shl ulong get rec 11 8
+ if ne st get u_st 0
+  ret 62
+ end
+ w = write 1 tc_ok_str 0 3
+ ret 0
+end
+
+fn tc_parse_addr cfg edit ulong 2 to bool
+ b = new uchar 64 0
+ u0 = new ulong 1 0
+ n1 = argread 2 b 0 64
+ if or le n1 0 not gb_parse_ipv4 b ulong n1 u0
+  ret false
+ end
+ put cfg 0 get u0 0
+ n2 = argread 3 b 0 32
+ if or le n2 0 not gb_parse_u64 b 0 ulong n2 u0
+  ret false
+ end
+ put cfg 1 get u0 0
+ ret true
+end
+
+fn tc_do_send to int
+ cfg = new ulong 2 0
+ if not tc_parse_addr cfg
+  ret 2
+ end
+ line = new uchar 2048 0
+ n = gb_read_line 0 line 2046
+ if le n 0
+  ret 3
+ end
+ put line ulong n 10
+ fd = gb_tcp_connect get cfg 0 get cfg 1
+ if lt fd 0
+  ret 20
+ end
+ if not gb_write_all int fd line add ulong n 1
+  c0 = fclose int fd
+  ret 21
+ end
+ rn = gb_read_line int fd line 2046
+ c1 = fclose int fd
+ if le rn 0
+  ret 22
+ end
+ put line ulong rn 10
+ w = write 1 line 0 add ulong rn 1
+ ret 0
+end
+
+fn tc_do_sign_rev to int
+ osd = new uchar 32 0
+ u_rv = new ulong 1 0
+ if not and tc_arg_hex 2 32 osd tc_arg_u64 3 u_rv
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 10
+  put msg i get tc_dom_rv i
+ end
+ put msg 10 0
+ rev = get u_rv 0
+ for i ulong 8
+  put msg add 11 i uchar and shr rev mul i 8 255
+ end
+ ues_sign osd msg 19 sig
+ tc_print_hex sig 64
+ ret 0
+end
+
+fn main to int
+ if lt argcnt 2
+  ret 2
+ end
+ if tc_arg_eq 1 tc_c_pub
+  ret tc_do_pubkey
+ end
+ if tc_arg_eq 1 tc_c_mint
+  ret tc_do_mint
+ end
+ if tc_arg_eq 1 tc_c_sign
+  ret tc_do_sign
+ end
+ if tc_arg_eq 1 tc_c_srev
+  ret tc_do_sign_rev
+ end
+ if tc_arg_eq 1 tc_c_vwt
+  ret tc_do_vwt
+ end
+ if tc_arg_eq 1 tc_c_vbg
+  ret tc_do_vbg
+ end
+ if tc_arg_eq 1 tc_c_vpc
+  ret tc_do_vpc
+ end
+ if tc_arg_eq 1 tc_c_vrc
+  ret tc_do_vrc
+ end
+ if tc_arg_eq 1 tc_c_snd
+  ret tc_do_send
+ end
+ ret 2
+end

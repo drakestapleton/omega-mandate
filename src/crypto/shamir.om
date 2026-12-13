@@ -1,0 +1,452 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/crypto/shamir.om: Pure Seeded OM-2 constant-time GF(2^8) Shamir k-of-n threshold secret
+note sharing (AES polynomial 0x11b) with domain-separated SHA-256 share & root commitments,
+note revocation epoch binding, and explicit zeroization + cpufence.
+note Composes after src/crypto/sha2_hmac.om.
+note Library unit: no om2 header, no main, no mutable globals. Prefix: sss_*.
+note
+note Share wire layout (OMSS01, SSS_SHARE_SZ = 148 bytes):
+note   [0..6)   magic "OMSS01"
+note   [6]      version = 1
+note   [7]      k (threshold, 2..16)
+note   [8]      n (total shares, k..16)
+note   [9]      x (share coordinate, 1..n)
+note   [10]     slen (secret byte length, 1..64)
+note   [11]     flags = 0
+note   [12..20) epoch (u64 LE — recovery/revocation epoch)
+note   [20..52) root_commit = SHA-256("OMSS01-ROOT" || k || n || slen || epoch_le8 || secret[0..slen))
+note   [52..84) share_commit = SHA-256("OMSS01-SHARE" || hdr[0..52) || y[0..slen))
+note   [84..148) y[0..64) (share bytes 0..slen, zero-padded slen..64)
+
+const SSS_SHARE_SZ ulong 148
+const SSS_MAX_N ulong 16
+const SSS_MAX_SLEN ulong 64
+const SSS_VER ulong 1
+
+const SSS_RC_OK ulong 0
+const SSS_RC_BAD_PARAM ulong 1
+const SSS_RC_INSUFFICIENT ulong 2
+const SSS_RC_DUP_X ulong 3
+const SSS_RC_BAD_COMMIT ulong 4
+const SSS_RC_MISMATCH ulong 5
+const SSS_RC_BAD_ROOT ulong 6
+const SSS_RC_REVOKED_EPOCH ulong 7
+const SSS_RC_RNG_FAIL ulong 8
+
+text sss_magic "OMSS01"
+text sss_dom_root "OMSS01-ROOT"
+text sss_dom_share "OMSS01-SHARE"
+
+note ---- Constant-Time Helpers & GF(2^8) Arithmetic (poly 0x11b) ----
+
+fn sss_wipe buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn sss_ct_eq a view uchar * b view uchar * n ulong to bool
+  d = ulong 0
+  for i ulong n
+    d = or d xor ulong get a i ulong get b i
+  end
+  ret eq d 0
+end
+
+note Constant-time GF(2^8) multiplication mod x^8 + x^4 + x^3 + x + 1 (0x11b).
+fn sss_gf_mul a ulong b ulong to ulong
+  p = ulong 0
+  aa = and a 255
+  bb = and b 255
+  for i ulong 8
+    m = sub 0 and bb 1
+    p = xor p and aa m
+    hi = sub 0 and shr aa 7 1
+    aa = and xor shl aa 1 and 27 hi 255
+    bb = shr bb 1
+  end
+  ret p
+end
+
+fn sss_gf_sq a ulong to ulong
+  ret sss_gf_mul a a
+end
+
+note Constant-time GF(2^8) multiplicative inverse via a^254 (returns 0 for a=0).
+fn sss_gf_inv a ulong to ulong
+  a2 = sss_gf_sq a
+  a4 = sss_gf_sq a2
+  a8 = sss_gf_sq a4
+  a16 = sss_gf_sq a8
+  a32 = sss_gf_sq a16
+  a64 = sss_gf_sq a32
+  a128 = sss_gf_sq a64
+  r = sss_gf_mul a2 a4
+  r = sss_gf_mul r a8
+  r = sss_gf_mul r a16
+  r = sss_gf_mul r a32
+  r = sss_gf_mul r a64
+  ret sss_gf_mul r a128
+end
+
+fn sss_put_u64 dst edit uchar * pos ulong v ulong to void
+  for i ulong 8
+    put dst add pos i uchar and shr v mul i 8 255
+  end
+end
+
+fn sss_get_u64 src view uchar * pos ulong to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get src add pos i mul i 8
+  end
+  ret v
+end
+
+note ---- Commitments ----
+
+fn sss_root_commit meta view ulong 4 secret view uchar * slen ulong digest edit uchar 32 to void
+  c = new ulong 40 0
+  hdr = new uchar 11 0
+  put hdr 0 uchar get meta 0
+  put hdr 1 uchar get meta 1
+  put hdr 2 uchar slen
+  sss_put_u64 hdr 3 get meta 2
+  sha256_init c
+  sha256_update c sss_dom_root
+  sha256_update c hdr
+  sha256_update c part secret 0 slen
+  sha256_final c digest
+  for i ulong 40
+    put c i 0
+  end
+  cpufence
+end
+
+fn sss_share_commit sh view uchar 148 slen ulong digest edit uchar 32 to void
+  c = new ulong 40 0
+  sha256_init c
+  sha256_update c sss_dom_share
+  sha256_update c part sh 0 52
+  sha256_update c part sh 84 slen
+  sha256_final c digest
+  for i ulong 40
+    put c i 0
+  end
+  cpufence
+end
+
+note ---- Polynomial Evaluation & Splitting ----
+
+note Horner evaluation of degree (k-1) polynomial at x: c0 + c1*x + ... + c_{k-1}*x^{k-1}.
+fn sss_eval_byte s0 ulong coeffs view uchar 1024 cbase ulong k ulong x ulong to uchar
+  acc = ulong 0
+  j = sub k 1
+  while gt j 0 bound 16
+    ci = ulong get coeffs add cbase sub j 1
+    acc = sss_gf_mul xor acc ci x
+    j = sub j 1
+  end
+  ret uchar xor acc s0
+end
+
+fn sss_fill_hdr meta view ulong 4 slen ulong rc view uchar 32 sh edit uchar 148 to void
+  for i ulong SSS_SHARE_SZ
+    put sh i 0
+  end
+  for i ulong 6
+    put sh i get sss_magic i
+  end
+  put sh 6 uchar SSS_VER
+  put sh 7 uchar get meta 0
+  put sh 8 uchar get meta 1
+  put sh 9 uchar get meta 3
+  put sh 10 uchar slen
+  put sh 11 0
+  sss_put_u64 sh 12 get meta 2
+  for i ulong 32
+    put sh add 20 i get rc i
+  end
+end
+
+fn sss_fill_share meta view ulong 4 secret view uchar * coeffs view uchar 1024 sh edit uchar 148 to void
+  slen = len secret
+  rc = new uchar 32 0
+  sc = new uchar 32 0
+  sss_root_commit meta secret slen rc
+  sss_fill_hdr meta slen rc sh
+  k = get meta 0
+  km1 = sub k 1
+  x = get meta 3
+  for b ulong slen
+    y = sss_eval_byte ulong get secret b coeffs mul b km1 k x
+    put sh add 84 b y
+  end
+  sss_share_commit sh slen sc
+  for i ulong 32
+    put sh add 52 i get sc i
+  end
+  sss_wipe rc 32
+  sss_wipe sc 32
+end
+
+fn sss_store_share dst edit uchar * idx ulong sh view uchar 148 to void
+  off = mul idx SSS_SHARE_SZ
+  for j ulong SSS_SHARE_SZ
+    put dst add off j get sh j
+  end
+end
+
+note Split secret into n shares (threshold k) using caller-supplied random coeffs ((k-1)*slen bytes).
+note cfg = [k, n, epoch]. shares_out must have len >= n * SSS_SHARE_SZ.
+fn sss_split_seeded cfg view ulong 3 secret view uchar * coeffs view uchar 1024 shares_out edit uchar * to ulong
+  k = get cfg 0
+  n = get cfg 1
+  slen = len secret
+  if or lt k 2 gt k SSS_MAX_N
+    ret SSS_RC_BAD_PARAM
+  end
+  if or lt n k gt n SSS_MAX_N
+    ret SSS_RC_BAD_PARAM
+  end
+  if or lt slen 1 gt slen SSS_MAX_SLEN
+    ret SSS_RC_BAD_PARAM
+  end
+  if lt len shares_out mul n SSS_SHARE_SZ
+    ret SSS_RC_BAD_PARAM
+  end
+  meta = new ulong 4 0
+  sh = new uchar 148 0
+  put meta 0 k
+  put meta 1 n
+  put meta 2 get cfg 2
+  for i ulong n
+    put meta 3 add i 1
+    sss_fill_share meta secret coeffs sh
+    sss_store_share shares_out i sh
+  end
+  sss_wipe sh 148
+  ret SSS_RC_OK
+end
+
+note Production split using Linux getrandom(2) CSPRNG for polynomial coefficients.
+fn sss_split cfg view ulong 3 secret view uchar * shares_out edit uchar * to ulong
+  k = get cfg 0
+  n = get cfg 1
+  slen = len secret
+  if or lt k 2 gt k SSS_MAX_N
+    ret SSS_RC_BAD_PARAM
+  end
+  if or lt n k gt n SSS_MAX_N
+    ret SSS_RC_BAD_PARAM
+  end
+  if or lt slen 1 gt slen SSS_MAX_SLEN
+    ret SSS_RC_BAD_PARAM
+  end
+  need = mul sub k 1 slen
+  coeffs = new uchar 1024 0
+  got = ulong 0
+  while lt got need bound 64
+    r = random coeffs got sub need got 0
+    if le r 0
+      sss_wipe coeffs 1024
+      ret SSS_RC_RNG_FAIL
+    end
+    got = add got ulong r
+  end
+  rc = sss_split_seeded cfg secret coeffs shares_out
+  sss_wipe coeffs 1024
+  ret rc
+end
+
+note ---- Share Verification & Lagrange Reconstruction ----
+
+fn sss_verify_share sh view uchar 148 to ulong
+  if not sss_ct_eq sh sss_magic 6
+    ret SSS_RC_BAD_COMMIT
+  end
+  if ne ulong get sh 6 SSS_VER
+    ret SSS_RC_BAD_COMMIT
+  end
+  k = ulong get sh 7
+  n = ulong get sh 8
+  x = ulong get sh 9
+  slen = ulong get sh 10
+  if or lt k 2 gt k SSS_MAX_N
+    ret SSS_RC_BAD_COMMIT
+  end
+  if or lt n k gt n SSS_MAX_N
+    ret SSS_RC_BAD_COMMIT
+  end
+  if or lt x 1 gt x n
+    ret SSS_RC_BAD_COMMIT
+  end
+  if or lt slen 1 gt slen SSS_MAX_SLEN
+    ret SSS_RC_BAD_COMMIT
+  end
+  if ne ulong get sh 11 0
+    ret SSS_RC_BAD_COMMIT
+  end
+  exp = new uchar 32 0
+  sss_share_commit sh slen exp
+  ok = sss_ct_eq part sh 52 32 exp 32
+  sss_wipe exp 32
+  if not ok
+    ret SSS_RC_BAD_COMMIT
+  end
+  ret SSS_RC_OK
+end
+
+note Compute Lagrange basis weight l_i(0) = prod_{j != i} x_j / (x_j ^ x_i) in GF(2^8).
+fn sss_lagrange_w xs view uchar 16 k ulong idx ulong to ulong
+  xi = ulong get xs idx
+  num = ulong 1
+  den = ulong 1
+  for j ulong k
+    if ne j idx
+      xj = ulong get xs j
+      num = sss_gf_mul num xj
+      den = sss_gf_mul den xor xj xi
+    end
+  end
+  ret sss_gf_mul num sss_gf_inv den
+end
+
+fn sss_check_match shares view uchar * count ulong to ulong
+  k0 = get shares 7
+  n0 = get shares 8
+  s0 = get shares 10
+  e0 = sss_get_u64 shares 12
+  rc0 = new uchar 32 0
+  for j ulong 32
+    put rc0 j get shares add 20 j
+  end
+  for i ulong count
+    off = mul i SSS_SHARE_SZ
+    if ne get shares add off 7 k0
+      ret SSS_RC_MISMATCH
+    end
+    if ne get shares add off 8 n0
+      ret SSS_RC_MISMATCH
+    end
+    if ne get shares add off 10 s0
+      ret SSS_RC_MISMATCH
+    end
+    if ne sss_get_u64 shares add off 12 e0
+      ret SSS_RC_MISMATCH
+    end
+    if not sss_ct_eq rc0 part shares add off 20 32 32
+      ret SSS_RC_MISMATCH
+    end
+  end
+  ret SSS_RC_OK
+end
+
+fn sss_check_dupx shares view uchar * k ulong to ulong
+  for i ulong k
+    xi = get shares add mul i SSS_SHARE_SZ 9
+    for j ulong i
+      xj = get shares add mul j SSS_SHARE_SZ 9
+      if eq xi xj
+        ret SSS_RC_DUP_X
+      end
+    end
+  end
+  ret SSS_RC_OK
+end
+
+fn sss_check_shares shares view uchar * count ulong min_epoch ulong hdr edit ulong 4 to ulong
+  if or lt count 1 gt count SSS_MAX_N
+    ret SSS_RC_BAD_PARAM
+  end
+  if lt len shares mul count SSS_SHARE_SZ
+    ret SSS_RC_BAD_PARAM
+  end
+  sh = new uchar 148 0
+  for i ulong count
+    off = mul i SSS_SHARE_SZ
+    for j ulong SSS_SHARE_SZ
+      put sh j get shares add off j
+    end
+    rc = sss_verify_share sh
+    if ne rc SSS_RC_OK
+      sss_wipe sh 148
+      ret rc
+    end
+  end
+  sss_wipe sh 148
+  rc = sss_check_match shares count
+  if ne rc SSS_RC_OK
+    ret rc
+  end
+  epoch = sss_get_u64 shares 12
+  if lt epoch min_epoch
+    ret SSS_RC_REVOKED_EPOCH
+  end
+  k = ulong get shares 7
+  if lt count k
+    ret SSS_RC_INSUFFICIENT
+  end
+  rc = sss_check_dupx shares k
+  if ne rc SSS_RC_OK
+    ret rc
+  end
+  put hdr 0 k
+  put hdr 1 ulong get shares 8
+  put hdr 2 epoch
+  put hdr 3 ulong get shares 10
+  ret SSS_RC_OK
+end
+
+fn sss_interp_byte shares view uchar * ws view uchar 16 k ulong b ulong to uchar
+  acc = ulong 0
+  for i ulong k
+    yb = ulong get shares add add mul i SSS_SHARE_SZ 84 b
+    acc = xor acc sss_gf_mul yb ulong get ws i
+  end
+  ret uchar acc
+end
+
+fn sss_interp shares view uchar * k ulong slen ulong dst edit uchar * to void
+  xs = new uchar 16 0
+  ws = new uchar 16 0
+  for i ulong k
+    put xs i get shares add mul i SSS_SHARE_SZ 9
+  end
+  for i ulong k
+    put ws i uchar sss_lagrange_w xs k i
+  end
+  for b ulong slen
+    put dst b sss_interp_byte shares ws k b
+  end
+  sss_wipe xs 16
+  sss_wipe ws 16
+end
+
+note Reconstruct secret from `count` shares, enforcing threshold k, distinct x, share/root commits,
+note and epoch >= min_epoch. Writes slen bytes into dst (must have len >= slen).
+fn sss_combine shares view uchar * count ulong min_epoch ulong dst edit uchar * to ulong
+  hdr = new ulong 4 0
+  rc = sss_check_shares shares count min_epoch hdr
+  if ne rc SSS_RC_OK
+    ret rc
+  end
+  k = get hdr 0
+  slen = get hdr 3
+  if lt len dst slen
+    ret SSS_RC_BAD_PARAM
+  end
+  sss_interp shares k slen dst
+  got_rc = new uchar 32 0
+  sss_root_commit hdr dst slen got_rc
+  ok = sss_ct_eq got_rc part shares 20 32 32
+  sss_wipe got_rc 32
+  if not ok
+    sss_wipe dst slen
+    ret SSS_RC_BAD_ROOT
+  end
+  ret SSS_RC_OK
+end

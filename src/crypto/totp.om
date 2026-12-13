@@ -1,0 +1,366 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/crypto/totp.om: Pure Seeded OM-2 RFC 4226 HOTP, RFC 6238 TOTP (SHA1/SHA256/SHA512,
+note 6 & 8 digits), RFC 4648 Base32 decoder, and otpauth://totp|hotp URI parser.
+note Composes after src/crypto/sha2_hmac.om and src/crypto/sha1.om.
+note Library unit: no om2 header, no main, no mutable globals. Prefix: otp_*.
+
+const OTP_ALG_SHA1 ulong 1
+const OTP_ALG_SHA256 ulong 256
+const OTP_ALG_SHA512 ulong 512
+
+const OTP_KIND_HOTP ulong 1
+const OTP_KIND_TOTP ulong 2
+
+const OTP_RC_OK ulong 0
+const OTP_RC_BAD_URI ulong 1
+const OTP_RC_BAD_SECRET ulong 2
+const OTP_RC_BAD_ALG ulong 3
+const OTP_RC_BAD_DIGITS ulong 4
+const OTP_RC_BAD_NUM ulong 5
+
+text otp_pfx_totp "otpauth://totp/"
+text otp_pfx_hotp "otpauth://hotp/"
+text otp_k_sec "secret"
+text otp_k_alg "algorithm"
+text otp_k_dig "digits"
+text otp_k_per "period"
+text otp_k_ctr "counter"
+text otp_v_sha1 "SHA1"
+text otp_v_sha256 "SHA256"
+text otp_v_sha512 "SHA512"
+
+fn otp_wipe buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+note ---- RFC 4648 Base32 Decode (case-insensitive A-Z/a-z, 2-7, optional '=' padding) ----
+
+fn otp_b32_val c uchar to long
+  if and ge c 65 le c 90
+    ret long sub ulong c 65
+  end
+  if and ge c 97 le c 122
+    ret long sub ulong c 97
+  end
+  if and ge c 50 le c 55
+    ret long add 26 sub ulong c 50
+  end
+  ret -1
+end
+
+note Decode RFC 4648 Base32 src into dst. Returns decoded byte length >= 0, or -1 on invalid input.
+fn otp_base32_decode src view uchar * dst edit uchar * to long
+  if eq len src 0
+    ret -1
+  end
+  bits = ulong 0
+  acc = ulong 0
+  pos = ulong 0
+  pad = ulong 0
+  for i ulong len src
+    if eq get src i 61
+      pad = 1
+    else
+      if ne pad 0
+        ret -1
+      end
+      v = otp_b32_val get src i
+      if lt v 0
+        ret -1
+      end
+      acc = or shl acc 5 ulong v
+      bits = add bits 5
+      if ge bits 8
+        bits = sub bits 8
+        if ge pos len dst
+          ret -1
+        end
+        put dst pos uchar and shr acc bits 255
+        pos = add pos 1
+      end
+    end
+  end
+  if gt bits 0
+    if ne and acc sub shl ulong 1 bits 1 0
+      ret -1
+    end
+  end
+  if eq pos 0
+    ret -1
+  end
+  ret long pos
+end
+
+note ---- RFC 4226 HOTP & RFC 6238 TOTP ----
+
+fn otp_put_be64 be edit uchar 8 counter ulong to void
+  for i ulong 8
+    put be i uchar and shr counter mul sub 7 i 8 255
+  end
+end
+
+fn otp_hmac_sha1_ctr key view uchar * be view uchar 8 mac edit uchar 64 to ulong
+  m20 = new uchar 20 0
+  hmac_sha1 key be m20
+  for i ulong 20
+    put mac i get m20 i
+  end
+  otp_wipe m20 20
+  ret 20
+end
+
+fn otp_hmac_sha2_ctr alg ulong key view uchar * be view uchar 8 mac edit uchar 64 to ulong
+  c = new ulong 96 0
+  hmac_init alg c key
+  hmac_update c be
+  dl = hmac_final c mac
+  for i ulong 96
+    put c i 0
+  end
+  cpufence
+  ret dl
+end
+
+fn otp_hmac_counter alg ulong key view uchar * counter ulong mac edit uchar 64 to ulong
+  be = new uchar 8 0
+  otp_put_be64 be counter
+  if eq alg OTP_ALG_SHA1
+    ret otp_hmac_sha1_ctr key be mac
+  end
+  if or eq alg OTP_ALG_SHA256 eq alg OTP_ALG_SHA512
+    ret otp_hmac_sha2_ctr alg key be mac
+  end
+  ret 0
+end
+
+note RFC 4226 §5.3 dynamic truncation + modulo 10^digits. Returns code >= 0, or -1 on invalid params.
+fn otp_hotp alg ulong key view uchar * counter ulong digits ulong to long
+  if eq len key 0
+    ret -1
+  end
+  if and ne digits 6 ne digits 8
+    ret -1
+  end
+  mac = new uchar 64 0
+  mlen = otp_hmac_counter alg key counter mac
+  if eq mlen 0
+    otp_wipe mac 64
+    ret -1
+  end
+  off = and ulong get mac sub mlen 1 15
+  code = shl and ulong get mac off 127 24
+  code = or code shl ulong get mac add off 1 16
+  code = or code shl ulong get mac add off 2 8
+  code = or code ulong get mac add off 3
+  otp_wipe mac 64
+  if eq digits 6
+    ret long rem code 1000000
+  end
+  ret long rem code 100000000
+end
+
+note RFC 6238 TOTP. cfg = [alg, unix_time, step_s, digits]. Returns code >= 0, or -1 on invalid params.
+fn otp_totp cfg view ulong 4 key view uchar * to long
+  alg = get cfg 0
+  unix_t = get cfg 1
+  step_s = get cfg 2
+  digits = get cfg 3
+  if eq step_s 0
+    ret -1
+  end
+  ret otp_hotp alg key div unix_t step_s digits
+end
+
+note ---- otpauth:// URI Parser ----
+
+fn otp_ci_eq a view uchar * b view uchar * to bool
+  if ne len a len b
+    ret false
+  end
+  for i ulong len a
+    ca = get a i
+    cb = get b i
+    if and ge ca 97 le ca 122
+      ca = sub ca 32
+    end
+    if and ge cb 97 le cb 122
+      cb = sub cb 32
+    end
+    if ne ca cb
+      ret false
+    end
+  end
+  ret true
+end
+
+fn otp_parse_u64 s view uchar * to long
+  if or eq len s 0 gt len s 19
+    ret -1
+  end
+  v = ulong 0
+  for i ulong len s
+    c = get s i
+    if or lt c 48 gt c 57
+      ret -1
+    end
+    v = add mul v 10 sub ulong c 48
+  end
+  ret long v
+end
+
+fn otp_apply_kv k view uchar * v view uchar * secret_out edit uchar 64 meta edit ulong 6 to ulong
+  if otp_ci_eq k otp_k_sec
+    sl = otp_base32_decode v secret_out
+    if le sl 0
+      ret OTP_RC_BAD_SECRET
+    end
+    put meta 4 ulong sl
+    ret OTP_RC_OK
+  end
+  if otp_ci_eq k otp_k_alg
+    if otp_ci_eq v otp_v_sha1
+      put meta 1 OTP_ALG_SHA1
+      ret OTP_RC_OK
+    end
+    if otp_ci_eq v otp_v_sha256
+      put meta 1 OTP_ALG_SHA256
+      ret OTP_RC_OK
+    end
+    if otp_ci_eq v otp_v_sha512
+      put meta 1 OTP_ALG_SHA512
+      ret OTP_RC_OK
+    end
+    ret OTP_RC_BAD_ALG
+  end
+  if otp_ci_eq k otp_k_dig
+    d = otp_parse_u64 v
+    if and ne d 6 ne d 8
+      ret OTP_RC_BAD_DIGITS
+    end
+    put meta 2 ulong d
+    ret OTP_RC_OK
+  end
+  if otp_ci_eq k otp_k_per
+    p = otp_parse_u64 v
+    if le p 0
+      ret OTP_RC_BAD_NUM
+    end
+    if eq get meta 0 OTP_KIND_TOTP
+      put meta 3 ulong p
+    end
+    ret OTP_RC_OK
+  end
+  if otp_ci_eq k otp_k_ctr
+    ct = otp_parse_u64 v
+    if lt ct 0
+      ret OTP_RC_BAD_NUM
+    end
+    if eq get meta 0 OTP_KIND_HOTP
+      put meta 3 ulong ct
+      put meta 5 1
+    end
+    ret OTP_RC_OK
+  end
+  ret OTP_RC_OK
+end
+
+fn otp_find_char s view uchar * start ulong ch uchar to ulong
+  p = start
+  n = len s
+  while lt p n bound 2048
+    if eq get s p ch
+      ret p
+    end
+    p = add p 1
+  end
+  ret n
+end
+
+fn otp_copy_slice src view uchar * pos ulong n ulong dst edit uchar * to void
+  for i ulong n
+    put dst i get src add pos i
+  end
+end
+
+fn otp_parse_pair pair view uchar * secret_out edit uchar 64 meta edit ulong 6 to ulong
+  kb = new uchar 64 0
+  vb = new uchar 256 0
+  eqp = otp_find_char pair 0 61
+  if eq eqp len pair
+    ret OTP_RC_BAD_URI
+  end
+  vlen = sub sub len pair eqp 1
+  if or gt eqp 64 gt vlen 256
+    ret OTP_RC_BAD_URI
+  end
+  otp_copy_slice pair 0 eqp kb
+  otp_copy_slice pair add eqp 1 vlen vb
+  rc = otp_apply_kv part kb 0 eqp part vb 0 vlen secret_out meta
+  otp_wipe vb 256
+  ret rc
+end
+
+fn otp_parse_query q view uchar * secret_out edit uchar 64 meta edit ulong 6 to ulong
+  pos = ulong 0
+  while lt pos len q bound 64
+    amp = otp_find_char q pos 38
+    rc = otp_parse_pair part q pos sub amp pos secret_out meta
+    if ne rc OTP_RC_OK
+      ret rc
+    end
+    pos = amp
+    if lt pos len q
+      pos = add pos 1
+    end
+  end
+  ret OTP_RC_OK
+end
+
+note Parse otpauth://totp/... or otpauth://hotp/... URI.
+note meta[0]=kind (1=HOTP,2=TOTP), [1]=alg (1|256|512), [2]=digits (6|8),
+note [3]=period (TOTP, default 30) or counter (HOTP), [4]=secret_len, [5]=has_counter.
+fn otp_parse_uri uri view uchar * secret_out edit uchar 64 meta edit ulong 6 to ulong
+  n = len uri
+  if lt n 20
+    ret OTP_RC_BAD_URI
+  end
+  kind = ulong 0
+  if otp_ci_eq part uri 0 15 otp_pfx_totp
+    kind = OTP_KIND_TOTP
+  end
+  if otp_ci_eq part uri 0 15 otp_pfx_hotp
+    kind = OTP_KIND_HOTP
+  end
+  if eq kind 0
+    ret OTP_RC_BAD_URI
+  end
+  put meta 0 kind
+  put meta 1 OTP_ALG_SHA1
+  put meta 2 6
+  put meta 3 30
+  if eq kind OTP_KIND_HOTP
+    put meta 3 0
+  end
+  put meta 4 0
+  put meta 5 0
+  qpos = otp_find_char uri 15 63
+  if or eq qpos 15 ge add qpos 1 n
+    ret OTP_RC_BAD_URI
+  end
+  rc = otp_parse_query part uri add qpos 1 sub n add qpos 1 secret_out meta
+  if ne rc OTP_RC_OK
+    ret rc
+  end
+  if eq get meta 4 0
+    ret OTP_RC_BAD_SECRET
+  end
+  if and eq kind OTP_KIND_HOTP eq get meta 5 0
+    ret OTP_RC_BAD_NUM
+  end
+  ret OTP_RC_OK
+end

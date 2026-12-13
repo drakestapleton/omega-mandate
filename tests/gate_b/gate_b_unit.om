@@ -1,0 +1,288 @@
+note Omega Mandate Gate B Unit Suite (M05 identity + M06 compacting journal >320 events).
+note Portable Pure Seeded OM-2.
+
+text gu_ok "OK Gate B unit: M05 OMDI01/OMDC01 (1 positive + 9 negative) & M06 OMEP01 320-seq 3-epoch compaction (1 positive + 7 negative)\n"
+
+fn gu_fail code int to void
+ exit code
+end
+
+fn gu_make_id_fixture owner_pk edit uchar 32 cert edit uchar 168 resp edit uchar 152 chal edit uchar 32 terms edit uchar 32 to void
+ owner_sd = new uchar 32 0
+ droid_sd = new uchar 32 0
+ droid_pk = new uchar 32 0
+ for i ulong 32
+  put owner_sd i uchar add 17 i
+  put droid_sd i uchar add 65 i
+  put chal i uchar add 90 i
+  put terms i uchar add 40 i
+ end
+ ues_pubkey owner_sd owner_pk
+ ues_pubkey droid_sd droid_pk
+ gid = new uchar 16 0
+ for i ulong 16
+  put gid i uchar add 1 i
+ end
+ meta = new ulong 6 0
+ put meta 0 0
+ put meta 1 2
+ put meta 2 1
+ put meta 3 1000
+ put meta 4 2000
+ put meta 5 1
+ id_build_cert_hdr droid_pk gid meta cert
+ id_sign_cert owner_sd cert
+ rmeta = new ulong 2 0
+ put rmeta 0 2
+ put rmeta 1 0
+ id_sign_chal droid_sd cert chal terms rmeta resp
+end
+
+fn gu_test_id_policy owner_pk view uchar 32 cert view uchar 168 resp view uchar 152 chal view uchar 32 terms view uchar 32 to void
+ pol = new ulong 5 0
+ put pol 0 0
+ put pol 1 2
+ put pol 2 1
+ put pol 3 1500
+ put pol 4 1
+ if ne id_verify_chal cert resp owner_pk chal terms pol ID_OK
+  gu_fail 10
+ end
+ note Neg 1: wrong host (copied reference from Mac host=2 presented on Spark host=1)
+ put pol 1 1
+ if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_HOST
+  gu_fail 11
+ end
+ put pol 1 2
+ note Neg 2: wrong role / second droid (nova role=1 using scout cert)
+ put pol 0 1
+ if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_ROLE
+  gu_fail 12
+ end
+ put pol 0 0
+ note Neg 3: revoked epoch (min_revoked_epoch bumped to 2)
+ put pol 4 2
+ if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_REVOKED
+  gu_fail 13
+ end
+ put pol 4 1
+ note Neg 4: expired cert (now_s=2001 > expires=2000)
+ put pol 3 2001
+ if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_EXPIRED
+  gu_fail 14
+ end
+ put pol 3 1500
+ note Neg 5: stale generation (min_gen=2)
+ put pol 2 2
+ if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_GEN
+  gu_fail 15
+ end
+end
+
+fn gu_test_id_tamper owner_pk view uchar 32 cert view uchar 168 resp view uchar 152 chal view uchar 32 terms view uchar 32 to void
+ pol = new ulong 5 0
+ put pol 0 0
+ put pol 1 2
+ put pol 2 1
+ put pol 3 1500
+ put pol 4 1
+ tmp32 = new uchar 32 0
+ note Neg 6: altered challenge
+ for i ulong 32
+  put tmp32 i get chal i
+ end
+ put tmp32 0 xor get tmp32 0 1
+ if ne id_verify_chal cert resp owner_pk tmp32 terms pol ID_ERR_CHAL
+  gu_fail 16
+ end
+ note Neg 7: altered terms (e.g. reduced price)
+ for i ulong 32
+  put tmp32 i get terms i
+ end
+ put tmp32 31 xor get tmp32 31 1
+ if ne id_verify_chal cert resp owner_pk chal tmp32 pol ID_ERR_TERMS
+  gu_fail 17
+ end
+ note Neg 8: substituted droid key signing challenge
+ for i ulong 32
+  put tmp32 i uchar add 129 i
+ end
+ rmeta = new ulong 2 0
+ put rmeta 0 2
+ put rmeta 1 0
+ bad_resp = new uchar 152 0
+ id_sign_chal tmp32 cert chal terms rmeta bad_resp
+ if ne id_verify_chal cert bad_resp owner_pk chal terms pol ID_ERR_SIG
+  gu_fail 18
+ end
+ note Neg 9: tampered owner signature on OMDI01
+ bad_cert = new uchar 168 0
+ for i ulong 168
+  put bad_cert i get cert i
+ end
+ put bad_cert 110 xor get bad_cert 110 1
+ if ne id_verify_chal bad_cert resp owner_pk chal terms pol ID_ERR_SIG
+  gu_fail 19
+ end
+end
+
+fn gu_test_identity to void
+ owner_pk = new uchar 32 0
+ cert = new uchar 168 0
+ resp = new uchar 152 0
+ chal = new uchar 32 0
+ terms = new uchar 32 0
+ gu_make_id_fixture owner_pk cert resp chal terms
+ gu_test_id_policy owner_pk cert resp chal terms
+ gu_test_id_tamper owner_pk cert resp chal terms
+end
+
+fn gu_advance_tips tip edit uchar 32 start_seq ulong count ulong verb ulong slot ulong amt ulong to void
+ nxt = new uchar 32 0
+ for k ulong count bound 256
+  jc_step_tip tip add start_seq k verb slot amt nxt
+  for i ulong 32
+   put tip i get nxt i
+  end
+ end
+end
+
+fn gu_test_compact_neg ep0 view uchar 240 ep1 view uchar 240 tip view uchar 32 to void
+ prev_h0 = new uchar 32 0
+ for i ulong 32
+  put prev_h0 i get ep0 add 184 i
+ end
+ m1 = new ulong 6 0
+ put m1 0 1
+ put m1 1 150
+ put m1 2 279
+ put m1 3 1000
+ put m1 4 3900
+ put m1 5 3
+ h1 = new ulong 4 0
+ put h1 0 2400
+ put h1 1 1500
+ tmp = new uchar 240 0
+ note Neg 2: broken prev_epoch_hash -> JC_ERR_LINK
+ put prev_h0 0 xor get prev_h0 0 1
+ if ne jc_seal_epoch m1 h1 prev_h0 tip tmp JC_OK
+  gu_fail 37
+ end
+ if ne jc_verify_link ep0 tmp 0 JC_ERR_LINK
+  gu_fail 38
+ end
+ put prev_h0 0 xor get prev_h0 0 1
+ note Neg 3: sequence gap (base_seq = 151 instead of 150) -> JC_ERR_SEQ
+ put m1 1 151
+ if ne jc_seal_epoch m1 h1 prev_h0 tip tmp JC_OK
+  gu_fail 39
+ end
+ if ne jc_verify_link ep0 tmp 0 JC_ERR_SEQ
+  gu_fail 40
+ end
+ put m1 1 150
+ note Neg 4: tampered byte inside OMEP01 -> JC_ERR_HOLD or JC_ERR_HASH
+ for i ulong 240
+  put tmp i get ep1 i
+ end
+ put tmp 40 xor get tmp 40 1
+ rc = jc_verify_snap tmp
+ if and ne rc JC_ERR_HOLD ne rc JC_ERR_HASH
+  gu_fail 41
+ end
+ note Neg 5: seal rejects mismatched held_cents sum
+ put m1 4 9999
+ if ne jc_seal_epoch m1 h1 prev_h0 tip tmp JC_ERR_HOLD
+  gu_fail 42
+ end
+ put m1 4 3900
+ note Neg 6: monotonic committed_cents check rejects dropped spent total (1000 -> 500)
+ put m1 3 500
+ if ne jc_seal_epoch m1 h1 prev_h0 tip tmp JC_OK
+  gu_fail 43
+ end
+ if ne jc_verify_link ep0 tmp 0 JC_ERR_HOLD
+  gu_fail 44
+ end
+ put m1 3 1000
+ note Neg 7: u64 hold sum wraparound rejected fail-closed
+ put h1 0 18446744073709551610
+ put h1 1 10
+ put m1 4 4
+ if ne jc_seal_epoch m1 h1 prev_h0 tip tmp JC_ERR_HOLD
+  gu_fail 45
+ end
+end
+
+fn gu_test_compaction to void
+ tip = new uchar 32 0
+ prev_h = new uchar 32 0
+ m = new ulong 6 0
+ h = new ulong 4 0
+ ep0 = new uchar 240 0
+ ep1 = new uchar 240 0
+ ep2 = new uchar 240 0
+ note Epoch 0: seq 0..149 with active unresolved hold $24 on slot 0
+ gu_advance_tips tip 0 150 4 0 2400
+ put m 0 0
+ put m 1 0
+ put m 2 149
+ put m 3 1000
+ put m 4 2400
+ put m 5 1
+ put h 0 2400
+ if ne jc_seal_epoch m h prev_h tip ep0 JC_OK
+  gu_fail 30
+ end
+ if ne jc_verify_snap ep0 JC_OK
+  gu_fail 31
+ end
+ note Epoch 1: seq 150..279 (past 256 limit!) keeping slot 0 $24 hold + adding slot 1 $15 hold
+ gu_advance_tips tip 150 130 4 1 1500
+ for i ulong 32
+  put prev_h i get ep0 add 184 i
+ end
+ put m 0 1
+ put m 1 150
+ put m 2 279
+ put m 3 1000
+ put m 4 3900
+ put m 5 3
+ put h 1 1500
+ if ne jc_seal_epoch m h prev_h tip ep1 JC_OK
+  gu_fail 32
+ end
+ if ne jc_verify_link ep0 ep1 0 JC_OK
+  gu_fail 33
+ end
+ gu_test_compact_neg ep0 ep1 tip
+ note Epoch 2: seq 280..319 resolving slot 0 (mask=1) while strictly keeping slot 1 $15 hold
+ gu_advance_tips tip 280 40 10 0 2400
+ for i ulong 32
+  put prev_h i get ep1 add 184 i
+ end
+ put m 0 2
+ put m 1 280
+ put m 2 319
+ put m 3 3400
+ put m 4 1500
+ put m 5 2
+ put h 0 0
+ if ne jc_seal_epoch m h prev_h tip ep2 JC_OK
+  gu_fail 34
+ end
+ if ne jc_verify_link ep1 ep2 1 JC_OK
+  gu_fail 35
+ end
+ note Neg 1: unresolved slot 0 dropped without resolved_mask -> JC_ERR_HOLD
+ if ne jc_verify_link ep1 ep2 0 JC_ERR_HOLD
+  gu_fail 36
+ end
+end
+
+fn main to int
+ gu_test_identity
+ gu_test_compaction
+ w = write 1 gu_ok 0 len gu_ok
+ ret 0
+end

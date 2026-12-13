@@ -1,0 +1,211 @@
+note Omega Mandate Gate B: Pure-OM-2 macOS ARM64 Native TCP Sender (target macos via pinned ng).
+note Uses direct Darwin libSystem dlsym calls (socket/connect/read/write/close) - zero C, zero nc, zero Python.
+note Stdin line 1: "<ipv4> <port>\n", Stdin line 2: "<request_line>\n" -> Stdout: "<reply_line>\n"
+
+text mt_s_socket "socket"
+text mt_s_connect "connect"
+text mt_s_read "read"
+text mt_s_write "write"
+text mt_s_close "close"
+
+global mt_rg uchar 128
+global mt_nm uchar 64
+global mt_fn ulong 8
+global mt_sa uchar 16
+global mt_io uchar 2048
+global mt_hdr uchar 128
+global mt_ch uchar 8
+
+fn libback k ulong a ulong b ulong c ulong d ulong e ulong to ulong
+ ret 0
+end
+
+fn mt_p64 o ulong v ulong to void
+ for i ulong 8
+  put mt_rg add o i uchar and shr v mul i 8 255
+ end
+end
+
+fn mt_sym s view uchar * to ulong
+ n = len s
+ for i ulong n bound 60
+  put mt_nm i get s i
+ end
+ put mt_nm n 0
+ mt_p64 0 18446744073709551614
+ mt_p64 8 ulong libptr mt_nm 0 64
+ ret ulong libcall ulong libfn 1 mt_rg 0 128
+end
+
+fn mt_init to void
+ put mt_fn 0 mt_sym mt_s_socket
+ put mt_fn 1 mt_sym mt_s_connect
+ put mt_fn 2 mt_sym mt_s_read
+ put mt_fn 3 mt_sym mt_s_write
+ put mt_fn 4 mt_sym mt_s_close
+end
+
+fn mt_parse_hdr n ulong cfg edit ulong 2 to bool
+ sp = ulong 0
+ while lt sp n bound 128
+  if eq get mt_hdr sp 32
+   break
+  end
+  sp = add sp 1
+ end
+ if or eq sp 0 ge add sp 1 n
+  ret false
+ end
+ ip = ulong 0
+ oct = ulong 0
+ parts = ulong 0
+ digits = ulong 0
+ for i ulong sp bound 32
+  c = get mt_hdr i
+  if eq c 46
+   if or eq digits 0 gt oct 255
+    ret false
+   end
+   ip = or shl ip 8 oct
+   oct = 0
+   digits = 0
+   parts = add parts 1
+  else
+   if or lt c 48 gt c 57
+    ret false
+   end
+   oct = add mul oct 10 ulong sub c 48
+   digits = add digits 1
+   if gt oct 255
+    ret false
+   end
+  end
+ end
+ if or ne parts 3 eq digits 0
+  ret false
+ end
+ put cfg 0 or shl ip 8 oct
+ port = ulong 0
+ pstart = add sp 1
+ plen = sub n pstart
+ for i ulong plen bound 16
+  c = get mt_hdr add pstart i
+  if or lt c 48 gt c 57
+   ret false
+  end
+  port = add mul port 10 ulong sub c 48
+ end
+ if eq port 0
+  ret false
+ end
+ put cfg 1 port
+ ret true
+end
+
+note Darwin sockaddr_in: byte 0 = sin_len (16), byte 1 = AF_INET (2), bytes 2..3 = port BE, bytes 4..7 = ipv4 BE
+fn mt_fill_sa ipv4 ulong port ulong to void
+ for i ulong 16
+  put mt_sa i 0
+ end
+ put mt_sa 0 16
+ put mt_sa 1 2
+ put mt_sa 2 uchar and shr port 8 255
+ put mt_sa 3 uchar and port 255
+ put mt_sa 4 uchar and shr ipv4 24 255
+ put mt_sa 5 uchar and shr ipv4 16 255
+ put mt_sa 6 uchar and shr ipv4 8 255
+ put mt_sa 7 uchar and ipv4 255
+end
+
+fn mt_read_line fd ulong to long
+ used = ulong 0
+ while lt used 2046 bound 4096
+  mt_p64 0 fd
+  mt_p64 8 ulong libptr mt_ch 0 8
+  mt_p64 16 1
+  k = libcall get mt_fn 2 mt_rg 0 128
+  if le k 0
+   break
+  end
+  b = get mt_ch 0
+  if eq b 10
+   ret long used
+  end
+  if ne b 13
+   put mt_io used b
+   used = add used 1
+  end
+ end
+ if eq used 0
+  ret -1
+ end
+ ret long used
+end
+
+fn mt_write_all fd ulong n ulong to bool
+ sent = ulong 0
+ while lt sent n bound 4096
+  mt_p64 0 fd
+  mt_p64 8 add ulong libptr mt_io 0 2048 sent
+  mt_p64 16 sub n sent
+  k = libcall get mt_fn 3 mt_rg 0 128
+  if le k 0
+   ret false
+  end
+  sent = add sent ulong k
+ end
+ ret eq sent n
+end
+
+fn main to int
+ mt_init
+ hn = mt_read_line 0
+ if or le hn 0 gt hn 120
+  ret 2
+ end
+ for i ulong ulong hn bound 128
+  put mt_hdr i get mt_io i
+ end
+ cfg = new ulong 2 0
+ if not mt_parse_hdr ulong hn cfg
+  ret 2
+ end
+ n = mt_read_line 0
+ if le n 0
+  ret 3
+ end
+ put mt_io ulong n 10
+ mt_p64 0 2
+ mt_p64 8 1
+ mt_p64 16 0
+ fd = libcall get mt_fn 0 mt_rg 0 128
+ if lt fd 0
+  ret 20
+ end
+ mt_fill_sa get cfg 0 get cfg 1
+ mt_p64 0 ulong fd
+ mt_p64 8 ulong libptr mt_sa 0 16
+ mt_p64 16 16
+ cr = libcall get mt_fn 1 mt_rg 0 128
+ if ne cr 0
+  mt_p64 0 ulong fd
+  c0 = libcall get mt_fn 4 mt_rg 0 128
+  ret 21
+ end
+ if not mt_write_all ulong fd add ulong n 1
+  mt_p64 0 ulong fd
+  c1 = libcall get mt_fn 4 mt_rg 0 128
+  ret 22
+ end
+ rn = mt_read_line ulong fd
+ mt_p64 0 ulong fd
+ c2 = libcall get mt_fn 4 mt_rg 0 128
+ if le rn 0
+  ret 23
+ end
+ put mt_io ulong rn 10
+ if not mt_write_all 1 add ulong rn 1
+  ret 24
+ end
+ ret 0
+end

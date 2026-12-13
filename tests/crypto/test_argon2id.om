@@ -1,0 +1,184 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note tests/crypto/test_argon2id.om: RFC 9106 §5.1/5.2/5.3 KATs + live 64 MiB vault derivation + negative controls.
+
+text t_a2_ok "PASS argon2id (RFC 9106 5.1/5.2/5.3 + 64 MiB vault + 6 neg controls)\n"
+text t_a2_fail "FAIL argon2id step="
+
+text v_rfc_id "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+text v_rfc_i  "c814d9d1dc7f37aa13f0d77f2494bda1c8de6b016dd388d29952a4c4672b6ce8"
+text v_rfc_d  "512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb"
+
+fn hex_nib c uchar to ulong
+  if and ge c 48 le c 57
+    ret sub ulong c 48
+  end
+  if and ge c 97 le c 102
+    ret sub ulong c 87
+  end
+  trap 1
+end
+
+fn hex32_parse h view uchar * dst edit uchar 32 to void
+  for i ulong 32
+    hi = hex_nib get h mul i 2
+    lo = hex_nib get h add mul i 2 1
+    put dst i uchar or shl hi 4 lo
+  end
+end
+
+fn fail_step code ulong to void
+  w1 = write 1 t_a2_fail 0 len t_a2_fail
+  d = new uchar 2 0
+  put d 0 uchar add 48 rem code 10
+  put d 1 10
+  w2 = write 1 d 0 2
+  if or lt w1 0 lt w2 0
+    exit 2
+  end
+  exit 1
+end
+
+fn fill_rfc9106_inp prm edit ulong 8 inp edit uchar 65536 to void
+  put prm 0 3
+  put prm 1 32
+  put prm 2 4
+  put prm 3 32
+  put prm 4 32
+  put prm 5 16
+  put prm 6 8
+  put prm 7 12
+  for i ulong 32
+    put inp i 1
+  end
+  for i ulong 16
+    put inp add 32 i 2
+  end
+  for i ulong 8
+    put inp add 48 i 3
+  end
+  for i ulong 12
+    put inp add 56 i 4
+  end
+end
+
+fn check_kat y ulong hexexp view uchar * step ulong to void
+  prm = new ulong 8 0
+  inp = new uchar 65536 0
+  res = new uchar 1024 0
+  exp = new uchar 32 0
+  got = new uchar 32 0
+  fill_rfc9106_inp prm inp
+  rc = a2_hash_type y prm inp res
+  if ne rc A2_RC_OK
+    fail_step step
+  end
+  hex32_parse hexexp exp
+  for i ulong 32
+    put got i get res i
+  end
+  if not a2_ct_eq got exp 32
+    fail_step step
+  end
+end
+
+fn test_rfc_negs to void
+  prm = new ulong 8 0
+  inp = new uchar 65536 0
+  res = new uchar 1024 0
+  exp = new uchar 32 0
+  got = new uchar 32 0
+  hex32_parse v_rfc_id exp
+  fill_rfc9106_inp prm inp
+  put inp 0 9
+  if ne a2id_hash prm inp res A2_RC_OK
+    fail_step 4
+  end
+  for i ulong 32
+    put got i get res i
+  end
+  if a2_ct_eq got exp 32
+    fail_step 4
+  end
+  put inp 0 1
+  put inp 32 9
+  if ne a2id_hash prm inp res A2_RC_OK
+    fail_step 5
+  end
+  for i ulong 32
+    put got i get res i
+  end
+  if a2_ct_eq got exp 32
+    fail_step 5
+  end
+end
+
+fn test_vault_64m to void
+  prm = new ulong 8 0
+  inp = new uchar 65536 0
+  vk1 = new uchar 32 0
+  vk2 = new uchar 32 0
+  fill_rfc9106_inp prm inp
+  if ne a2id_vault_derive prm inp vk1 A2_RC_WEAK_VAULT_PARAM
+    fail_step 6
+  end
+  put prm 1 65536
+  put prm 0 2
+  if ne a2id_vault_derive prm inp vk1 A2_RC_WEAK_VAULT_PARAM
+    fail_step 6
+  end
+  put prm 0 3
+  put prm 5 15
+  if ne a2id_vault_derive prm inp vk1 A2_RC_WEAK_VAULT_PARAM
+    fail_step 6
+  end
+  put prm 0 3
+  put prm 1 65536
+  put prm 2 1
+  put prm 3 32
+  put prm 4 16
+  put prm 5 16
+  put prm 6 0
+  put prm 7 0
+  for i ulong 16
+    put inp i uchar add 65 i
+    put inp add 16 i uchar add 97 i
+  end
+  if ne a2id_vault_derive prm inp vk1 A2_RC_OK
+    fail_step 7
+  end
+  if ne a2id_vault_derive prm inp vk2 A2_RC_OK
+    fail_step 7
+  end
+  if not a2_ct_eq vk1 vk2 32
+    fail_step 7
+  end
+  put inp 0 66
+  if ne a2id_vault_derive prm inp vk2 A2_RC_OK
+    fail_step 8
+  end
+  if a2_ct_eq vk1 vk2 32
+    fail_step 8
+  end
+  a2_wipe_bytes vk1 32
+  for i ulong 32
+    if ne get vk1 i 0
+      fail_step 9
+    end
+  end
+end
+
+fn main to void
+  if lt a2_harden_process 0
+    fail_step 0
+  end
+  check_kat A2_TYPE_ID v_rfc_id 1
+  check_kat A2_TYPE_I  v_rfc_i  2
+  check_kat A2_TYPE_D  v_rfc_d  3
+  test_rfc_negs
+  test_vault_64m
+  w = write 1 t_a2_ok 0 len t_a2_ok
+  if lt w 0
+    exit 2
+  end
+end

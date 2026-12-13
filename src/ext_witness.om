@@ -1,0 +1,390 @@
+note Omega Mandate Gate B (M06): Pure-OM-2 TCP/Ed25519 External Monotonic Witness Daemon.
+note Emits signed OMWT01 (184 B) attestations over TCP.
+note Persists high-water (realm_id, epoch, seq, tip_hash) durably under flock + fsync.
+note Strictly detects local journal + sibling witness rollback (status 30) and forks (status 31).
+note CLI: mandate-witness <bind_ipv4> <port> <state_file> <seed_hex64>
+
+text wt_magic "OMWT01"
+text wt_dom "OMWT01-WIT-V1"
+text wt_cmd_adv "ADV"
+text wt_cmd_chk "CHK"
+text wt_cmd_pub "PUB"
+text wt_cmd_quit "QUIT"
+text wt_err_line "ERR\n"
+text wt_bye_line "BYE\n"
+
+const WT_REC_LEN ulong 184
+const WT_STATE_LEN ulong 64
+const WT_OK_ADV ulong 0
+const WT_OK_MATCH ulong 1
+const WT_ERR_ROLLBACK ulong 30
+const WT_ERR_FORK ulong 31
+const WT_ERR_AHEAD ulong 32
+const WT_ERR_REALM ulong 33
+const WT_ERR_INVALID ulong 36
+
+global wt_seed uchar 32
+global wt_pub uchar 32
+global wt_state uchar 64
+global wt_path uchar 256
+global wt_plen ulong 1
+global wt_has_state ulong 1
+
+fn wt_sign_rec rec edit uchar 184 to void
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 13
+  put msg i get wt_dom i
+ end
+ put msg 13 0
+ for i ulong 120
+  put msg add 14 i get rec i
+ end
+ s = new uchar 32 0
+ for i ulong 32
+  put s i get wt_seed i
+ end
+ ues_sign s msg 134 sig
+ for i ulong 64
+  put rec add 120 i get sig i
+ end
+end
+
+fn wt_build_reply meta view ulong 5 tip view uchar 32 prev view uchar 32 rec edit uchar 184 to void
+ for i ulong 184
+  put rec i 0
+ end
+ for i ulong 6
+  put rec i get wt_magic i
+ end
+ put rec 6 1
+ put rec 7 0
+ gb_u64_le rec 8 get meta 0
+ gb_u64_le rec 16 get meta 1
+ gb_u64_le rec 24 get meta 2
+ for i ulong 32
+  put rec add 32 i get tip i
+  put rec add 64 i get prev i
+ end
+ gb_u64_le rec 96 gb_now_sec
+ gb_u64_le rec 104 get meta 3
+ gb_u64_le rec 112 get meta 4
+ wt_sign_rec rec
+end
+
+fn wt_eq32_state tip view uchar 32 to bool
+ diff = uchar 0
+ for i ulong 32
+  diff = or diff xor get tip i get wt_state add 24 i
+ end
+ ret eq diff 0
+end
+
+fn wt_load_state to void
+ p = new uchar 256 0
+ pl = get wt_plen 0
+ for i ulong pl bound 256
+  put p i get wt_path i
+ end
+ st = new uchar 64 0
+ rc = gb_file_read_exact p pl st 64
+ if eq rc 0
+  for i ulong 64
+   put wt_state i get st i
+  end
+  put wt_has_state 0 1
+ else
+  for i ulong 64
+   put wt_state i 0
+  end
+  put wt_has_state 0 0
+ end
+end
+
+fn wt_save_state realm ulong epoch ulong seq ulong tip view uchar 32 to bool
+ st = new uchar 64 0
+ gb_u64_le st 0 realm
+ gb_u64_le st 8 epoch
+ gb_u64_le st 16 seq
+ for i ulong 32
+  put st add 24 i get tip i
+ end
+ p = new uchar 256 0
+ pl = get wt_plen 0
+ for i ulong pl bound 256
+  put p i get wt_path i
+ end
+ if not gb_file_write_durable p pl st 64
+  ret false
+ end
+ for i ulong 64
+  put wt_state i get st i
+ end
+ put wt_has_state 0 1
+ ret true
+end
+
+fn wt_send_rec cfd int rec view uchar 184 to void
+ hx = new uchar 369 0
+ gb_hex_enc rec 184 hx
+ put hx 368 10
+ ok = gb_write_all cfd hx 369
+end
+
+fn wt_send_pub cfd int to void
+ phx = new uchar 65 0
+ pcp = new uchar 32 0
+ for i ulong 32
+  put pcp i get wt_pub i
+ end
+ gb_hex_enc pcp 32 phx
+ put phx 64 10
+ w1 = gb_write_all cfd phx 65
+end
+
+fn wt_st_get off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get wt_state add off i mul i 8
+ end
+ ret v
+end
+
+fn wt_apply_adv realm ulong epoch ulong seq ulong tip view uchar 32 prev view uchar 32 meta edit ulong 5 to void
+ cur_ep = wt_st_get 8
+ cur_seq = wt_st_get 16
+ status = WT_OK_ADV
+ obs_seq = seq
+ if eq get wt_has_state 0 1
+  if ne realm wt_st_get 0
+   status = WT_ERR_REALM
+   obs_seq = cur_seq
+  else
+   if or lt epoch cur_ep and eq epoch cur_ep lt seq cur_seq
+    status = WT_ERR_ROLLBACK
+    obs_seq = cur_seq
+   else
+    if and eq epoch cur_ep eq seq cur_seq
+     if wt_eq32_state tip
+      status = WT_OK_MATCH
+      obs_seq = cur_seq
+     else
+      status = WT_ERR_FORK
+      obs_seq = cur_seq
+     end
+    else
+     if and gt cur_seq 0 not wt_eq32_state prev
+      status = WT_ERR_FORK
+      obs_seq = cur_seq
+     else
+      if not wt_save_state realm epoch seq tip
+       status = WT_ERR_INVALID
+       obs_seq = cur_seq
+      end
+     end
+    end
+   end
+  end
+ else
+  if not wt_save_state realm epoch seq tip
+   status = WT_ERR_INVALID
+   obs_seq = 0
+  end
+ end
+ put meta 0 realm
+ put meta 1 seq
+ put meta 2 epoch
+ put meta 3 status
+ put meta 4 obs_seq
+end
+
+fn wt_handle_adv cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ u = new ulong 3 0
+ u0 = new ulong 1 0
+ tip = new uchar 32 0
+ prev = new uchar 32 0
+ meta = new ulong 5 0
+ rec = new uchar 184 0
+ if not gb_parse_u64 line get starts 1 get lens 1 u0
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ put u 0 get u0 0
+ if not gb_parse_u64 line get starts 2 get lens 2 u0
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ put u 1 get u0 0
+ if not gb_parse_u64 line get starts 3 get lens 3 u0
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ put u 2 get u0 0
+ if not and eq get lens 4 64 gb_hex_dec line get starts 4 32 tip
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ if not and eq get lens 5 64 gb_hex_dec line get starts 5 32 prev
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ wt_apply_adv get u 0 get u 1 get u 2 tip prev meta
+ wt_build_reply meta tip prev rec
+ wt_send_rec cfd rec
+end
+
+fn wt_chk_status realm ulong epoch ulong seq ulong tip view uchar 32 to ulong
+ if eq get wt_has_state 0 0
+  ret WT_ERR_AHEAD
+ end
+ if ne realm wt_st_get 0
+  ret WT_ERR_REALM
+ end
+ cur_ep = wt_st_get 8
+ cur_seq = wt_st_get 16
+ if lt epoch cur_ep
+  ret WT_ERR_ROLLBACK
+ end
+ if eq epoch cur_ep
+  if lt seq cur_seq
+   ret WT_ERR_ROLLBACK
+  end
+  if gt seq cur_seq
+   ret WT_ERR_AHEAD
+  end
+  if not wt_eq32_state tip
+   ret WT_ERR_FORK
+  end
+  ret WT_OK_MATCH
+ end
+ ret WT_ERR_AHEAD
+end
+
+fn wt_handle_chk cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ u = new ulong 3 0
+ u0 = new ulong 1 0
+ tip = new uchar 32 0
+ zero32 = new uchar 32 0
+ meta = new ulong 5 0
+ rec = new uchar 184 0
+ if not gb_parse_u64 line get starts 1 get lens 1 u0
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ put u 0 get u0 0
+ if not gb_parse_u64 line get starts 2 get lens 2 u0
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ put u 1 get u0 0
+ if not gb_parse_u64 line get starts 3 get lens 3 u0
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ put u 2 get u0 0
+ if not and eq get lens 4 64 gb_hex_dec line get starts 4 32 tip
+  w = gb_write_all cfd wt_err_line 4
+  ret
+ end
+ status = wt_chk_status get u 0 get u 1 get u 2 tip
+ put meta 0 get u 0
+ put meta 1 get u 2
+ put meta 2 get u 1
+ put meta 3 status
+ put meta 4 wt_st_get 16
+ wt_build_reply meta tip zero32 rec
+ wt_send_rec cfd rec
+end
+
+fn wt_init_args ip edit ulong 1 port edit ulong 1 to bool
+ if lt argcnt 5
+  ret false
+ end
+ b = new uchar 256 0
+ n1 = argread 1 b 0 64
+ if or le n1 0 not gb_parse_ipv4 b ulong n1 ip
+  ret false
+ end
+ n2 = argread 2 b 0 32
+ if or le n2 0 not gb_parse_u64 b 0 ulong n2 port
+  ret false
+ end
+ n3 = argread 3 b 0 256
+ if le n3 0
+  ret false
+ end
+ put wt_plen 0 ulong n3
+ for i ulong ulong n3 bound 256
+  put wt_path i get b i
+ end
+ n4 = argread 4 b 0 128
+ if ne n4 64
+  ret false
+ end
+ sd = new uchar 32 0
+ pk = new uchar 32 0
+ if not gb_hex_dec b 0 32 sd
+  ret false
+ end
+ ues_pubkey sd pk
+ for i ulong 32
+  put wt_seed i get sd i
+  put wt_pub i get pk i
+ end
+ ret true
+end
+
+fn wt_dispatch cfd int line view uchar 1024 n ulong to bool
+ starts = new ulong 16 0
+ lens = new ulong 16 0
+ nt = gb_split_toks line n starts lens
+ if and ge nt 6 gb_tok_eq line get starts 0 get lens 0 wt_cmd_adv
+  wt_handle_adv cfd line starts lens
+  ret true
+ end
+ if and ge nt 5 gb_tok_eq line get starts 0 get lens 0 wt_cmd_chk
+  wt_handle_chk cfd line starts lens
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 wt_cmd_pub
+  wt_send_pub cfd
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 wt_cmd_quit
+  w2 = gb_write_all cfd wt_bye_line 4
+  ret false
+ end
+ w3 = gb_write_all cfd wt_err_line 4
+ ret true
+end
+
+fn main to int
+ ip = new ulong 1 0
+ port = new ulong 1 0
+ if not wt_init_args ip port
+  ret 2
+ end
+ wt_load_state
+ lfd = gb_tcp_listen get ip 0 get port 0
+ if lt lfd 0
+  ret 20
+ end
+ line = new uchar 1024 0
+ running = true
+ while running bound 4096
+  cfd = accept int lfd 0
+  if eq cfd -4
+   continue
+  end
+  if lt cfd 0
+   break
+  end
+  n = gb_read_line int cfd line 1024
+  if gt n 0
+   running = wt_dispatch int cfd line ulong n
+  end
+  c1 = fclose int cfd
+ end
+ c2 = fclose int lfd
+ ret 0
+end

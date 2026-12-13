@@ -1,0 +1,143 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/crypto/pbkdf2.om: Pure Seeded OM-2 RFC 8018 PBKDF2-HMAC-SHA256 & PBKDF2-HMAC-SHA512.
+note Composes after src/crypto/sha2_hmac.om (omega-mv/om/tls/sha2.om + hkdf.om).
+note Library unit: no om2 header, no main, no mutable globals. Prefix: pbkdf2_*.
+note Constant-time HMAC iteration using precomputed keyed template + explicit zeroization + cpufence.
+note
+note API (follows om/tls/hkdf.om concatenated-input convention, <=6 ABI register slots per fn):
+note   ps = password || salt, plen = len(password) (so salt = ps[plen .. len ps)).
+note   pbkdf2_hmac cfg ps dk -> ulong   (cfg[0]=alg 256|512, cfg[1]=plen, cfg[2]=iters)
+note   pbkdf2_sha256 ps plen iters dk -> ulong
+note   pbkdf2_sha512 ps plen iters dk -> ulong
+
+const PBKDF2_RC_OK ulong 0
+const PBKDF2_RC_BAD_ALG ulong 1
+const PBKDF2_RC_BAD_ITERS ulong 2
+const PBKDF2_RC_BAD_DKLEN ulong 3
+const PBKDF2_RC_BAD_PLEN ulong 4
+const PBKDF2_MAX_ITERS ulong 10000000
+const PBKDF2_MAX_DKLEN ulong 2048
+
+fn pbkdf2_wipe_b buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn pbkdf2_wipe_u buf edit ulong * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn pbkdf2_xor dst edit uchar 64 src view uchar 64 n ulong to void
+  for i ulong n
+    put dst i xor get dst i get src i
+  end
+end
+
+fn pbkdf2_u1 tp view ulong 96 salt view uchar * blk_idx ulong u edit uchar 64 to ulong
+  w = new ulong 96 0
+  be = new uchar 4 0
+  put be 0 uchar and shr blk_idx 24 255
+  put be 1 uchar and shr blk_idx 16 255
+  put be 2 uchar and shr blk_idx 8 255
+  put be 3 uchar and blk_idx 255
+  sha2_copy w tp
+  hmac_update w salt
+  hmac_update w be
+  dl = hmac_final w u
+  pbkdf2_wipe_u w 96
+  ret dl
+end
+
+note Compute one RFC 8018 §5.2 block F(P, S, c, blk_idx) into outblk[0..hl) using prekeyed template tp.
+fn pbkdf2_block tp view ulong 96 salt view uchar * blk_idx ulong iters ulong outblk edit uchar 64 to void
+  w = new ulong 96 0
+  u = new uchar 64 0
+  hl = pbkdf2_u1 tp salt blk_idx u
+  for i ulong hl
+    put outblk i get u i
+  end
+  j = ulong 1
+  while lt j iters bound 10000000
+    sha2_copy w tp
+    hmac_update w part u 0 hl
+    dl = hmac_final w u
+    if ne dl hl
+      trap 1
+    end
+    pbkdf2_xor outblk u hl
+    j = add j 1
+  end
+  pbkdf2_wipe_u w 96
+  pbkdf2_wipe_b u 64
+end
+
+fn pbkdf2_copy dk edit uchar * pos ulong blk view uchar 64 take ulong to void
+  for i ulong take
+    put dk add pos i get blk i
+  end
+end
+
+fn pbkdf2_loop tp view ulong 96 salt view uchar * iters ulong dk edit uchar * to void
+  blk = new uchar 64 0
+  hl = shr get tp 80 3
+  pos = ulong 0
+  idx = ulong 1
+  while lt pos len dk bound 64
+    pbkdf2_block tp salt idx iters blk
+    take = sub len dk pos
+    if gt take hl
+      take = hl
+    end
+    pbkdf2_copy dk pos blk take
+    pos = add pos take
+    idx = add idx 1
+  end
+  pbkdf2_wipe_b blk 64
+end
+
+note RFC 8018 §5.2 PBKDF2-HMAC-SHA256/512. cfg = [alg, plen, iters], ps = pw || salt.
+fn pbkdf2_hmac cfg view ulong 3 ps view uchar * dk edit uchar * to ulong
+  alg = get cfg 0
+  plen = get cfg 1
+  iters = get cfg 2
+  if and ne alg 256 ne alg 512
+    ret PBKDF2_RC_BAD_ALG
+  end
+  if gt plen len ps
+    ret PBKDF2_RC_BAD_PLEN
+  end
+  if or lt iters 1 gt iters PBKDF2_MAX_ITERS
+    ret PBKDF2_RC_BAD_ITERS
+  end
+  if or lt len dk 1 gt len dk PBKDF2_MAX_DKLEN
+    ret PBKDF2_RC_BAD_DKLEN
+  end
+  tp = new ulong 96 0
+  hmac_init alg tp part ps 0 plen
+  pbkdf2_loop tp part ps plen sub len ps plen iters dk
+  pbkdf2_wipe_u tp 96
+  ret PBKDF2_RC_OK
+end
+
+fn pbkdf2_sha256 ps view uchar * plen ulong iters ulong dk edit uchar * to ulong
+  cfg = new ulong 3 0
+  put cfg 0 256
+  put cfg 1 plen
+  put cfg 2 iters
+  ret pbkdf2_hmac cfg ps dk
+end
+
+fn pbkdf2_sha512 ps view uchar * plen ulong iters ulong dk edit uchar * to ulong
+  cfg = new ulong 3 0
+  put cfg 0 512
+  put cfg 1 plen
+  put cfg 2 iters
+  ret pbkdf2_hmac cfg ps dk
+end

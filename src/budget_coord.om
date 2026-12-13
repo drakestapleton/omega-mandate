@@ -1,0 +1,469 @@
+note Omega Mandate Gate B (M07): Pure-OM-2 TCP/Ed25519 Atomic Shared Budget Coordinator.
+note Enforces spent + unresolved + proposed <= limit across competing hosts/devices.
+note Emits signed OMBG01 (160 B) attestations, persists durable state under flock+fsync.
+note Supports idempotent replay on lost reply and rejects stale restored sequence numbers.
+note CLI: mandate-budget <bind_ipv4> <port> <limit_cents> <state_file> <seed_hex64>
+
+text bg_magic "OMBG01"
+text bg_dom "OMBG01-BUDGET-V1"
+text bg_cmd_res "RESERVE"
+text bg_cmd_com "COMMIT"
+text bg_cmd_rel "RELEASE"
+text bg_cmd_st "STATUS"
+text bg_cmd_pub "PUB"
+text bg_cmd_quit "QUIT"
+text bg_err_line "ERR\n"
+text bg_bye_line "BYE\n"
+
+const BG_REC_LEN ulong 160
+const BG_MAX_OCC ulong 64
+const BG_ENTRY_LEN ulong 40
+const BG_STATE_LEN ulong 2592
+const BG_OK ulong 0
+const BG_OK_REPLAY ulong 1
+const BG_ERR_STALE ulong 23
+const BG_ERR_LIMIT ulong 29
+const BG_ERR_CONFLICT ulong 30
+const BG_ERR_FULL ulong 35
+const BG_ERR_MISSING ulong 38
+const BG_ERR_IO ulong 39
+
+global bg_seed uchar 32
+global bg_pub uchar 32
+global bg_state uchar 2592
+global bg_path uchar 256
+global bg_plen ulong 1
+
+fn bg_sign_rec rec edit uchar 160 to void
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get bg_dom i
+ end
+ put msg 16 0
+ for i ulong 96
+  put msg add 17 i get rec i
+ end
+ s = new uchar 32 0
+ for i ulong 32
+  put s i get bg_seed i
+ end
+ ues_sign s msg 113 sig
+ for i ulong 64
+  put rec add 96 i get sig i
+ end
+end
+
+fn bg_st_get off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get bg_state add off i mul i 8
+ end
+ ret v
+end
+
+fn bg_st_put off ulong v ulong to void
+ for i ulong 8
+  put bg_state add off i uchar and shr v mul i 8 255
+ end
+end
+
+fn bg_build_reply status ulong occ view uchar 16 amt ulong rec edit uchar 160 to void
+ for i ulong 160
+  put rec i 0
+ end
+ for i ulong 6
+  put rec i get bg_magic i
+ end
+ put rec 6 1
+ put rec 7 0
+ gb_u64_le rec 8 status
+ gb_u64_le rec 16 bg_st_get 0
+ gb_u64_le rec 24 bg_st_get 8
+ gb_u64_le rec 32 bg_st_get 16
+ gb_u64_le rec 40 bg_st_get 24
+ gb_u64_le rec 48 amt
+ for i ulong 16
+  put rec add 56 i get occ i
+ end
+ gb_u64_le rec 72 gb_now_sec
+ bg_sign_rec rec
+end
+
+fn bg_send_rec cfd int rec view uchar 160 to void
+ hx = new uchar 321 0
+ gb_hex_enc rec 160 hx
+ put hx 320 10
+ ok = gb_write_all cfd hx 321
+end
+
+fn bg_commit_buf st view uchar 2592 to bool
+ p = new uchar 256 0
+ pl = get bg_plen 0
+ for i ulong pl bound 256
+  put p i get bg_path i
+ end
+ if not gb_file_write_durable p pl st 2592
+  ret false
+ end
+ for i ulong 2592
+  put bg_state i get st i
+ end
+ ret true
+end
+
+fn bg_copy_state dst edit uchar 2592 to void
+ for i ulong 2592
+  put dst i get bg_state i
+ end
+end
+
+fn bg_load_state limit_cents ulong to void
+ p = new uchar 256 0
+ pl = get bg_plen 0
+ for i ulong pl bound 256
+  put p i get bg_path i
+ end
+ st = new uchar 2592 0
+ rc = gb_file_read_exact p pl st 2592
+ if eq rc 0
+  for i ulong 2592
+   put bg_state i get st i
+  end
+ else
+  for i ulong 2592
+   put st i 0
+  end
+  gb_u64_le st 0 limit_cents
+  ok = bg_commit_buf st
+ end
+end
+
+note Find occurrence index [0..63], or 64 if not found.
+fn bg_find_occ occ view uchar 16 to ulong
+ for i ulong 64
+  off = add 32 mul i 40
+  st = bg_st_get add off 32
+  if ne st 0
+   diff = uchar 0
+   for j ulong 16
+    diff = or diff xor get occ j get bg_state add off j
+   end
+   if eq diff 0
+    ret i
+   end
+  end
+ end
+ ret 64
+end
+
+fn bg_free_slot to ulong
+ for i ulong 64
+  off = add 32 mul i 40
+  if eq bg_st_get add off 32 0
+   ret i
+  end
+ end
+ ret 64
+end
+
+fn bg_write_reserve sl ulong occ view uchar 16 droid ulong amt ulong to ulong
+ cand = new uchar 2592 0
+ bg_copy_state cand
+ off = add 32 mul sl 40
+ for j ulong 16
+  put cand add off j get occ j
+ end
+ gb_u64_le cand add off 16 droid
+ gb_u64_le cand add off 24 amt
+ gb_u64_le cand add off 32 1
+ gb_u64_le cand 16 add bg_st_get 16 amt
+ gb_u64_le cand 24 add bg_st_get 24 1
+ if not bg_commit_buf cand
+  ret BG_ERR_IO
+ end
+ ret BG_OK
+end
+
+fn bg_apply_reserve occ view uchar 16 droid ulong amt ulong exp_seq ulong to ulong
+ limit = bg_st_get 0
+ spent = bg_st_get 8
+ unres = bg_st_get 16
+ seq = bg_st_get 24
+ idx = bg_find_occ occ
+ if lt idx 64
+  off = add 32 mul idx 40
+  o_dr = bg_st_get add off 16
+  o_am = bg_st_get add off 24
+  if and eq o_dr droid eq o_am amt
+   ret BG_OK_REPLAY
+  end
+  ret BG_ERR_CONFLICT
+ end
+ if and gt exp_seq 0 lt exp_seq seq
+  ret BG_ERR_STALE
+ end
+ if or eq amt 0 or gt spent limit gt unres sub limit spent
+  ret BG_ERR_LIMIT
+ end
+ avail = sub sub limit spent unres
+ if gt amt avail
+  ret BG_ERR_LIMIT
+ end
+ sl = bg_free_slot
+ if ge sl 64
+  ret BG_ERR_FULL
+ end
+ ret bg_write_reserve sl occ droid amt
+end
+
+fn bg_handle_reserve cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ occ = new uchar 16 0
+ u0 = new ulong 1 0
+ u = new ulong 3 0
+ rec = new uchar 160 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd bg_err_line 4
+  ret
+ end
+ if not gb_parse_u64 line get starts 2 get lens 2 u0
+  w = gb_write_all cfd bg_err_line 4
+  ret
+ end
+ put u 0 get u0 0
+ if not gb_parse_u64 line get starts 3 get lens 3 u0
+  w = gb_write_all cfd bg_err_line 4
+  ret
+ end
+ put u 1 get u0 0
+ if not gb_parse_u64 line get starts 4 get lens 4 u0
+  w = gb_write_all cfd bg_err_line 4
+  ret
+ end
+ put u 2 get u0 0
+ st = bg_apply_reserve occ get u 0 get u 1 get u 2
+ bg_build_reply st occ get u 1 rec
+ bg_send_rec cfd rec
+end
+
+fn bg_write_commit off ulong amt ulong to ulong
+ cand = new uchar 2592 0
+ bg_copy_state cand
+ spent = bg_st_get 8
+ unres = bg_st_get 16
+ if lt unres amt
+  ret BG_ERR_CONFLICT
+ end
+ gb_u64_le cand 8 add spent amt
+ gb_u64_le cand 16 sub unres amt
+ gb_u64_le cand 24 add bg_st_get 24 1
+ gb_u64_le cand add off 32 2
+ if not bg_commit_buf cand
+  ret BG_ERR_IO
+ end
+ ret BG_OK
+end
+
+fn bg_write_release off ulong amt ulong to ulong
+ cand = new uchar 2592 0
+ bg_copy_state cand
+ unres = bg_st_get 16
+ if lt unres amt
+  ret BG_ERR_CONFLICT
+ end
+ gb_u64_le cand 16 sub unres amt
+ gb_u64_le cand 24 add bg_st_get 24 1
+ gb_u64_le cand add off 32 3
+ if not bg_commit_buf cand
+  ret BG_ERR_IO
+ end
+ ret BG_OK
+end
+
+fn bg_handle_commit cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ occ = new uchar 16 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd bg_err_line 4
+  ret
+ end
+ rec = new uchar 160 0
+ idx = bg_find_occ occ
+ if ge idx 64
+  bg_build_reply BG_ERR_MISSING occ 0 rec
+  bg_send_rec cfd rec
+  ret
+ end
+ off = add 32 mul idx 40
+ amt = bg_st_get add off 24
+ st = bg_st_get add off 32
+ if eq st 2
+  bg_build_reply BG_OK_REPLAY occ amt rec
+  bg_send_rec cfd rec
+  ret
+ end
+ if ne st 1
+  bg_build_reply BG_ERR_CONFLICT occ amt rec
+  bg_send_rec cfd rec
+  ret
+ end
+ rc = bg_write_commit off amt
+ bg_build_reply rc occ amt rec
+ bg_send_rec cfd rec
+end
+
+fn bg_handle_release cfd int line view uchar 1024 starts view ulong 16 lens view ulong 16 to void
+ occ = new uchar 16 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd bg_err_line 4
+  ret
+ end
+ rec = new uchar 160 0
+ idx = bg_find_occ occ
+ if ge idx 64
+  bg_build_reply BG_ERR_MISSING occ 0 rec
+  bg_send_rec cfd rec
+  ret
+ end
+ off = add 32 mul idx 40
+ amt = bg_st_get add off 24
+ st = bg_st_get add off 32
+ if eq st 3
+  bg_build_reply BG_OK_REPLAY occ amt rec
+  bg_send_rec cfd rec
+  ret
+ end
+ if ne st 1
+  bg_build_reply BG_ERR_CONFLICT occ amt rec
+  bg_send_rec cfd rec
+  ret
+ end
+ rc = bg_write_release off amt
+ bg_build_reply rc occ amt rec
+ bg_send_rec cfd rec
+end
+
+fn bg_send_pub cfd int to void
+ phx = new uchar 65 0
+ pcp = new uchar 32 0
+ for i ulong 32
+  put pcp i get bg_pub i
+ end
+ gb_hex_enc pcp 32 phx
+ put phx 64 10
+ w1 = gb_write_all cfd phx 65
+end
+
+fn bg_send_status cfd int to void
+ zero16 = new uchar 16 0
+ rec = new uchar 160 0
+ bg_build_reply BG_OK zero16 0 rec
+ bg_send_rec cfd rec
+end
+
+fn bg_init_args cfg edit ulong 3 to bool
+ if lt argcnt 6
+  ret false
+ end
+ b = new uchar 256 0
+ u0 = new ulong 1 0
+ n1 = argread 1 b 0 64
+ if or le n1 0 not gb_parse_ipv4 b ulong n1 u0
+  ret false
+ end
+ put cfg 0 get u0 0
+ n2 = argread 2 b 0 32
+ if or le n2 0 not gb_parse_u64 b 0 ulong n2 u0
+  ret false
+ end
+ put cfg 1 get u0 0
+ n3 = argread 3 b 0 32
+ if or le n3 0 not gb_parse_u64 b 0 ulong n3 u0
+  ret false
+ end
+ put cfg 2 get u0 0
+ n4 = argread 4 b 0 256
+ if le n4 0
+  ret false
+ end
+ put bg_plen 0 ulong n4
+ for i ulong ulong n4 bound 256
+  put bg_path i get b i
+ end
+ n5 = argread 5 b 0 128
+ if ne n5 64
+  ret false
+ end
+ sd = new uchar 32 0
+ pk = new uchar 32 0
+ if not gb_hex_dec b 0 32 sd
+  ret false
+ end
+ ues_pubkey sd pk
+ for i ulong 32
+  put bg_seed i get sd i
+  put bg_pub i get pk i
+ end
+ ret true
+end
+
+fn bg_dispatch cfd int line view uchar 1024 n ulong to bool
+ starts = new ulong 16 0
+ lens = new ulong 16 0
+ nt = gb_split_toks line n starts lens
+ if and ge nt 5 gb_tok_eq line get starts 0 get lens 0 bg_cmd_res
+  bg_handle_reserve cfd line starts lens
+  ret true
+ end
+ if and ge nt 2 gb_tok_eq line get starts 0 get lens 0 bg_cmd_com
+  bg_handle_commit cfd line starts lens
+  ret true
+ end
+ if and ge nt 2 gb_tok_eq line get starts 0 get lens 0 bg_cmd_rel
+  bg_handle_release cfd line starts lens
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 bg_cmd_st
+  bg_send_status cfd
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 bg_cmd_pub
+  bg_send_pub cfd
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 bg_cmd_quit
+  w2 = gb_write_all cfd bg_bye_line 4
+  ret false
+ end
+ w3 = gb_write_all cfd bg_err_line 4
+ ret true
+end
+
+fn main to int
+ cfg = new ulong 3 0
+ if not bg_init_args cfg
+  ret 2
+ end
+ bg_load_state get cfg 2
+ lfd = gb_tcp_listen get cfg 0 get cfg 1
+ if lt lfd 0
+  ret 20
+ end
+ line = new uchar 1024 0
+ running = true
+ while running bound 4096
+  cfd = accept int lfd 0
+  if eq cfd -4
+   continue
+  end
+  if lt cfd 0
+   break
+  end
+  n = gb_read_line int cfd line 1024
+  if gt n 0
+   running = bg_dispatch int cfd line ulong n
+  end
+  c1 = fclose int cfd
+ end
+ c2 = fclose int lfd
+ ret 0
+end

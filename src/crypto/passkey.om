@@ -1,0 +1,643 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/crypto/passkey.om: Pure Seeded OM-2 WebAuthn/FIDO2 Passkey Engine.
+note Implements CTAP2 canonical CBOR COSE_Key (ES256 P-256 + EdDSA Ed25519), WebAuthn
+note authenticatorData (rpIdHash, UP/UV/BE/BS/AT flags, monotonic u32 signCount, attested
+note credential data), strict clientDataJSON exact-origin & base64url-challenge verification,
+note and RFC 6979 P-256 ECDSA + RFC 8032 Ed25519 sign/verify over authData || SHA-256(clientDataJSON).
+note Composes after: src/crypto/sha2_hmac.om, src/crypto/p256_ecdsa.om,
+note                 vendor/halo/sha512.om, vendor/halo/ed25519.om, vendor/halo/ed_sign.om.
+note Library unit: no om2 header, no main, no mutable globals. Prefix: pk_*.
+
+const PK_ALG_ES256 ulong 7
+const PK_ALG_EDDSA ulong 8
+
+const PK_FLAG_UP ulong 1
+const PK_FLAG_UV ulong 4
+const PK_FLAG_BE ulong 8
+const PK_FLAG_BS ulong 16
+const PK_FLAG_AT ulong 64
+
+const PK_RC_OK ulong 0
+const PK_RC_BAD_CBOR ulong 1
+const PK_RC_BAD_KEY ulong 2
+const PK_RC_BAD_AUTHDATA ulong 3
+const PK_RC_BAD_RP_ID ulong 4
+const PK_RC_BAD_FLAGS ulong 5
+const PK_RC_BAD_CLIENTDATA ulong 6
+const PK_RC_BAD_TYPE ulong 7
+const PK_RC_BAD_CHALLENGE ulong 8
+const PK_RC_BAD_ORIGIN ulong 9
+const PK_RC_SIGN_COUNT_REPLAY ulong 10
+const PK_RC_BAD_SIG ulong 11
+
+text pk_b64u_tab "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+text pk_k_type "type"
+text pk_k_chal "challenge"
+text pk_k_orig "origin"
+text pk_t_create "webauthn.create"
+text pk_t_get "webauthn.get"
+
+note ---- Constant-Time Helpers ----
+
+fn pk_wipe buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn pk_ct_eq a view uchar * b view uchar * n ulong to bool
+  d = ulong 0
+  for i ulong n
+    d = or d xor ulong get a i ulong get b i
+  end
+  ret eq d 0
+end
+
+note ---- RFC 4648 §5 Base64url (Unpadded) ----
+
+fn pk_b64_emit3 src view uchar * i ulong dst edit uchar * pos ulong to ulong
+  rem_b = sub len src i
+  v = shl ulong get src i 16
+  if ge rem_b 2
+    v = or v shl ulong get src add i 1 8
+  end
+  if ge rem_b 3
+    v = or v ulong get src add i 2
+  end
+  put dst pos get pk_b64u_tab and shr v 18 63
+  put dst add pos 1 get pk_b64u_tab and shr v 12 63
+  p = add pos 2
+  if ge rem_b 2
+    put dst p get pk_b64u_tab and shr v 6 63
+    p = add p 1
+  end
+  if ge rem_b 3
+    put dst p get pk_b64u_tab and v 63
+    p = add p 1
+  end
+  ret p
+end
+
+fn pk_b64url_encode src view uchar * dst edit uchar * to ulong
+  pos = ulong 0
+  i = ulong 0
+  while lt i len src bound 256
+    pos = pk_b64_emit3 src i dst pos
+    i = add i 3
+  end
+  ret pos
+end
+
+note ---- CTAP2 Canonical CBOR COSE_Key (ES256 = 77 B, EdDSA = 42 B) ----
+
+note Verify P-256 uncompressed SEC1 public key 0x04 || X || Y lies on curve P-256.
+fn pk_p256_check_pub pub65 view uchar 65 to bool
+  if ne get pub65 0 4
+    ret false
+  end
+  w = new ulong 1024 0
+  b = new uchar 4096 0
+  p2init w
+  for i ulong 65
+    put b add PBPUB i get pub65 i
+  end
+  p2ld w PX b add PBPUB 1
+  p2ld w PY b add PBPUB 33
+  ret p2oncv w
+end
+
+note Encode ES256 (kty=2, alg=-7, crv=1, x, y) in CTAP2 canonical CBOR key order: 1 < 3 < -1 < -2 < -3.
+fn pk_cose_encode_es256 pub65 view uchar 65 dst edit uchar 128 to ulong
+  if not pk_p256_check_pub pub65
+    ret 0
+  end
+  put dst 0 165
+  put dst 1 1
+  put dst 2 2
+  put dst 3 3
+  put dst 4 38
+  put dst 5 32
+  put dst 6 1
+  put dst 7 33
+  put dst 8 88
+  put dst 9 32
+  for i ulong 32
+    put dst add 10 i get pub65 add 1 i
+  end
+  put dst 42 34
+  put dst 43 88
+  put dst 44 32
+  for i ulong 32
+    put dst add 45 i get pub65 add 33 i
+  end
+  ret 77
+end
+
+note Encode EdDSA (kty=1, alg=-8, crv=6, x) in CTAP2 canonical CBOR key order: 1 < 3 < -1 < -2.
+fn pk_cose_encode_eddsa pub32 view uchar 32 dst edit uchar 128 to ulong
+  put dst 0 164
+  put dst 1 1
+  put dst 2 1
+  put dst 3 3
+  put dst 4 39
+  put dst 5 32
+  put dst 6 6
+  put dst 7 33
+  put dst 8 88
+  put dst 9 32
+  for i ulong 32
+    put dst add 10 i get pub32 i
+  end
+  ret 42
+end
+
+fn pk_cose_dec_es256 cb view uchar * pub65 edit uchar 65 to ulong
+  if ne len cb 77
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 0 165 ne get cb 1 1
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 2 2 ne get cb 3 3
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 4 38 ne get cb 5 32
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 6 1 ne get cb 7 33
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 8 88 ne get cb 9 32
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 42 34 ne get cb 43 88
+    ret PK_RC_BAD_CBOR
+  end
+  if ne get cb 44 32
+    ret PK_RC_BAD_CBOR
+  end
+  put pub65 0 4
+  for i ulong 32
+    put pub65 add 1 i get cb add 10 i
+    put pub65 add 33 i get cb add 45 i
+  end
+  if not pk_p256_check_pub pub65
+    ret PK_RC_BAD_KEY
+  end
+  ret PK_RC_OK
+end
+
+fn pk_cose_dec_eddsa cb view uchar * pub65 edit uchar 65 to ulong
+  if ne len cb 42
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 0 164 ne get cb 1 1
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 2 1 ne get cb 3 3
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 4 39 ne get cb 5 32
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 6 6 ne get cb 7 33
+    ret PK_RC_BAD_CBOR
+  end
+  if or ne get cb 8 88 ne get cb 9 32
+    ret PK_RC_BAD_CBOR
+  end
+  for i ulong 65
+    put pub65 i 0
+  end
+  for i ulong 32
+    put pub65 i get cb add 10 i
+  end
+  ret PK_RC_OK
+end
+
+note Strictly decode CTAP2 canonical CBOR COSE_Key (ES256 or EdDSA). Rejects non-canonical/off-curve keys.
+fn pk_cose_decode cb view uchar * pub65 edit uchar 65 alg_out edit ulong 1 to ulong
+  if eq len cb 77
+    rc = pk_cose_dec_es256 cb pub65
+    if eq rc PK_RC_OK
+      put alg_out 0 PK_ALG_ES256
+    end
+    ret rc
+  end
+  if eq len cb 42
+    rc = pk_cose_dec_eddsa cb pub65
+    if eq rc PK_RC_OK
+      put alg_out 0 PK_ALG_EDDSA
+    end
+    ret rc
+  end
+  ret PK_RC_BAD_CBOR
+end
+
+note ---- Keygen & WebAuthn Signing / Verification (ES256 RFC 6979 + EdDSA Ed25519) ----
+
+fn pk_p256_pubkey priv32 view uchar 32 pub65 edit uchar 65 to ulong
+  w = new ulong 1024 0
+  b = new uchar 4096 0
+  p2init w
+  for i ulong 32
+    put b add PBKEY i get priv32 i
+  end
+  rc = p2pub w b
+  if eq rc 0
+    for i ulong 65
+      put pub65 i get b add PBPUB i
+    end
+  end
+  pk_wipe b 4096
+  for i ulong 1024
+    put w i 0
+  end
+  cpufence
+  ret rc
+end
+
+fn pk_stage_p2msg b edit uchar 4096 auth view uchar * cd_hash view uchar 32 to void
+  al = len auth
+  for i ulong al
+    put b add PBMSG i get auth i
+  end
+  for i ulong 32
+    put b add add PBMSG al i get cd_hash i
+  end
+end
+
+fn pk_sign_es256 priv32 view uchar 32 auth view uchar * cd_hash view uchar 32 sig64 edit uchar 64 to ulong
+  if gt add len auth 32 1024
+    ret PK_RC_BAD_AUTHDATA
+  end
+  w = new ulong 1024 0
+  c = new uchar 104 0
+  b = new uchar 4096 0
+  s = new ulong 64 0
+  p2init w
+  for i ulong 32
+    put b add PBKEY i get priv32 i
+  end
+  pk_stage_p2msg b auth cd_hash
+  rc = p2sign w c b s add len auth 32
+  if eq rc 0
+    for i ulong 64
+      put sig64 i get b add PBSIG i
+    end
+  end
+  pk_wipe b 4096
+  for i ulong 1024
+    put w i 0
+  end
+  cpufence
+  if ne rc 0
+    ret PK_RC_BAD_KEY
+  end
+  ret PK_RC_OK
+end
+
+fn pk_vrfy_es256 pub65 view uchar 65 auth view uchar * cd_hash view uchar 32 sig64 view uchar 64 to ulong
+  if gt add len auth 32 1024
+    ret PK_RC_BAD_AUTHDATA
+  end
+  w = new ulong 1024 0
+  c = new uchar 104 0
+  b = new uchar 4096 0
+  s = new ulong 64 0
+  p2init w
+  for i ulong 65
+    put b add PBPUB i get pub65 i
+  end
+  for i ulong 64
+    put b add PBSIG i get sig64 i
+  end
+  pk_stage_p2msg b auth cd_hash
+  ok = p2vrfy w c b s add len auth 32
+  if eq ok 1
+    ret PK_RC_OK
+  end
+  ret PK_RC_BAD_SIG
+end
+
+fn pk_sign_eddsa seed32 view uchar 32 auth view uchar * cd_hash view uchar 32 sig64 edit uchar 64 to ulong
+  al = len auth
+  if gt add al 32 1024
+    ret PK_RC_BAD_AUTHDATA
+  end
+  m = new uchar 65536 0
+  for i ulong al
+    put m i get auth i
+  end
+  for i ulong 32
+    put m add al i get cd_hash i
+  end
+  ues_sign seed32 m add al 32 sig64
+  pk_wipe m add al 32
+  ret PK_RC_OK
+end
+
+fn pk_vrfy_eddsa pub65 view uchar 65 auth view uchar * cd_hash view uchar 32 sig64 view uchar 64 to ulong
+  al = len auth
+  if gt add al 32 1024
+    ret PK_RC_BAD_AUTHDATA
+  end
+  pk32 = new uchar 32 0
+  m = new uchar 65536 0
+  for i ulong 32
+    put pk32 i get pub65 i
+  end
+  for i ulong al
+    put m i get auth i
+  end
+  for i ulong 32
+    put m add al i get cd_hash i
+  end
+  ok = edverify pk32 m add al 32 sig64 0
+  if eq ok 1
+    ret PK_RC_OK
+  end
+  ret PK_RC_BAD_SIG
+end
+
+note ---- authenticatorData Builders & Checks ----
+
+fn pk_put_be32 dst edit uchar * pos ulong v ulong to void
+  put dst pos uchar and shr v 24 255
+  put dst add pos 1 uchar and shr v 16 255
+  put dst add pos 2 uchar and shr v 8 255
+  put dst add pos 3 uchar and v 255
+end
+
+fn pk_get_be32 src view uchar * pos ulong to ulong
+  v = shl ulong get src pos 24
+  v = or v shl ulong get src add pos 1 16
+  v = or v shl ulong get src add pos 2 8
+  ret or v ulong get src add pos 3
+end
+
+fn pk_build_assert_authdata rp_id view uchar * flags ulong sign_count ulong dst edit uchar 37 to void
+  rph = new uchar 32 0
+  dl = sha2_digest 256 rp_id rph
+  if ne dl 32
+    trap 1
+  end
+  for i ulong 32
+    put dst i get rph i
+  end
+  put dst 32 uchar and flags 255
+  pk_put_be32 dst 33 sign_count
+end
+
+note Build registration authenticatorData (step 1: 37B base with AT flag + 16B zero AAGUID).
+fn pk_reg_start rp_id view uchar * flags ulong sign_count ulong dst edit uchar 256 to void
+  base = new uchar 37 0
+  pk_build_assert_authdata rp_id or flags PK_FLAG_AT sign_count base
+  for i ulong 37
+    put dst i get base i
+  end
+  for i ulong 16
+    put dst add 37 i 0
+  end
+end
+
+note Build registration authenticatorData (step 2: append cred_id + canonical COSE_Key). Returns total len or 0.
+fn pk_reg_attach cred_id view uchar * cose view uchar 128 dst edit uchar 256 to ulong
+  clen = len cred_id
+  klen = ulong 0
+  if eq get cose 0 165
+    klen = 77
+  end
+  if eq get cose 0 164
+    klen = 42
+  end
+  if or eq klen 0 gt add add 55 clen klen 256
+    ret 0
+  end
+  put dst 53 uchar and shr clen 8 255
+  put dst 54 uchar and clen 255
+  for i ulong clen
+    put dst add 55 i get cred_id i
+  end
+  off = add 55 clen
+  for i ulong klen
+    put dst add off i get cose i
+  end
+  ret add off klen
+end
+
+fn pk_check_auth_base auth view uchar * rp_id view uchar * req_flags ulong sc_out edit ulong 1 to ulong
+  if lt len auth 37
+    ret PK_RC_BAD_AUTHDATA
+  end
+  rph = new uchar 32 0
+  dl = sha2_digest 256 rp_id rph
+  if ne dl 32
+    trap 1
+  end
+  if not pk_ct_eq part auth 0 32 rph 32
+    ret PK_RC_BAD_RP_ID
+  end
+  fl = ulong get auth 32
+  if ne and fl req_flags req_flags
+    ret PK_RC_BAD_FLAGS
+  end
+  put sc_out 0 pk_get_be32 auth 33
+  ret PK_RC_OK
+end
+
+note ---- Strict clientDataJSON Parser & Exact-Origin / Challenge Verifier ----
+
+fn pk_skip_ws s view uchar * pos ulong to ulong
+  p = pos
+  while lt p len s bound 1024
+    c = get s p
+    if and ne c 32 and ne c 9 and ne c 10 ne c 13
+      ret p
+    end
+    p = add p 1
+  end
+  ret p
+end
+
+fn pk_read_qstr s view uchar * pos ulong dst edit uchar 256 end_out edit ulong 1 to long
+  if or ge pos len s ne get s pos 34
+    ret -1
+  end
+  p = add pos 1
+  w = ulong 0
+  while lt p len s bound 1024
+    c = get s p
+    if eq c 34
+      put end_out 0 add p 1
+      ret long w
+    end
+    if or lt c 32 eq c 92
+      ret -1
+    end
+    if ge w 256
+      ret -1
+    end
+    put dst w c
+    w = add w 1
+    p = add p 1
+  end
+  ret -1
+end
+
+fn pk_read_kv json view uchar * pos ulong kbuf edit uchar 256 vbuf edit uchar 256 lens edit ulong 3 to long
+  ep = new ulong 1 0
+  kl = pk_read_qstr json pos kbuf ep
+  if lt kl 0
+    ret -1
+  end
+  p = pk_skip_ws json get ep 0
+  if or ge p len json ne get json p 58
+    ret -1
+  end
+  p = pk_skip_ws json add p 1
+  vl = pk_read_qstr json p vbuf ep
+  if lt vl 0
+    ret -1
+  end
+  put lens 0 ulong kl
+  put lens 1 ulong vl
+  put lens 2 pk_skip_ws json get ep 0
+  ret 0
+end
+
+fn pk_copy_u256 src view uchar 256 dst edit uchar 256 n ulong to void
+  for i ulong n
+    put dst i get src i
+  end
+end
+
+fn pk_extract_json_str json view uchar * key view uchar * val_out edit uchar 256 to long
+  p = pk_skip_ws json 0
+  if or ge p len json ne get json p 123
+    ret -1
+  end
+  p = pk_skip_ws json add p 1
+  kbuf = new uchar 256 0
+  vbuf = new uchar 256 0
+  lens = new ulong 3 0
+  found = ulong 0
+  flen = long -1
+  while lt p len json bound 64
+    if eq get json p 125
+      p = pk_skip_ws json add p 1
+      if ne p len json
+        ret -1
+      end
+      if eq found 1
+        ret flen
+      end
+      ret -1
+    end
+    if lt pk_read_kv json p kbuf vbuf lens 0
+      ret -1
+    end
+    if and eq get lens 0 len key pk_ct_eq kbuf key len key
+      if ne found 0
+        ret -1
+      end
+      pk_copy_u256 vbuf val_out get lens 1
+      found = 1
+      flen = long get lens 1
+    end
+    p = get lens 2
+    if lt p len json
+      if eq get json p 44
+        p = pk_skip_ws json add p 1
+      end
+    end
+  end
+  ret -1
+end
+
+note Returns 0 match, 1 malformed/missing field, 2 value mismatch.
+fn pk_check_cd_field json view uchar * key view uchar * exp view uchar * to ulong
+  val = new uchar 256 0
+  vl = pk_extract_json_str json key val
+  if lt vl 0
+    ret 1
+  end
+  if or ne ulong vl len exp not pk_ct_eq val exp len exp
+    ret 2
+  end
+  ret 0
+end
+
+note Verify clientDataJSON: kind (1=webauthn.create, 2=webauthn.get), exact base64url(chal32), exact origin.
+fn pk_verify_client_data cdjson view uchar * kind ulong chal32 view uchar 32 exp_origin view uchar * to ulong
+  tr = ulong 2
+  if eq kind 1
+    tr = pk_check_cd_field cdjson pk_k_type pk_t_create
+  end
+  if eq kind 2
+    tr = pk_check_cd_field cdjson pk_k_type pk_t_get
+  end
+  if eq tr 1
+    ret PK_RC_BAD_CLIENTDATA
+  end
+  if ne tr 0
+    ret PK_RC_BAD_TYPE
+  end
+  b64c = new uchar 64 0
+  cl = pk_b64url_encode chal32 b64c
+  cr = pk_check_cd_field cdjson pk_k_chal part b64c 0 cl
+  if eq cr 1
+    ret PK_RC_BAD_CLIENTDATA
+  end
+  if ne cr 0
+    ret PK_RC_BAD_CHALLENGE
+  end
+  or_r = pk_check_cd_field cdjson pk_k_orig exp_origin
+  if eq or_r 1
+    ret PK_RC_BAD_CLIENTDATA
+  end
+  if ne or_r 0
+    ret PK_RC_BAD_ORIGIN
+  end
+  ret PK_RC_OK
+end
+
+note ---- End-to-End WebAuthn Registration & Assertion Verification ----
+
+note Verify attested registration authData + canonical CTAP2 COSE_Key (on-curve P-256 / Ed25519)
+note and self-attestation signature over authData || cd_hash (SHA-256(clientDataJSON)).
+fn pk_verify_reg_inner auth view uchar * cdh view uchar 32 sig64 view uchar 64 pub65 edit uchar 65 alg_out edit ulong 1 to ulong
+  if lt len auth 57
+    ret PK_RC_BAD_AUTHDATA
+  end
+  clen = or shl ulong get auth 53 8 ulong get auth 54
+  koff = add 55 clen
+  if ge koff len auth
+    ret PK_RC_BAD_AUTHDATA
+  end
+  rc = pk_cose_decode part auth koff sub len auth koff pub65 alg_out
+  if ne rc PK_RC_OK
+    ret rc
+  end
+  if eq get alg_out 0 PK_ALG_ES256
+    ret pk_vrfy_es256 pub65 auth cdh sig64
+  end
+  if eq get alg_out 0 PK_ALG_EDDSA
+    ret pk_vrfy_eddsa pub65 auth cdh sig64
+  end
+  ret PK_RC_BAD_KEY
+end
+
+note Verify ES256 or EdDSA assertion signature over authData || cd_hash (SHA-256(clientDataJSON)).
+fn pk_verify_assert_sig alg ulong pub65 view uchar 65 auth view uchar * cdh view uchar 32 sig64 view uchar 64 to ulong
+  if eq alg PK_ALG_ES256
+    ret pk_vrfy_es256 pub65 auth cdh sig64
+  end
+  if eq alg PK_ALG_EDDSA
+    ret pk_vrfy_eddsa pub65 auth cdh sig64
+  end
+  ret PK_RC_BAD_KEY
+end

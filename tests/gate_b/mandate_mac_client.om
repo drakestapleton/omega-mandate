@@ -1,0 +1,375 @@
+note Omega Mandate Gate B: Pure-OM-2 Portable Mac/Linux Crypto Client (no sockets; compiles with target a64macos!).
+note Used on Drake's Mac to mint certs, sign OMDC01 challenges with Mac's local droid seed,
+note and independently verify Ed25519 OMWT01/OMBG01/OMPC01/OMRCPT01 replies from Spark daemons.
+
+text mc_c_pub "pubkey"
+text mc_c_mint "mint-cert"
+text mc_c_sign "sign-chal"
+text mc_c_srev "sign-rev"
+text mc_c_vwt "verify-wt"
+text mc_c_vbg "verify-bg"
+text mc_c_vpc "verify-pc"
+text mc_c_vrc "verify-rcpt"
+text mc_dom_wt "OMWT01-WIT-V1"
+text mc_dom_bg "OMBG01-BUDGET-V1"
+text mc_dom_pc "OMPC01-CHAL-V1"
+text mc_dom_rc "OMRCPT01-LIVE-V1"
+text mc_dom_rv "OMREV01-V1"
+text mc_ok_str "OK\n"
+
+fn mc_rd_u64 b view uchar * off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get b add off i mul i 8
+ end
+ ret v
+end
+
+fn mc_hex_nib c uchar to int
+ if and ge c 48 le c 57
+  ret int sub c 48
+ end
+ if and ge c 97 le c 102
+  ret int add 10 sub c 97
+ end
+ if and ge c 65 le c 70
+  ret int add 10 sub c 65
+ end
+ ret -1
+end
+
+fn mc_hex_enc src view uchar * n ulong dst edit uchar * to void
+ for i ulong n bound 512
+  v = uint get src i
+  put dst mul i 2 sh_hexd shr v 4
+  put dst add mul i 2 1 sh_hexd and v 15
+ end
+end
+
+fn mc_hex_dec src view uchar * nbytes ulong dst edit uchar * to bool
+ if lt len src mul nbytes 2
+  ret false
+ end
+ for i ulong nbytes bound 512
+  hi = mc_hex_nib get src mul i 2
+  lo = mc_hex_nib get src add mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret false
+  end
+  put dst i uchar or shl uint hi 4 uint lo
+ end
+ ret true
+end
+
+fn mc_parse_u64 b view uchar * n ulong out_v edit ulong 1 to bool
+ if eq n 0
+  ret false
+ end
+ v = ulong 0
+ for i ulong n bound 32
+  c = get b i
+  if or lt c 48 gt c 57
+   ret false
+  end
+  v = add mul v 10 ulong sub c 48
+ end
+ put out_v 0 v
+ ret true
+end
+
+fn mc_arg_eq idx ulong lit view uchar * to bool
+ b = new uchar 64 0
+ n = argread idx b 0 64
+ if ne n long len lit
+  ret false
+ end
+ for i ulong len lit bound 64
+  if ne get b i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn mc_arg_u64 idx ulong out_v edit ulong 1 to bool
+ b = new uchar 32 0
+ n = argread idx b 0 32
+ if le n 0
+  ret false
+ end
+ ret mc_parse_u64 b ulong n out_v
+end
+
+fn mc_arg_hex idx ulong nbytes ulong dst edit uchar * to bool
+ b = new uchar 512 0
+ n = argread idx b 0 512
+ if ne n long mul nbytes 2
+  ret false
+ end
+ ret mc_hex_dec b nbytes dst
+end
+
+fn mc_print_hex buf view uchar * n ulong to void
+ hx = new uchar 512 0
+ mc_hex_enc buf n hx
+ put hx mul n 2 10
+ w = write 1 hx 0 add mul n 2 1
+end
+
+fn mc_do_pubkey to int
+ sd = new uchar 32 0
+ if not mc_arg_hex 2 32 sd
+  ret 2
+ end
+ pk = new uchar 32 0
+ ues_pubkey sd pk
+ mc_print_hex pk 32
+ ret 0
+end
+
+fn mc_do_mint to int
+ osd = new uchar 32 0
+ dpk = new uchar 32 0
+ u0 = new ulong 1 0
+ u1 = new ulong 1 0
+ u2 = new ulong 1 0
+ u3 = new ulong 1 0
+ u4 = new ulong 1 0
+ u5 = new ulong 1 0
+ ok1 = and mc_arg_hex 2 32 osd mc_arg_hex 3 32 dpk
+ ok2 = and mc_arg_u64 4 u0 and mc_arg_u64 5 u1 mc_arg_u64 6 u2
+ ok3 = and mc_arg_u64 7 u3 and mc_arg_u64 8 u4 mc_arg_u64 9 u5
+ if not and ok1 and ok2 ok3
+  ret 2
+ end
+ gid = new uchar 16 0
+ for i ulong 16
+  put gid i uchar add 1 i
+ end
+ meta = new ulong 6 0
+ put meta 0 get u0 0
+ put meta 1 get u1 0
+ put meta 2 get u2 0
+ put meta 3 get u3 0
+ put meta 4 get u4 0
+ put meta 5 get u5 0
+ cert = new uchar 168 0
+ id_build_cert_hdr dpk gid meta cert
+ id_sign_cert osd cert
+ mc_print_hex cert 168
+ ret 0
+end
+
+fn mc_do_sign to int
+ dsd = new uchar 32 0
+ cert = new uchar 168 0
+ chal = new uchar 32 0
+ terms = new uchar 32 0
+ u_h = new ulong 1 0
+ u_r = new ulong 1 0
+ ok1 = and mc_arg_hex 2 32 dsd mc_arg_hex 3 168 cert
+ ok2 = and mc_arg_hex 4 32 chal mc_arg_hex 5 32 terms
+ ok3 = and mc_arg_u64 6 u_h mc_arg_u64 7 u_r
+ if not and ok1 and ok2 ok3
+  ret 2
+ end
+ meta = new ulong 2 0
+ put meta 0 get u_h 0
+ put meta 1 get u_r 0
+ resp = new uchar 152 0
+ id_sign_chal dsd cert chal terms meta resp
+ mc_print_hex resp 152
+ ret 0
+end
+
+fn mc_do_vwt to int
+ rec = new uchar 184 0
+ pub = new uchar 32 0
+ u_st = new ulong 1 0
+ u_sq = new ulong 1 0
+ if not and mc_arg_hex 2 184 rec and mc_arg_hex 3 32 pub and mc_arg_u64 4 u_st mc_arg_u64 5 u_sq
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 13
+  put msg i get mc_dom_wt i
+ end
+ put msg 13 0
+ for i ulong 120
+  put msg add 14 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 120 i
+ end
+ if ne edverify pub msg 134 sig 0 1
+  ret 61
+ end
+ st = mc_rd_u64 rec 104
+ osq = mc_rd_u64 rec 112
+ if or ne st get u_st 0 ne osq get u_sq 0
+  ret 62
+ end
+ w = write 1 mc_ok_str 0 3
+ ret 0
+end
+
+fn mc_vbg_sig rec view uchar 160 pub view uchar 32 to bool
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get mc_dom_bg i
+ end
+ put msg 16 0
+ for i ulong 96
+  put msg add 17 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 96 i
+ end
+ ret eq edverify pub msg 113 sig 0 1
+end
+
+fn mc_do_vbg to int
+ rec = new uchar 160 0
+ pub = new uchar 32 0
+ u_st = new ulong 1 0
+ u_sp = new ulong 1 0
+ u_un = new ulong 1 0
+ if not mc_arg_hex 2 160 rec
+  ret 2
+ end
+ if not mc_arg_hex 3 32 pub
+  ret 2
+ end
+ if not mc_arg_u64 4 u_st
+  ret 2
+ end
+ if not mc_arg_u64 5 u_sp
+  ret 2
+ end
+ if not mc_arg_u64 6 u_un
+  ret 2
+ end
+ if not mc_vbg_sig rec pub
+  ret 61
+ end
+ if ne mc_rd_u64 rec 8 get u_st 0
+  ret 62
+ end
+ if ne mc_rd_u64 rec 24 get u_sp 0
+  ret 62
+ end
+ if ne mc_rd_u64 rec 32 get u_un 0
+  ret 62
+ end
+ w = write 1 mc_ok_str 0 3
+ ret 0
+end
+
+fn mc_do_vpc to int
+ rec = new uchar 144 0
+ pub = new uchar 32 0
+ if not and mc_arg_hex 2 144 rec mc_arg_hex 3 32 pub
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 14
+  put msg i get mc_dom_pc i
+ end
+ put msg 14 0
+ for i ulong 80
+  put msg add 15 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 80 i
+ end
+ if ne edverify pub msg 95 sig 0 1
+  ret 61
+ end
+ w = write 1 mc_ok_str 0 3
+ ret 0
+end
+
+fn mc_do_vrc to int
+ rec = new uchar 160 0
+ pub = new uchar 32 0
+ u_st = new ulong 1 0
+ if not and mc_arg_hex 2 160 rec and mc_arg_hex 3 32 pub mc_arg_u64 4 u_st
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get mc_dom_rc i
+ end
+ put msg 16 0
+ for i ulong 96
+  put msg add 17 i get rec i
+ end
+ for i ulong 64
+  put sig i get rec add 96 i
+ end
+ if ne edverify pub msg 113 sig 0 1
+  ret 61
+ end
+ st = or ulong get rec 10 shl ulong get rec 11 8
+ if ne st get u_st 0
+  ret 62
+ end
+ w = write 1 mc_ok_str 0 3
+ ret 0
+end
+
+fn mc_do_sign_rev to int
+ osd = new uchar 32 0
+ u_rv = new ulong 1 0
+ if not and mc_arg_hex 2 32 osd mc_arg_u64 3 u_rv
+  ret 2
+ end
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 10
+  put msg i get mc_dom_rv i
+ end
+ put msg 10 0
+ rev = get u_rv 0
+ for i ulong 8
+  put msg add 11 i uchar and shr rev mul i 8 255
+ end
+ ues_sign osd msg 19 sig
+ mc_print_hex sig 64
+ ret 0
+end
+
+fn main to int
+ if lt argcnt 2
+  ret 2
+ end
+ if mc_arg_eq 1 mc_c_pub
+  ret mc_do_pubkey
+ end
+ if mc_arg_eq 1 mc_c_mint
+  ret mc_do_mint
+ end
+ if mc_arg_eq 1 mc_c_sign
+  ret mc_do_sign
+ end
+ if mc_arg_eq 1 mc_c_srev
+  ret mc_do_sign_rev
+ end
+ if mc_arg_eq 1 mc_c_vwt
+  ret mc_do_vwt
+ end
+ if mc_arg_eq 1 mc_c_vbg
+  ret mc_do_vbg
+ end
+ if mc_arg_eq 1 mc_c_vpc
+  ret mc_do_vpc
+ end
+ if mc_arg_eq 1 mc_c_vrc
+  ret mc_do_vrc
+ end
+ ret 2
+end

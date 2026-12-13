@@ -1,0 +1,196 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/crypto/sha1.om: Pure Seeded OM-2 FIPS 180-4 SHA-1 and RFC 2104 HMAC-SHA1 library unit.
+note Strictly scoped for legacy RFC 4226 HOTP / RFC 6238 TOTP interoperability (never for signatures).
+note Library unit: no om2 header, no main, no mutable globals. Prefix: sha1_ / hmac_sha1*.
+note Context layout c (ulong 24):
+note   0..4  H0..H4 (32-bit words stored in low 32 bits of ulong)
+note   5     total bytes absorbed
+note   6     pending block byte count (0..63)
+note   8..23 pending 64-byte block (packed 4 bytes per ulong in cells 8..23, big-endian)
+
+fn sha1_rotl32 x ulong n ulong to ulong
+  v = and x 4294967295
+  ret and or shl v n shr v sub 32 n 4294967295
+end
+
+fn sha1_wipe_u buf edit ulong * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn sha1_wipe_b buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn sha1_init c edit ulong 24 to void
+  for i ulong 24
+    put c i 0
+  end
+  put c 0 1732584193
+  put c 1 4023233417
+  put c 2 2562383102
+  put c 3 271733878
+  put c 4 3285377520
+end
+
+fn sha1_f t ulong b ulong cc ulong d ulong to ulong
+  if lt t 20
+    ret or and b cc and xor b 4294967295 d
+  end
+  if lt t 40
+    ret xor b xor cc d
+  end
+  if lt t 60
+    ret or or and b cc and b d and cc d
+  end
+  ret xor b xor cc d
+end
+
+fn sha1_k t ulong to ulong
+  if lt t 20
+    ret 1518500249
+  end
+  if lt t 40
+    ret 1859775393
+  end
+  if lt t 60
+    ret 2400959708
+  end
+  ret 3395469782
+end
+
+fn sha1_expand c view ulong 24 w edit ulong 80 to void
+  for i ulong 16
+    put w i get c add 8 i
+  end
+  for i ulong 64
+    k = add 16 i
+    t = xor get w sub k 3 get w sub k 8
+    t = xor t get w sub k 14
+    t = xor t get w sub k 16
+    put w k sha1_rotl32 t 1
+  end
+end
+
+fn sha1_compress c edit ulong 24 to void
+  w = new ulong 80 0
+  sha1_expand c w
+  a = get c 0
+  b = get c 1
+  cc = get c 2
+  d = get c 3
+  e = get c 4
+  for t ulong 80
+    tmp = add sha1_rotl32 a 5 sha1_f t b cc d
+    tmp = add tmp e
+    tmp = add tmp sha1_k t
+    tmp = and add tmp get w t 4294967295
+    e = d
+    d = cc
+    cc = sha1_rotl32 b 30
+    b = a
+    a = tmp
+  end
+  put c 0 and add get c 0 a 4294967295
+  put c 1 and add get c 1 b 4294967295
+  put c 2 and add get c 2 cc 4294967295
+  put c 3 and add get c 3 d 4294967295
+  put c 4 and add get c 4 e 4294967295
+  sha1_wipe_u w 80
+end
+
+fn sha1_push_byte c edit ulong 24 byte_v ulong to void
+  p = get c 6
+  wi = add 8 shr p 2
+  sh = mul sub 3 and p 3 8
+  cur = get c wi
+  if eq and p 3 0
+    cur = 0
+  end
+  put c wi or cur shl and byte_v 255 sh
+  p = add p 1
+  if eq p 64
+    sha1_compress c
+    for j ulong 16
+      put c add 8 j 0
+    end
+    p = 0
+  end
+  put c 6 p
+end
+
+fn sha1_update c edit ulong 24 m view uchar * to void
+  n = len m
+  put c 5 add get c 5 n
+  for i ulong n
+    sha1_push_byte c ulong get m i
+  end
+end
+
+fn sha1_final c edit ulong 24 dst edit uchar 20 to void
+  bits = mul get c 5 8
+  sha1_push_byte c 128
+  while ne get c 6 56 bound 128
+    sha1_push_byte c 0
+  end
+  for i ulong 8
+    sha1_push_byte c and shr bits mul sub 7 i 8 255
+  end
+  for i ulong 5
+    v = get c i
+    put dst mul i 4 uchar and shr v 24 255
+    put dst add mul i 4 1 uchar and shr v 16 255
+    put dst add mul i 4 2 uchar and shr v 8 255
+    put dst add mul i 4 3 uchar and v 255
+  end
+  sha1_wipe_u c 24
+end
+
+fn sha1_digest m view uchar * dst edit uchar 20 to void
+  c = new ulong 24 0
+  sha1_init c
+  sha1_update c m
+  sha1_final c dst
+end
+
+note RFC 2104 HMAC-SHA1(key, msg) -> dst[0..20). Explicit zeroization + cpufence.
+fn hmac_sha1 key view uchar * msg view uchar * dst edit uchar 20 to void
+  kb = new uchar 64 0
+  pad = new uchar 64 0
+  inner = new uchar 20 0
+  c = new ulong 24 0
+  if gt len key 64
+    sha1_digest key inner
+    for i ulong 20
+      put kb i get inner i
+    end
+  else
+    for i ulong len key
+      put kb i get key i
+    end
+  end
+  for i ulong 64
+    put pad i xor get kb i 54
+  end
+  sha1_init c
+  sha1_update c pad
+  sha1_update c msg
+  sha1_final c inner
+  for i ulong 64
+    put pad i xor get kb i 92
+  end
+  sha1_init c
+  sha1_update c pad
+  sha1_update c inner
+  sha1_final c dst
+  sha1_wipe_b kb 64
+  sha1_wipe_b pad 64
+  sha1_wipe_b inner 20
+end

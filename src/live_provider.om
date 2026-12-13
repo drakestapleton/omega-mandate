@@ -1,0 +1,676 @@
+note Omega Mandate Gate B (M08): Pure-OM-2 TCP/Ed25519 Live Independent Provider Daemon.
+note Holds its own Ed25519 keypair, owner root pubkey, and separate append-only ledger.
+note Issues fresh quote-bound OMPC01 (144 B) challenges, verifies droid OMDI01 + OMDC01
+note and exact 7-field quote terms (refusing ANY substitution including reduced price!),
+note commits at-most-once per occurrence, answers STATUS queries, returns signed
+note OMRCPT01 (160 B) receipts, and enforces revocation epoch updates.
+note CLI: mandate-provider <bind_ipv4> <port> <ledger_file> <prov_seed64> <owner_pub64>
+
+text lp_magic_chal "OMPC01"
+text lp_dom_chal "OMPC01-CHAL-V1"
+text lp_magic_rcpt "OMRCPT01"
+text lp_dom_rcpt "OMRCPT01-LIVE-V1"
+text lp_dom_terms "OMTERMS01-V1"
+text lp_dom_rev "OMREV01-V1"
+text lp_magic_st "OMLP01"
+text lp_cmd_chal "CHALLENGE"
+text lp_cmd_com "COMMIT"
+text lp_cmd_st "STATUS"
+text lp_cmd_rev "REVOKE"
+text lp_cmd_pub "PUB"
+text lp_cmd_quit "QUIT"
+text lp_err_line "ERR\n"
+text lp_ok_line "OK\n"
+text lp_bye_line "BYE\n"
+
+const LP_CHAL_LEN ulong 144
+const LP_RCPT_LEN ulong 160
+const LP_MAX_SLOTS ulong 32
+const LP_STATE_LEN ulong 5160
+const LP_OK ulong 0
+const LP_OK_REPLAY ulong 1
+const LP_ERR_CONFLICT ulong 30
+const LP_ERR_TERMS ulong 31
+const LP_ERR_NONCE ulong 32
+const LP_ERR_FULL ulong 35
+const LP_ERR_ABSENT ulong 38
+const LP_ERR_IO ulong 39
+
+global lp_seed uchar 32
+global lp_pub uchar 32
+global lp_owner_pub uchar 32
+global lp_rev_epoch ulong 1
+global lp_seq ulong 1
+global lp_nonce_ctr ulong 1
+global lp_path uchar 256
+global lp_plen ulong 1
+note Pending challenges: 32 slots * 96 B (occ16, chal32, terms32, nonce8, used8)
+global lp_pend uchar 3072
+note Committed ledger: 32 slots * 160 B (exact signed OMRCPT01 receipts!)
+global lp_ledger uchar 5120
+global lp_lcnt ulong 1
+
+fn lp_hash_terms occ view uchar 16 fields view ulong 6 out_h edit uchar 32 to void
+ for i ulong 12
+  put sh_dat i get lp_dom_terms i
+ end
+ put sh_dat 12 0
+ for i ulong 16
+  put sh_dat add 13 i get occ i
+ end
+ for f ulong 6
+  v = get fields f
+  base = add 29 mul f 8
+  for j ulong 8
+   sh = mul j 8
+   put sh_dat add base j uchar and shr v sh 255
+  end
+ end
+ sh_all 77
+ for i ulong 32
+  put out_h i get sh_dig i
+ end
+end
+
+fn lp_sign_chal rec edit uchar 144 to void
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 14
+  put msg i get lp_dom_chal i
+ end
+ put msg 14 0
+ for i ulong 80
+  put msg add 15 i get rec i
+ end
+ s = new uchar 32 0
+ for i ulong 32
+  put s i get lp_seed i
+ end
+ ues_sign s msg 95 sig
+ for i ulong 64
+  put rec add 80 i get sig i
+ end
+end
+
+fn lp_sign_rcpt rec edit uchar 160 to void
+ msg = new uchar 65536 0
+ sig = new uchar 64 0
+ for i ulong 16
+  put msg i get lp_dom_rcpt i
+ end
+ put msg 16 0
+ for i ulong 96
+  put msg add 17 i get rec i
+ end
+ s = new uchar 32 0
+ for i ulong 32
+  put s i get lp_seed i
+ end
+ ues_sign s msg 113 sig
+ for i ulong 64
+  put rec add 96 i get sig i
+ end
+end
+
+note Exact OMRCPT01 160B layout:
+note [0..8)="OMRCPT01", [8]=ver(1), [9]=0, [10..12)=status(u16 LE), [12..16)=seq(u32 LE),
+note [16..32)=occ_id(16), [32..64)=terms_hash(32), [64..96)=droid_pub(32), [96..160)=provider_sig(64).
+fn lp_pack_rcpt status ulong seq ulong occ view uchar 16 terms view uchar 32 dpub view uchar 32 rec edit uchar 160 to void
+ for i ulong 160
+  put rec i 0
+ end
+ for i ulong 8
+  put rec i get lp_magic_rcpt i
+ end
+ put rec 8 1
+ put rec 9 0
+ put rec 10 uchar and status 255
+ put rec 11 uchar and shr status 8 255
+ put rec 12 uchar and seq 255
+ put rec 13 uchar and shr seq 8 255
+ put rec 14 uchar and shr seq 16 255
+ put rec 15 uchar and shr seq 24 255
+ for i ulong 16
+  put rec add 16 i get occ i
+ end
+ for i ulong 32
+  put rec add 32 i get terms i
+  put rec add 64 i get dpub i
+ end
+ lp_sign_rcpt rec
+end
+
+fn lp_send_hex cfd int buf view uchar * n ulong to void
+ hx = new uchar 321 0
+ gb_hex_enc buf n hx
+ put hx mul n 2 10
+ ok = gb_write_all cfd hx add mul n 2 1
+end
+
+fn lp_find_ledger occ view uchar 16 to ulong
+ cnt = get lp_lcnt 0
+ for i ulong cnt bound 32
+  off = add mul i 160 16
+  diff = uchar 0
+  for j ulong 16
+   diff = or diff xor get occ j get lp_ledger add off j
+  end
+  if eq diff 0
+   ret i
+  end
+ end
+ ret 32
+end
+
+fn lp_pend_get off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get lp_pend add off i mul i 8
+ end
+ ret v
+end
+
+fn lp_pend_put off ulong v ulong to void
+ for i ulong 8
+  put lp_pend add off i uchar and shr v mul i 8 255
+ end
+end
+
+fn lp_find_pend occ view uchar 16 to ulong
+ for i ulong 32
+  off = mul i 96
+  used = lp_pend_get add off 88
+  if ne used 0
+   diff = uchar 0
+   for j ulong 16
+    diff = or diff xor get occ j get lp_pend add off j
+   end
+   if eq diff 0
+    ret i
+   end
+  end
+ end
+ ret 32
+end
+
+fn lp_alloc_pend to ulong
+ for i ulong 32
+  if eq lp_pend_get add mul i 96 88 0
+   ret i
+  end
+ end
+ ret 32
+end
+
+note Durable state layout (5160 B):
+note [0..6)="OMLP01", [6]=1, [7]=0, [8..16)=rev_epoch, [16..24)=seq, [24..32)=nonce_ctr, [32..40)=lcnt,
+note [40..5160)=32*160B signed OMRCPT01 ledger.
+fn lp_save_state_buf rev ulong seq ulong nctr ulong lcnt ulong opt_idx ulong opt_rcpt view uchar 160 to bool
+ buf = new uchar 5160 0
+ for i ulong 6
+  put buf i get lp_magic_st i
+ end
+ put buf 6 1
+ put buf 7 0
+ gb_u64_le buf 8 rev
+ gb_u64_le buf 16 seq
+ gb_u64_le buf 24 nctr
+ gb_u64_le buf 32 lcnt
+ for i ulong 5120
+  put buf add 40 i get lp_ledger i
+ end
+ if lt opt_idx 32
+  off = add 40 mul opt_idx 160
+  for j ulong 160
+   put buf add off j get opt_rcpt j
+  end
+ end
+ p = new uchar 256 0
+ pl = get lp_plen 0
+ for i ulong pl bound 256
+  put p i get lp_path i
+ end
+ ret gb_file_write_durable p pl buf 5160
+end
+
+fn lp_load_state to void
+ put lp_rev_epoch 0 1
+ put lp_seq 0 0
+ put lp_nonce_ctr 0 100
+ put lp_lcnt 0 0
+ for i ulong 5120
+  put lp_ledger i 0
+ end
+ p = new uchar 256 0
+ pl = get lp_plen 0
+ for i ulong pl bound 256
+  put p i get lp_path i
+ end
+ buf = new uchar 5160 0
+ if ne gb_file_read_exact p pl buf 5160 0
+  ret
+ end
+ for i ulong 6
+  if ne get buf i get lp_magic_st i
+   ret
+  end
+ end
+ if ne get buf 6 1
+  ret
+ end
+ lcnt = gb_rd_u64_le buf 32
+ if gt lcnt 32
+  ret
+ end
+ put lp_rev_epoch 0 gb_rd_u64_le buf 8
+ put lp_seq 0 gb_rd_u64_le buf 16
+ put lp_nonce_ctr 0 gb_rd_u64_le buf 24
+ put lp_lcnt 0 lcnt
+ for i ulong 5120
+  put lp_ledger i get buf add 40 i
+ end
+end
+
+fn lp_store_chal sl ulong occ view uchar 16 chal view uchar 32 terms view uchar 32 nonce ulong rec edit uchar 144 to void
+ off = mul sl 96
+ for j ulong 16
+  put lp_pend add off j get occ j
+ end
+ for j ulong 32
+  put lp_pend add add off 16 j get chal j
+  put lp_pend add add off 48 j get terms j
+ end
+ lp_pend_put add off 80 nonce
+ lp_pend_put add off 88 1
+ for j ulong 6
+  put rec j get lp_magic_chal j
+ end
+ put rec 6 1
+ put rec 7 0
+ for j ulong 32
+  put rec add 8 j get chal j
+  put rec add 40 j get terms j
+ end
+ gb_u64_le rec 72 nonce
+ lp_sign_chal rec
+end
+
+fn lp_handle_chal cfd int line view uchar 2048 starts view ulong 16 lens view ulong 16 to void
+ occ = new uchar 16 0
+ u0 = new ulong 1 0
+ fields = new ulong 6 0
+ chal = new uchar 32 0
+ terms = new uchar 32 0
+ rec = new uchar 144 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ for k ulong 4
+  if not gb_parse_u64 line get starts add k 2 get lens add k 2 u0
+   w = gb_write_all cfd lp_err_line 4
+   ret
+  end
+  put fields k get u0 0
+ end
+ if not gb_parse_u64 line get starts 6 get lens 6 u0
+  w = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ put fields 5 get u0 0
+ sl = lp_find_pend occ
+ if ge sl 32
+  sl = lp_alloc_pend
+ end
+ if ge sl 32
+  w2 = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ nonce = add get lp_nonce_ctr 0 1
+ put lp_nonce_ctr 0 nonce
+ put fields 4 nonce
+ r = random chal 0 32 0
+ if ne r 32
+  w3 = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ lp_hash_terms occ fields terms
+ lp_store_chal sl occ chal terms nonce rec
+ lp_send_hex cfd rec 144
+end
+
+fn lp_parse_commit line view uchar 2048 starts view ulong 16 lens view ulong 16 cert edit uchar 168 resp edit uchar 152 vals edit ulong 8 to bool
+ if not and eq get lens 1 336 gb_hex_dec line get starts 1 168 cert
+  ret false
+ end
+ if not and eq get lens 2 304 gb_hex_dec line get starts 2 152 resp
+  ret false
+ end
+ u0 = new ulong 1 0
+ for k ulong 8
+  if not gb_parse_u64 line get starts add k 4 get lens add k 4 u0
+   ret false
+  end
+  put vals k get u0 0
+ end
+ ret true
+end
+
+fn lp_ledger_replay lidx ulong terms view uchar 32 rcpt edit uchar 160 to bool
+ loff = mul lidx 160
+ base = add loff 32
+ diff = uchar 0
+ for j ulong 32
+  diff = or diff xor get terms j get lp_ledger add base j
+ end
+ if ne diff 0
+  ret false
+ end
+ for j ulong 160
+  put rcpt j get lp_ledger add loff j
+ end
+ ret true
+end
+
+fn lp_check_pend pidx ulong nonce ulong terms view uchar 32 pchal edit uchar 32 to ulong
+ poff = mul pidx 96
+ if ne lp_pend_get add poff 80 nonce
+  ret LP_ERR_NONCE
+ end
+ cbase = add poff 16
+ tbase = add poff 48
+ tdiff = uchar 0
+ for j ulong 32
+  put pchal j get lp_pend add cbase j
+  tdiff = or tdiff xor get terms j get lp_pend add tbase j
+ end
+ if ne tdiff 0
+  ret LP_ERR_TERMS
+ end
+ ret LP_OK
+end
+
+fn lp_verify_droid cert view uchar 168 resp view uchar 152 pchal view uchar 32 terms view uchar 32 vals view ulong 8 to ulong
+ opub = new uchar 32 0
+ for j ulong 32
+  put opub j get lp_owner_pub j
+ end
+ pol = new ulong 5 0
+ put pol 0 get vals 5
+ put pol 1 get vals 6
+ put pol 2 1
+ note Always enforce server wall-clock time (never trust client-supplied now_s!).
+ put pol 3 gb_now_sec
+ put pol 4 get lp_rev_epoch 0
+ ret id_verify_chal cert resp opub pchal terms pol
+end
+
+fn lp_append_ledger pidx ulong occ view uchar 16 terms view uchar 32 dpub view uchar 32 rcpt edit uchar 160 to void
+ cnt = get lp_lcnt 0
+ if ge cnt 32
+  lp_pack_rcpt LP_ERR_FULL get lp_seq 0 occ terms dpub rcpt
+  ret
+ end
+ nseq = add get lp_seq 0 1
+ lp_pack_rcpt LP_OK nseq occ terms dpub rcpt
+ if not lp_save_state_buf get lp_rev_epoch 0 nseq get lp_nonce_ctr 0 add cnt 1 cnt rcpt
+  lp_pack_rcpt LP_ERR_IO get lp_seq 0 occ terms dpub rcpt
+  ret
+ end
+ put lp_seq 0 nseq
+ loff = mul cnt 160
+ for j ulong 160
+  put lp_ledger add loff j get rcpt j
+ end
+ put lp_lcnt 0 add cnt 1
+ note Clear consumed pending challenge slot to prevent table exhaustion.
+ lp_pend_put add mul pidx 96 88 0
+end
+
+fn lp_commit_core cert view uchar 168 resp view uchar 152 occ view uchar 16 vals view ulong 8 rcpt edit uchar 160 to void
+ fields = new ulong 6 0
+ for k ulong 6
+  put fields k get vals k
+ end
+ terms = new uchar 32 0
+ lp_hash_terms occ fields terms
+ dpub = new uchar 32 0
+ for j ulong 32
+  put dpub j get cert add 8 j
+ end
+ lidx = lp_find_ledger occ
+ if lt lidx 32
+  if lp_ledger_replay lidx terms rcpt
+   ret
+  end
+  lp_pack_rcpt LP_ERR_CONFLICT get lp_seq 0 occ terms dpub rcpt
+  ret
+ end
+ pidx = lp_find_pend occ
+ if ge pidx 32
+  lp_pack_rcpt LP_ERR_ABSENT get lp_seq 0 occ terms dpub rcpt
+  ret
+ end
+ pchal = new uchar 32 0
+ prc = lp_check_pend pidx get vals 4 terms pchal
+ if ne prc LP_OK
+  lp_pack_rcpt prc get lp_seq 0 occ terms dpub rcpt
+  ret
+ end
+ irc = lp_verify_droid cert resp pchal terms vals
+ if ne irc ID_OK
+  lp_pack_rcpt irc get lp_seq 0 occ terms dpub rcpt
+  ret
+ end
+ lp_append_ledger pidx occ terms dpub rcpt
+end
+
+note COMMIT <cert336> <resp304> <occ32> <payee> <action> <currency> <amount> <nonce> <role> <host_id> <now_s>
+fn lp_handle_commit cfd int line view uchar 2048 starts view ulong 16 lens view ulong 16 to void
+ cert = new uchar 168 0
+ resp = new uchar 152 0
+ occ = new uchar 16 0
+ vals = new ulong 8 0
+ rcpt = new uchar 160 0
+ if not and eq get lens 3 32 gb_hex_dec line get starts 3 16 occ
+  w = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ if not lp_parse_commit line starts lens cert resp vals
+  w = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ lp_commit_core cert resp occ vals rcpt
+ lp_send_hex cfd rcpt 160
+end
+
+fn lp_handle_status cfd int line view uchar 2048 starts view ulong 16 lens view ulong 16 to void
+ occ = new uchar 16 0
+ if not and eq get lens 1 32 gb_hex_dec line get starts 1 16 occ
+  w = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ rcpt = new uchar 160 0
+ lidx = lp_find_ledger occ
+ if lt lidx 32
+  loff = mul lidx 160
+  for j ulong 160
+   put rcpt j get lp_ledger add loff j
+  end
+  lp_send_hex cfd rcpt 160
+  ret
+ end
+ z32a = new uchar 32 0
+ z32b = new uchar 32 0
+ lp_pack_rcpt LP_ERR_ABSENT get lp_seq 0 occ z32a z32b rcpt
+ lp_send_hex cfd rcpt 160
+end
+
+fn lp_send_pub cfd int to void
+ phx = new uchar 65 0
+ pcp = new uchar 32 0
+ for i ulong 32
+  put pcp i get lp_pub i
+ end
+ gb_hex_enc pcp 32 phx
+ put phx 64 10
+ w1 = gb_write_all cfd phx 65
+end
+
+fn lp_verify_rev_sig rev_ep ulong sig view uchar 64 to bool
+ msg = new uchar 65536 0
+ opub = new uchar 32 0
+ for i ulong 10
+  put msg i get lp_dom_rev i
+ end
+ put msg 10 0
+ for i ulong 8
+  put msg add 11 i uchar and shr rev_ep mul i 8 255
+ end
+ for i ulong 32
+  put opub i get lp_owner_pub i
+ end
+ ret eq edverify opub msg 19 sig 0 1
+end
+
+note Authenticated REVOKE: REVOKE <epoch_u64> <owner_sig_hex128>
+fn lp_handle_revoke cfd int line view uchar 2048 starts view ulong 16 lens view ulong 16 to void
+ u_rv = new ulong 1 0
+ sig = new uchar 64 0
+ zrcpt = new uchar 160 0
+ if not gb_parse_u64 line get starts 1 get lens 1 u_rv
+  we1 = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ if not and eq get lens 2 128 gb_hex_dec line get starts 2 64 sig
+  we2 = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ rev = get u_rv 0
+ if not lp_verify_rev_sig rev sig
+  we3 = gb_write_all cfd lp_err_line 4
+  ret
+ end
+ if gt rev get lp_rev_epoch 0
+  if not lp_save_state_buf rev get lp_seq 0 get lp_nonce_ctr 0 get lp_lcnt 0 32 zrcpt
+   we4 = gb_write_all cfd lp_err_line 4
+   ret
+  end
+  put lp_rev_epoch 0 rev
+ end
+ w0 = gb_write_all cfd lp_ok_line 3
+end
+
+fn lp_init_args cfg edit ulong 2 to bool
+ if lt argcnt 6
+  ret false
+ end
+ b = new uchar 256 0
+ u0 = new ulong 1 0
+ n1 = argread 1 b 0 64
+ if or le n1 0 not gb_parse_ipv4 b ulong n1 u0
+  ret false
+ end
+ put cfg 0 get u0 0
+ n2 = argread 2 b 0 32
+ if or le n2 0 not gb_parse_u64 b 0 ulong n2 u0
+  ret false
+ end
+ put cfg 1 get u0 0
+ n3 = argread 3 b 0 256
+ if le n3 0
+  ret false
+ end
+ put lp_plen 0 ulong n3
+ for i ulong ulong n3 bound 256
+  put lp_path i get b i
+ end
+ n4 = argread 4 b 0 128
+ if ne n4 64
+  ret false
+ end
+ sd = new uchar 32 0
+ pk = new uchar 32 0
+ if not gb_hex_dec b 0 32 sd
+  ret false
+ end
+ ues_pubkey sd pk
+ for i ulong 32
+  put lp_seed i get sd i
+  put lp_pub i get pk i
+ end
+ n5 = argread 5 b 0 128
+ if ne n5 64
+  ret false
+ end
+ op = new uchar 32 0
+ if not gb_hex_dec b 0 32 op
+  ret false
+ end
+ for i ulong 32
+  put lp_owner_pub i get op i
+ end
+ ret true
+end
+
+fn lp_dispatch cfd int line view uchar 2048 n ulong to bool
+ starts = new ulong 16 0
+ lens = new ulong 16 0
+ nt = gb_split_toks line n starts lens
+ if and ge nt 7 gb_tok_eq line get starts 0 get lens 0 lp_cmd_chal
+  lp_handle_chal cfd line starts lens
+  ret true
+ end
+ if and ge nt 12 gb_tok_eq line get starts 0 get lens 0 lp_cmd_com
+  lp_handle_commit cfd line starts lens
+  ret true
+ end
+ if and ge nt 2 gb_tok_eq line get starts 0 get lens 0 lp_cmd_st
+  lp_handle_status cfd line starts lens
+  ret true
+ end
+ if and ge nt 3 gb_tok_eq line get starts 0 get lens 0 lp_cmd_rev
+  lp_handle_revoke cfd line starts lens
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 lp_cmd_pub
+  lp_send_pub cfd
+  ret true
+ end
+ if and ge nt 1 gb_tok_eq line get starts 0 get lens 0 lp_cmd_quit
+  w2 = gb_write_all cfd lp_bye_line 4
+  ret false
+ end
+ w3 = gb_write_all cfd lp_err_line 4
+ ret true
+end
+
+fn main to int
+ cfg = new ulong 2 0
+ if not lp_init_args cfg
+  ret 2
+ end
+ lp_load_state
+ lfd = gb_tcp_listen get cfg 0 get cfg 1
+ if lt lfd 0
+  ret 20
+ end
+ line = new uchar 2048 0
+ running = true
+ while running bound 4096
+  cfd = accept int lfd 0
+  if eq cfd -4
+   continue
+  end
+  if lt cfd 0
+   break
+  end
+  n = gb_read_line int cfd line 2048
+  if gt n 0
+   running = lp_dispatch int cfd line ulong n
+  end
+  c1 = fclose int cfd
+ end
+ c2 = fclose int lfd
+ ret 0
+end

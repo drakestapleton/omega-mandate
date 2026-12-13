@@ -1,0 +1,200 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note tests/crypto/test_totp.om: SHA-1 KATs + ALL 10 RFC 4226 App D HOTP + ALL 18 RFC 6238 App B TOTP
+note (SHA1/SHA256/SHA512) + Base32 + otpauth://totp|hotp URI parser + 8 negative controls.
+
+text ot_ok "PASS totp (3 SHA1 + 10 RFC4226 HOTP + 18 RFC6238 TOTP + otpauth + 8 neg controls)\n"
+text ot_err "FAIL totp step="
+
+text ot_s0 ""
+text ot_s1 "abc"
+text ot_s2 "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+text ot_h0 "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+text ot_h1 "a9993e364706816aba3e25717850c26c9cd0d89d"
+text ot_h2 "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+
+note RFC 4226 / RFC 6238 official ASCII test seeds:
+text ot_seed20 "12345678901234567890"
+text ot_seed32 "12345678901234567890123456789012"
+text ot_seed64 "1234567890123456789012345678901234567890123456789012345678901234"
+
+note Base32 of "12345678901234567890" = GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ
+text ot_uri_totp "otpauth://totp/Mandate:owner@example.test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Mandate&algorithm=SHA1&digits=8&period=30"
+text ot_uri_hotp "otpauth://hotp/Mandate:backup?secret=gezdgnbvgy3tqojqgezdgnbvgy3tqojq&algorithm=SHA1&digits=6&counter=4"
+text ot_uri_bad1 "https://totp/x?secret=GEZDGNBVGY3TQOJQ"
+text ot_uri_bad2 "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ&algorithm=MD5"
+text ot_uri_bad3 "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ&digits=7"
+text ot_uri_bad4 "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ&period=0"
+text ot_uri_bad5 "otpauth://totp/x?secret=INVALID!BASE32"
+text ot_uri_bad6 "otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQ"
+
+fn ot_fail step ulong to void
+  w1 = write 1 ot_err 0 len ot_err
+  d = new uchar 2 0
+  put d 0 uchar add 48 rem step 10
+  put d 1 10
+  w2 = write 1 d 0 2
+  if or lt w1 0 lt w2 0
+    exit 2
+  end
+  exit 1
+end
+
+fn ot_nib c uchar to ulong
+  if and ge c 48 le c 57
+    ret sub ulong c 48
+  end
+  if and ge c 97 le c 102
+    ret sub ulong c 87
+  end
+  trap 1
+end
+
+fn ot_check_sha1 msg view uchar * hexexp view uchar * step ulong to void
+  got = new uchar 20 0
+  sha1_digest msg got
+  for i ulong 20
+    hi = ot_nib get hexexp mul i 2
+    lo = ot_nib get hexexp add mul i 2 1
+    if ne get got i uchar or shl hi 4 lo
+      ot_fail step
+    end
+  end
+end
+
+fn ot_check_rfc4226 to void
+  exp = new ulong 10 0
+  put exp 0 755224
+  put exp 1 287082
+  put exp 2 359152
+  put exp 3 969429
+  put exp 4 338314
+  put exp 5 254676
+  put exp 6 287922
+  put exp 7 162583
+  put exp 8 399871
+  put exp 9 520489
+  for c ulong 10
+    code = otp_hotp OTP_ALG_SHA1 ot_seed20 c 6
+    if ne code long get exp c
+      ot_fail 2
+    end
+  end
+end
+
+fn ot_check_totp_one alg ulong key view uchar * unix_t ulong want ulong step ulong to void
+  cfg = new ulong 4 0
+  put cfg 0 alg
+  put cfg 1 unix_t
+  put cfg 2 30
+  put cfg 3 8
+  got = otp_totp cfg key
+  if ne got long want
+    ot_fail step
+  end
+end
+
+fn ot_check_rfc6238_sha1 to void
+  ot_check_totp_one OTP_ALG_SHA1 ot_seed20 59          94287082 3
+  ot_check_totp_one OTP_ALG_SHA1 ot_seed20 1111111109  7081804  3
+  ot_check_totp_one OTP_ALG_SHA1 ot_seed20 1111111111  14050471 3
+  ot_check_totp_one OTP_ALG_SHA1 ot_seed20 1234567890  89005924 3
+  ot_check_totp_one OTP_ALG_SHA1 ot_seed20 2000000000  69279037 3
+  ot_check_totp_one OTP_ALG_SHA1 ot_seed20 20000000000 65353130 3
+end
+
+fn ot_check_rfc6238_sha256 to void
+  ot_check_totp_one OTP_ALG_SHA256 ot_seed32 59          46119246 4
+  ot_check_totp_one OTP_ALG_SHA256 ot_seed32 1111111109  68084774 4
+  ot_check_totp_one OTP_ALG_SHA256 ot_seed32 1111111111  67062674 4
+  ot_check_totp_one OTP_ALG_SHA256 ot_seed32 1234567890  91819424 4
+  ot_check_totp_one OTP_ALG_SHA256 ot_seed32 2000000000  90698825 4
+  ot_check_totp_one OTP_ALG_SHA256 ot_seed32 20000000000 77737706 4
+end
+
+fn ot_check_rfc6238_sha512 to void
+  ot_check_totp_one OTP_ALG_SHA512 ot_seed64 59          90693936 5
+  ot_check_totp_one OTP_ALG_SHA512 ot_seed64 1111111109  25091201 5
+  ot_check_totp_one OTP_ALG_SHA512 ot_seed64 1111111111  99943326 5
+  ot_check_totp_one OTP_ALG_SHA512 ot_seed64 1234567890  93441116 5
+  ot_check_totp_one OTP_ALG_SHA512 ot_seed64 2000000000  38618901 5
+  ot_check_totp_one OTP_ALG_SHA512 ot_seed64 20000000000 47863826 5
+end
+
+fn ot_check_uris to void
+  sec = new uchar 64 0
+  meta = new ulong 6 0
+  if ne otp_parse_uri ot_uri_totp sec meta OTP_RC_OK
+    ot_fail 6
+  end
+  if or ne get meta 0 OTP_KIND_TOTP ne get meta 4 20
+    ot_fail 6
+  end
+  cfg = new ulong 4 0
+  put cfg 0 get meta 1
+  put cfg 1 59
+  put cfg 2 get meta 3
+  put cfg 3 get meta 2
+  if ne otp_totp cfg part sec 0 get meta 4 94287082
+    ot_fail 6
+  end
+  if ne otp_parse_uri ot_uri_hotp sec meta OTP_RC_OK
+    ot_fail 7
+  end
+  if or ne get meta 0 OTP_KIND_HOTP ne get meta 3 4
+    ot_fail 7
+  end
+  if ne otp_hotp get meta 1 part sec 0 get meta 4 get meta 3 get meta 2 338314
+    ot_fail 7
+  end
+end
+
+fn ot_check_negs to void
+  sec = new uchar 64 0
+  meta = new ulong 6 0
+  if ne otp_parse_uri ot_uri_bad1 sec meta OTP_RC_BAD_URI
+    ot_fail 8
+  end
+  if ne otp_parse_uri ot_uri_bad2 sec meta OTP_RC_BAD_ALG
+    ot_fail 8
+  end
+  if ne otp_parse_uri ot_uri_bad3 sec meta OTP_RC_BAD_DIGITS
+    ot_fail 8
+  end
+  if ne otp_parse_uri ot_uri_bad4 sec meta OTP_RC_BAD_NUM
+    ot_fail 8
+  end
+  if ne otp_parse_uri ot_uri_bad5 sec meta OTP_RC_BAD_SECRET
+    ot_fail 8
+  end
+  if ne otp_parse_uri ot_uri_bad6 sec meta OTP_RC_BAD_NUM
+    ot_fail 8
+  end
+  cfg = new ulong 4 0
+  put cfg 0 OTP_ALG_SHA1
+  put cfg 1 59
+  put cfg 2 0
+  put cfg 3 6
+  if ne otp_totp cfg ot_seed20 -1
+    ot_fail 9
+  end
+  if ne otp_hotp 999 ot_seed20 0 6 -1
+    ot_fail 9
+  end
+end
+
+fn main to void
+  ot_check_sha1 ot_s0 ot_h0 1
+  ot_check_sha1 ot_s1 ot_h1 1
+  ot_check_sha1 ot_s2 ot_h2 1
+  ot_check_rfc4226
+  ot_check_rfc6238_sha1
+  ot_check_rfc6238_sha256
+  ot_check_rfc6238_sha512
+  ot_check_uris
+  ot_check_negs
+  w = write 1 ot_ok 0 len ot_ok
+  if lt w 0
+    exit 2
+  end
+end

@@ -297,7 +297,55 @@ check-coverage: $(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE)))
 	  fi; \
 	done
 
-.PHONY: check-restart-linux verify-linux verify
+.PHONY: check-restart-linux check-gate-b check-gate-b-proof verify-linux verify
+GB_CRYPTO := vendor/halo/sha256.om vendor/halo/sha512.om vendor/halo/ed25519.om vendor/halo/ed_sign.om
+GB_PORTABLE := gate-b-unit mandate-mac-client
+GB_LINUX_ONLY := mandate-witness mandate-budget mandate-provider mandate-tcp-cli
+GB_BINS := $(GB_PORTABLE) $(if $(filter Linux,$(HOST_OS)),$(GB_LINUX_ONLY))
+
+$(OUT)/gate-b-unit.om: $(GB_CRYPTO) src/identity.om src/journal_compact.om tests/gate_b/gate_b_unit.om Makefile | $(OUT)
+	@{ printf 'om2\n'; grep -hE '^(text|global|const) ' $(filter %.om,$^); grep -hvE '^(text|global|const) ' $(filter %.om,$^); } > "$@.new"
+	@mv "$@.new" "$@"
+
+$(OUT)/mandate-mac-client.om: $(GB_CRYPTO) src/identity.om tests/gate_b/mandate_mac_client.om Makefile | $(OUT)
+	@{ printf 'om2\n'; grep -hE '^(text|global|const) ' $(filter %.om,$^); grep -hvE '^(text|global|const) ' $(filter %.om,$^); } > "$@.new"
+	@mv "$@.new" "$@"
+
+$(OUT)/mandate-witness.om: $(GB_CRYPTO) src/gate_b_net.om src/ext_witness.om Makefile | $(OUT)
+	@{ printf 'om2\n'; grep -hE '^(text|global|const) ' $(filter %.om,$^); grep -hvE '^(text|global|const) ' $(filter %.om,$^); } > "$@.new"
+	@mv "$@.new" "$@"
+
+$(OUT)/mandate-budget.om: $(GB_CRYPTO) src/gate_b_net.om src/budget_coord.om Makefile | $(OUT)
+	@{ printf 'om2\n'; grep -hE '^(text|global|const) ' $(filter %.om,$^); grep -hvE '^(text|global|const) ' $(filter %.om,$^); } > "$@.new"
+	@mv "$@.new" "$@"
+
+$(OUT)/mandate-provider.om: $(GB_CRYPTO) src/identity.om src/gate_b_net.om src/live_provider.om Makefile | $(OUT)
+	@{ printf 'om2\n'; grep -hE '^(text|global|const) ' $(filter %.om,$^); grep -hvE '^(text|global|const) ' $(filter %.om,$^); } > "$@.new"
+	@mv "$@.new" "$@"
+
+$(OUT)/mandate-tcp-cli.om: $(GB_CRYPTO) src/identity.om src/gate_b_net.om tests/gate_b/mandate_tcp_cli.om Makefile | $(OUT)
+	@{ printf 'om2\n'; grep -hE '^(text|global|const) ' $(filter %.om,$^); grep -hvE '^(text|global|const) ' $(filter %.om,$^); } > "$@.new"
+	@mv "$@.new" "$@"
+
+$(addprefix $(OUT)/,$(GB_BINS)): $(OUT)/%: $(OUT)/%.om | pins
+	@$(INSPECTOR) scan "$<" --strict --json > "$@.scan"
+	@test "$$(grep -c '^fn ' "$<")" = "$$(jq -r .functions "$@.scan")"
+	@$(call COMPILE_OM,$<,$@.new)
+	@mv "$@.new" "$@"
+
+check-gate-b-proof: | $(OUT)
+	@! grep -nE '(^|[^A-Za-z0-9_])(axiom|sorry|admit|native_decide|unsafe|opaque)([^A-Za-z0-9_]|$$)' proofs/Distributed.lean proofs/DistributedReject.lean
+	@timeout 60 "$(LEAN)" -DwarningAsError=true proofs/Distributed.lean > "$(OUT)/Distributed.lean.log"
+	@test "$$(grep -c "^'Distributed\\." "$(OUT)/Distributed.lean.log")" = "$$(grep -c '^theorem ' proofs/Distributed.lean)"
+	@! grep "^'Distributed\\." "$(OUT)/Distributed.lean.log" | grep -Ev '(does not depend on any axioms|depends on axioms: \[(propext|Quot.sound|Classical.choice)(, (propext|Quot.sound|Classical.choice))*\])$$'
+	@if timeout 60 "$(LEAN)" -DwarningAsError=true proofs/DistributedReject.lean > "$(OUT)/DistributedReject.lean.log" 2>&1; then exit 1; else test "$$?" = 1; fi
+	@test "$$(grep -c 'is false' "$(OUT)/DistributedReject.lean.log")" = 5
+	@test "$$(grep -c 'error:' "$(OUT)/DistributedReject.lean.log")" = 5
+	@echo "OK Distributed.lean (17 theorems) + DistributedReject.lean (5 rejected false claims)"
+
+check-gate-b: $(addprefix $(OUT)/,$(GB_BINS) owner scout keeper boundary) check-gate-b-proof
+	@timeout 120 bash tests/gate_b/run_gate_b.sh "$(OUT)"
+
 check-restart-linux: $(addprefix $(OUT)/,owner scout broker provider audit)
 	@set -eu; dir=$$(mktemp -d "$(abspath $(OUT))/restart-linux.XXXXXXXX"); bin="$(abspath $(OUT))"; \
 	  cd "$$dir"; mkdir original; \

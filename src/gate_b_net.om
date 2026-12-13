@@ -1,0 +1,298 @@
+note Omega Mandate Gate B: Shared Pure-OM-2 Linux AArch64 TCP, File, and Hex Helpers.
+note Zero C, zero libc, zero Python. Direct pinned omc host words only.
+
+global gb_sa uchar 16
+global gb_opt uchar 4
+
+fn gb_u64_le b edit uchar * off ulong v ulong to void
+ for i ulong 8
+  put b add off i uchar and shr v mul i 8 255
+ end
+end
+
+fn gb_rd_u64_le b view uchar * off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get b add off i mul i 8
+ end
+ ret v
+end
+
+fn gb_hex_nibble c uchar to int
+ if and ge c 48 le c 57
+  ret int sub c 48
+ end
+ if and ge c 97 le c 102
+  ret int add 10 sub c 97
+ end
+ if and ge c 65 le c 70
+  ret int add 10 sub c 65
+ end
+ ret -1
+end
+
+fn gb_hex_enc src view uchar * n ulong dst edit uchar * to void
+ for i ulong n bound 2048
+  v = uint get src i
+  put dst mul i 2 sh_hexd shr v 4
+  put dst add mul i 2 1 sh_hexd and v 15
+ end
+end
+
+fn gb_hex_dec src view uchar * off ulong nbytes ulong dst edit uchar * to bool
+ if gt add off mul nbytes 2 len src
+  ret false
+ end
+ for i ulong nbytes bound 2048
+  hi = gb_hex_nibble get src add off mul i 2
+  lo = gb_hex_nibble get src add add off mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret false
+  end
+  put dst i uchar or shl uint hi 4 uint lo
+ end
+ ret true
+end
+
+fn gb_parse_u64 buf view uchar * off ulong n ulong out_v edit ulong 1 to bool
+ if eq n 0
+  ret false
+ end
+ v = ulong 0
+ for i ulong n bound 32
+  c = get buf add off i
+  if or lt c 48 gt c 57
+   ret false
+  end
+  v = add mul v 10 ulong sub c 48
+ end
+ put out_v 0 v
+ ret true
+end
+
+fn gb_parse_ipv4 buf view uchar * n ulong out_ip edit ulong 1 to bool
+ ip = ulong 0
+ oct = ulong 0
+ parts = ulong 0
+ digits = ulong 0
+ for i ulong n bound 32
+  c = get buf i
+  if eq c 46
+   if or eq digits 0 gt oct 255
+    ret false
+   end
+   ip = or shl ip 8 oct
+   oct = 0
+   digits = 0
+   parts = add parts 1
+  else
+   if or lt c 48 gt c 57
+    ret false
+   end
+   oct = add mul oct 10 ulong sub c 48
+   digits = add digits 1
+   if gt oct 255
+    ret false
+   end
+  end
+ end
+ if or ne parts 3 eq digits 0
+  ret false
+ end
+ ip = or shl ip 8 oct
+ put out_ip 0 ip
+ ret true
+end
+
+fn gb_fill_sa ipv4 ulong port ulong to void
+ for i ulong 16
+  put gb_sa i 0
+ end
+ put gb_sa 0 2
+ put gb_sa 1 0
+ put gb_sa 2 uchar and shr port 8 255
+ put gb_sa 3 uchar and port 255
+ put gb_sa 4 uchar and shr ipv4 24 255
+ put gb_sa 5 uchar and shr ipv4 16 255
+ put gb_sa 6 uchar and shr ipv4 8 255
+ put gb_sa 7 uchar and ipv4 255
+end
+
+fn gb_tcp_listen ipv4 ulong port ulong to long
+ fd = socknew 2 1 0
+ if lt fd 0
+  ret fd
+ end
+ put gb_opt 0 1
+ put gb_opt 1 0
+ put gb_opt 2 0
+ put gb_opt 3 0
+ ign = sockopt int fd 1 2 gb_opt 0 4
+ gb_fill_sa ipv4 port
+ br = bind int fd gb_sa 0 16
+ if ne br 0
+  c1 = fclose int fd
+  ret br
+ end
+ lr = listen int fd 64
+ if ne lr 0
+  c2 = fclose int fd
+  ret lr
+ end
+ ret fd
+end
+
+fn gb_tcp_connect ipv4 ulong port ulong to long
+ fd = socknew 2 1 0
+ if lt fd 0
+  ret fd
+ end
+ gb_fill_sa ipv4 port
+ cr = connect int fd gb_sa 0 16
+ if ne cr 0
+  c1 = fclose int fd
+  ret cr
+ end
+ ret fd
+end
+
+fn gb_write_all fd int buf view uchar * n ulong to bool
+ sent = ulong 0
+ while lt sent n bound 4096
+  k = write fd buf sent sub n sent
+  if eq k -4
+   continue
+  end
+  if le k 0
+   ret false
+  end
+  sent = add sent ulong k
+ end
+ ret eq sent n
+end
+
+fn gb_read_line fd int buf edit uchar * cap ulong to long
+ used = ulong 0
+ ch = new uchar 1 0
+ while lt used cap bound 4096
+  k = read fd ch 0 1
+  if eq k -4
+   continue
+  end
+  if lt k 0
+   ret -1
+  end
+  if eq k 0
+   break
+  end
+  b = get ch 0
+  if eq b 10
+   ret long used
+  end
+  if ne b 13
+   put buf used b
+   used = add used 1
+  end
+ end
+ if eq used 0
+  ret -2
+ end
+ ret long used
+end
+
+note Split space-separated tokens in buf[0..n) into starts[16] and lens[16].
+fn gb_split_toks buf view uchar * n ulong starts edit ulong 16 lens edit ulong 16 to ulong
+ cnt = ulong 0
+ i = ulong 0
+ while lt i n bound 4096
+  while lt i n bound 4096
+   if ne get buf i 32
+    break
+   end
+   i = add i 1
+  end
+  if ge i n
+   break
+  end
+  if ge cnt 16
+   break
+  end
+  st = i
+  while lt i n bound 4096
+   if eq get buf i 32
+    break
+   end
+   i = add i 1
+  end
+  put starts cnt st
+  put lens cnt sub i st
+  cnt = add cnt 1
+ end
+ ret cnt
+end
+
+fn gb_tok_eq buf view uchar * st ulong ln ulong lit view uchar * to bool
+ if ne ln len lit
+  ret false
+ end
+ for i ulong ln bound 64
+  if ne get buf add st i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn gb_file_read_exact path view uchar * plen ulong buf edit uchar * n ulong to int
+ fd = fopen path 0 plen 0 0
+ if eq fd -2
+  ret 2
+ end
+ if lt fd 0
+  ret -1
+ end
+ got = ulong 0
+ while lt got n bound 4096
+  k = read int fd buf got sub n got
+  if eq k -4
+   continue
+  end
+  if le k 0
+   break
+  end
+  got = add got ulong k
+ end
+ cl = fclose int fd
+ if or ne got n ne cl 0
+  ret -1
+ end
+ ret 0
+end
+
+note Durable atomic write+fsync under LOCK_EX flock on target file.
+fn gb_file_write_durable path view uchar * plen ulong buf view uchar * n ulong to bool
+ note O_RDWR | O_CREAT = 66, mode 0600 = 384
+ fd = fopen path 0 plen 66 384
+ if lt fd 0
+  ret false
+ end
+ if ne flock int fd 2 0
+  c0 = fclose int fd
+  ret false
+ end
+ good = eq ftrunc int fd 0 0
+ good = and good eq fseek int fd 0 0 0
+ good = and good gb_write_all int fd buf n
+ good = and good eq fsync int fd 0
+ good = and good eq flock int fd 8 0
+ good = and good eq fclose int fd 0
+ ret good
+end
+
+fn gb_now_sec to ulong
+ t = realns
+ if lt t 0
+  ret 0
+ end
+ ret div ulong t 1000000000
+end

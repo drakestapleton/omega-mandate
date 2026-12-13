@@ -1,0 +1,764 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note Adapted from omega-mv/protocol/omnet/om/{blake2b/blake2b.om,argon2/argon2.om} (Apache-2.0).
+note
+note src/crypto/argon2id.om: Pure Seeded OM-2 RFC 9106 Argon2id (y=2; also supports Argon2d y=0
+note and Argon2i y=1 for RFC 9106 §5.1-5.3 vector verification), backed by anonymous mmap via
+note mapnew/mapread/mapwrite/mapdrop (zero 16 MiB static cap; supports >= 64 MiB up to 1 GiB).
+note Includes explicit zeroization + cpufence barriers, constant-time byte equality, and
+note process core-dump hardening (prlimit RLIMIT_CORE=0 + /proc/self/coredump_filter=0).
+note Note: pinned omc (6c562dd1) does not expose raw mlock/madvise syscalls; zeroize + cpufence +
+note immediate mapdrop (munmap) + RLIMIT_CORE=0 provide the full pinned-OM-2 memory hygiene boundary.
+note
+note Library unit: no om2 header, no main, no mutable globals. Prefixes: b2b*, a2*.
+note
+note Parameters prm (view ulong 8):
+note   0: t (passes >= 1)   1: m (KiB, 8*p .. 1048576)   2: p (lanes 1..2048)   3: T (tag bytes 4..1024)
+note   4: |P| password len  5: |S| salt len              6: |K| secret len      7: |X| assoc data len
+note inp (view uchar 65536): P || S || K || X concatenated (|P|+|S|+|K|+|X| <= 65496).
+note Vault floor (a2id_vault_derive): m >= 65536 KiB (64 MiB), t >= 3, p >= 1, |S| >= 16, T == 32.
+
+const A2_TYPE_D ulong 0
+const A2_TYPE_I ulong 1
+const A2_TYPE_ID ulong 2
+const A2_MAX_MEM_KIB ulong 1048576
+const A2_VAULT_MIN_MEM_KIB ulong 65536
+const A2_VAULT_MIN_PASSES ulong 3
+const A2_VAULT_MIN_SALT ulong 16
+const A2_RC_OK ulong 0
+const A2_RC_BAD_PARAM ulong 1
+const A2_RC_WEAK_VAULT_PARAM ulong 2
+const A2_RC_MMAP_FAIL ulong 3
+
+text a2_coredump_path "/proc/self/coredump_filter"
+text a2_coredump_zero "0\n"
+
+note ---- Explicit Zeroization, Constant-Time Equality & Process Hardening ----
+
+fn a2_wipe_bytes buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn a2_wipe_words buf edit ulong * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn a2_ct_eq a view uchar * b view uchar * n ulong to bool
+  diff = ulong 0
+  for i ulong n
+    diff = or diff xor ulong get a i ulong get b i
+  end
+  ret eq diff 0
+end
+
+note Disable core dumps via prlimit(0, RLIMIT_CORE=4, {0,0}) and /proc/self/coredump_filter=0.
+note Returns 0 on prlimit success, or negative errno.
+fn a2_harden_process to long
+  lim = new uchar 16 0
+  rc = prlimit 0 4 lim 0 16
+  fd = fopen a2_coredump_path 0 26 1 0
+  if ge fd 0
+    w = write int fd a2_coredump_zero 0 2
+    if lt w 0
+      w = 0
+    end
+    c = fclose int fd
+    if lt c 0
+      c = 0
+    end
+  end
+  cpufence
+  ret rc
+end
+
+note ---- BLAKE2b (RFC 7693, keyed or unkeyed, 1..64 byte digest) ----
+
+fn b2binit w edit ulong 64 to void
+  put w 40 7640891576956012808
+  put w 41 13503953896175478587
+  put w 42 4354685564936845355
+  put w 43 11912009170470909681
+  put w 44 5840696475078001361
+  put w 45 11170449401992604703
+  put w 46 2270897969802886507
+  put w 47 6620516959819538809
+  put w 48 18364758544493064720
+  put w 49 3853709921291437230
+  put w 50 5266788149650328715
+  put w 51 10305543691612001175
+  put w 52 15242093322790139145
+  put w 53 10515720223929181890
+  put w 54 13270197634454188380
+  put w 55 11702690517083809725
+  put w 56 6503616966983130870
+  put w 57 991893350865389610
+end
+
+fn b2bmw w edit ulong 64 e ulong to ulong
+  s = and shr get w 59 mul e 4 15
+  ret get w add 16 s
+end
+
+fn b2bg w edit ulong 64 a ulong b ulong c ulong d ulong j ulong to void
+  x = b2bmw w mul j 2
+  put w a add add get w a get w b x
+  t = xor get w d get w a
+  put w d or shr t 32 shl t 32
+  put w c add get w c get w d
+  t = xor get w b get w c
+  put w b or shr t 24 shl t 40
+  x = b2bmw w add mul j 2 1
+  put w a add add get w a get w b x
+  t = xor get w d get w a
+  put w d or shr t 16 shl t 48
+  put w c add get w c get w d
+  t = xor get w b get w c
+  put w b or shr t 63 shl t 1
+end
+
+fn b2bround w edit ulong 64 i ulong to void
+  put w 59 get w add 48 rem i 10
+  b2bg w 0 4 8 12 0
+  b2bg w 1 5 9 13 1
+  b2bg w 2 6 10 14 2
+  b2bg w 3 7 11 15 3
+  b2bg w 0 5 10 15 4
+  b2bg w 1 6 11 12 5
+  b2bg w 2 7 8 13 6
+  b2bg w 3 4 9 14 7
+end
+
+fn b2bcomp w edit ulong 64 last ulong to void
+  for i ulong 8
+    put w i get w add 32 i
+    put w add i 8 get w add 40 i
+  end
+  put w 12 xor get w 12 get w 58
+  if eq last 1
+    put w 14 xor get w 14 18446744073709551615
+  end
+  for r ulong 12
+    b2bround w r
+  end
+  for i ulong 8
+    put w add 32 i xor get w add 32 i xor get w i get w add i 8
+  end
+end
+
+fn b2bbyte m view uchar 65536 n ulong k view uchar 64 kn ulong p ulong to ulong
+  q = p
+  if gt kn 0
+    if lt p 128
+      if lt p kn
+        ret ulong get k p
+      end
+      ret 0
+    end
+    q = sub p 128
+  end
+  if lt q n
+    ret ulong get m q
+  end
+  ret 0
+end
+
+fn b2bword m view uchar 65536 n ulong k view uchar 64 kn ulong p ulong to ulong
+  v = ulong 0
+  for j ulong 8
+    v = or shl v 8 b2bbyte m n k kn sub add p 7 j
+  end
+  ret v
+end
+
+fn b2bload w edit ulong 64 m view uchar 65536 n ulong k view uchar 64 kn ulong b ulong to void
+  for i ulong 16
+    put w add 16 i b2bword m n k kn add b mul i 8
+  end
+end
+
+fn b2bstart w edit ulong 64 kn ulong outn ulong to void
+  b2binit w
+  for i ulong 8
+    put w add 32 i get w add 40 i
+  end
+  p = xor 16842752 xor shl kn 8 outn
+  put w 32 xor get w 32 p
+end
+
+fn b2bout w edit ulong 64 outn ulong o edit uchar 64 to void
+  for i ulong 64
+    put o i 0
+    if lt i outn
+      v = get w add 32 shr i 3
+      put o i uchar and shr v mul and i 7 8 255
+    end
+  end
+end
+
+fn b2bhash m view uchar 65536 n ulong k view uchar 64 kn ulong outn ulong o edit uchar 64 to void
+  if gt n 65536
+    trap 3
+  end
+  if gt kn 64
+    trap 3
+  end
+  if eq outn 0
+    trap 3
+  end
+  if gt outn 64
+    trap 3
+  end
+  w = new ulong 64 0
+  b2bstart w kn outn
+  tot = n
+  if gt kn 0
+    tot = add n 128
+  end
+  nb = ulong 1
+  if gt tot 0
+    nb = div add tot 127 128
+  end
+  b = ulong 0
+  while lt add b 1 nb bound 1000
+    b2bload w m n k kn mul b 128
+    put w 58 mul add b 1 128
+    b2bcomp w 0
+    b = add b 1
+  end
+  b2bload w m n k kn mul b 128
+  put w 58 tot
+  b2bcomp w 1
+  b2bout w outn o
+  a2_wipe_words w 64
+end
+
+note ---- Argon2d/i/id Core (RFC 9106 v0x13) ----
+
+fn a2le32 b edit uchar 65536 pos ulong v ulong to void
+  for i ulong 4
+    put b add pos i uchar and shr v mul i 8 255
+  end
+end
+
+fn a2cp v view uchar 64 o edit uchar 1024 pos ulong n ulong to void
+  for i ulong n
+    put o add pos i get v i
+  end
+end
+
+fn a2cp64 v view uchar 64 b edit uchar 65536 to void
+  for i ulong 64
+    put b i get v i
+  end
+end
+
+fn a2hp tl ulong x view uchar 65536 xn ulong dst edit uchar 1024 to void
+  b = new uchar 65536 0
+  k = new uchar 64 0
+  v = new uchar 64 0
+  a2le32 b 0 tl
+  for i ulong xn
+    put b add 4 i get x i
+  end
+  if le tl 64
+    b2bhash b add xn 4 k 0 tl v
+    a2cp v dst 0 tl
+  else
+    r = sub div add tl 31 32 2
+    b2bhash b add xn 4 k 0 64 v
+    a2cp v dst 0 32
+    pos = ulong 32
+    for j ulong sub r 1
+      a2cp64 v b
+      b2bhash b 64 k 0 64 v
+      a2cp v dst pos 32
+      pos = add pos 32
+    end
+    a2cp64 v b
+    last = sub tl mul 32 r
+    b2bhash b 64 k 0 last v
+    a2cp v dst pos last
+  end
+  a2_wipe_bytes v 64
+  a2_wipe_bytes b 65536
+end
+
+fn a2setup y ulong prm view ulong 8 st edit ulong 16 to ulong
+  if gt y 2
+    ret A2_RC_BAD_PARAM
+  end
+  for i ulong 4
+    if gt get prm add 4 i 65536
+      trap 3
+    end
+  end
+  s = add add get prm 4 get prm 5 add get prm 6 get prm 7
+  if gt s 65496
+    trap 3
+  end
+  t = get prm 0
+  m = get prm 1
+  p = get prm 2
+  tl = get prm 3
+  if or lt t 1 gt t 999999
+    ret A2_RC_BAD_PARAM
+  end
+  if or lt p 1 gt p 2048
+    ret A2_RC_BAD_PARAM
+  end
+  if or lt m mul 8 p gt m A2_MAX_MEM_KIB
+    ret A2_RC_BAD_PARAM
+  end
+  if or lt tl 4 gt tl 1024
+    ret A2_RC_BAD_PARAM
+  end
+  mp = mul mul 4 p div m mul 4 p
+  put st 0 t
+  put st 1 mp
+  put st 2 p
+  put st 3 div mp p
+  put st 4 div mp mul 4 p
+  put st 8 tl
+  put st 9 m
+  put st 10 y
+  ret A2_RC_OK
+end
+
+fn a2h0 y ulong prm view ulong 8 inp view uchar 65536 h edit uchar 64 to void
+  b = new uchar 65536 0
+  a2le32 b 0 get prm 2
+  a2le32 b 4 get prm 3
+  a2le32 b 8 get prm 1
+  a2le32 b 12 get prm 0
+  a2le32 b 16 19
+  a2le32 b 20 y
+  pos = ulong 24
+  src = ulong 0
+  for f ulong 4
+    fl = get prm add 4 f
+    a2le32 b pos fl
+    pos = add pos 4
+    for i ulong fl
+      put b add pos i get inp add src i
+    end
+    pos = add pos fl
+    src = add src fl
+  end
+  k = new uchar 64 0
+  b2bhash b pos k 0 64 h
+  a2_wipe_bytes b 65536
+end
+
+fn a2b2w o view uchar 1024 blk edit ulong 128 to void
+  for i ulong 128
+    v = ulong 0
+    for j ulong 8
+      v = or shl v 8 ulong get o add mul i 8 sub 7 j
+    end
+    put blk i v
+  end
+end
+
+fn a2w2b blk view ulong 128 o edit uchar 1024 to void
+  for i ulong 128
+    v = get blk i
+    for j ulong 8
+      put o add mul i 8 j uchar and shr v mul j 8 255
+    end
+  end
+end
+
+fn a2first h0 view uchar 64 j ulong l ulong blk edit ulong 128 to void
+  x = new uchar 65536 0
+  for i ulong 64
+    put x i get h0 i
+  end
+  a2le32 x 64 j
+  a2le32 x 68 l
+  o = new uchar 1024 0
+  a2hp 1024 x 72 o
+  a2b2w o blk
+  a2_wipe_bytes o 1024
+  a2_wipe_bytes x 128
+end
+
+fn a2fm x ulong y ulong to ulong
+  ret add add x y shl mul and x 4294967295 and y 4294967295 1
+end
+
+fn a2gb r edit ulong 128 a ulong b ulong c ulong d ulong to void
+  put r a a2fm get r a get r b
+  t = xor get r d get r a
+  put r d or shr t 32 shl t 32
+  put r c a2fm get r c get r d
+  t = xor get r b get r c
+  put r b or shr t 24 shl t 40
+  put r a a2fm get r a get r b
+  t = xor get r d get r a
+  put r d or shr t 16 shl t 48
+  put r c a2fm get r c get r d
+  t = xor get r b get r c
+  put r b or shr t 63 shl t 1
+end
+
+fn a2ix md ulong i ulong k ulong to ulong
+  if eq md 0
+    ret add mul i 16 k
+  end
+  ret add add mul i 2 mul shr k 1 16 and k 1
+end
+
+fn a2p r edit ulong 128 md ulong i ulong to void
+  x = new ulong 16 0
+  for k ulong 16
+    put x k a2ix md i k
+  end
+  a2gb r get x 0 get x 4 get x 8 get x 12
+  a2gb r get x 1 get x 5 get x 9 get x 13
+  a2gb r get x 2 get x 6 get x 10 get x 14
+  a2gb r get x 3 get x 7 get x 11 get x 15
+  a2gb r get x 0 get x 5 get x 10 get x 15
+  a2gb r get x 1 get x 6 get x 11 get x 12
+  a2gb r get x 2 get x 7 get x 8 get x 13
+  a2gb r get x 3 get x 4 get x 9 get x 14
+end
+
+fn a2comp x view ulong 128 y view ulong 128 dst edit ulong 128 xr ulong to void
+  r = new ulong 128 0
+  z = new ulong 128 0
+  for i ulong 128
+    v = xor get x i get y i
+    put r i v
+    put z i v
+  end
+  for i ulong 8
+    a2p z 0 i
+  end
+  for i ulong 8
+    a2p z 1 i
+  end
+  for i ulong 128
+    w = xor get z i get r i
+    if eq xr 1
+      w = xor w get dst i
+    end
+    put dst i w
+  end
+  a2_wipe_words r 128
+  a2_wipe_words z 128
+end
+
+fn a2zin st view ulong 16 z edit ulong 128 to void
+  for i ulong 128
+    put z i 0
+  end
+  put z 0 get st 5
+  put z 1 get st 7
+  put z 2 get st 6
+  put z 3 get st 1
+  put z 4 get st 0
+  put z 5 get st 10
+end
+
+fn a2addr z edit ulong 128 adr edit ulong 128 to void
+  put z 6 add get z 6 1
+  zr = new ulong 128 0
+  t = new ulong 128 0
+  a2comp zr z t 0
+  a2comp zr t adr 0
+  a2_wipe_words t 128
+end
+
+fn a2rlane st view ulong 16 rnd ulong to ulong
+  if and eq get st 5 0 eq get st 6 0
+    ret get st 7
+  end
+  ret rem shr rnd 32 get st 2
+end
+
+fn a2area st view ulong 16 rl ulong i ulong to ulong
+  s = get st 6
+  sl = get st 4
+  same = eq rl get st 7
+  area = mul 3 sl
+  if same
+    area = add area i
+  end
+  if eq get st 5 0
+    area = mul s sl
+    if or eq s 0 same
+      area = add area i
+    end
+  end
+  if or eq i 0 same
+    area = sub area 1
+  end
+  ret area
+end
+
+fn a2ref st view ulong 16 rnd ulong i ulong to ulong
+  rl = a2rlane st rnd
+  area = a2area st rl i
+  from = mul rem add get st 6 1 4 get st 4
+  if eq get st 5 0
+    from = 0
+  end
+  x = and rnd 4294967295
+  x = shr mul x x 32
+  x = shr mul area x 32
+  q = get st 3
+  c = rem sub add from area add x 1 q
+  ret add mul rl q c
+end
+
+fn a2tag c view ulong 128 tl ulong dst edit uchar 1024 to void
+  b = new uchar 65536 0
+  for i ulong 128
+    v = get c i
+    for j ulong 8
+      y = uchar and shr v mul j 8 255
+      put b add mul i 8 j y
+    end
+  end
+  a2hp tl b 1024 dst
+  a2_wipe_bytes b 1024
+end
+
+note ---- mmap-Backed Matrix Access (Zero 16 MiB Static Cap) ----
+
+fn a2get_map mh long blk edit ulong 128 b ulong to void
+  tmp = new uchar 1024 0
+  r = mapread mh mul b 1024 tmp 0 1024
+  if ne r 1024
+    trap 1
+  end
+  a2b2w tmp blk
+  a2_wipe_bytes tmp 1024
+end
+
+fn a2put_map mh long blk view ulong 128 b ulong to void
+  tmp = new uchar 1024 0
+  a2w2b blk tmp
+  r = mapwrite mh mul b 1024 tmp 0 1024
+  a2_wipe_bytes tmp 1024
+  if ne r 1024
+    trap 1
+  end
+end
+
+fn a2wipe_map mh long mp ulong to void
+  zbuf = new uchar 1024 0
+  for b ulong mp
+    r = mapwrite mh mul b 1024 zbuf 0 1024
+    if ne r 1024
+      trap 1
+    end
+  end
+  cpufence
+end
+
+fn a2i0 st view ulong 16 to ulong
+  if and eq get st 5 0 eq get st 6 0
+    ret 2
+  end
+  ret 0
+end
+
+fn a2abs st view ulong 16 i ulong to ulong
+  b = add mul get st 7 get st 3 mul get st 6 get st 4
+  ret add b i
+end
+
+fn a2prev st view ulong 16 i0 ulong to ulong
+  b = a2abs st i0
+  if and eq i0 0 eq get st 6 0
+    b = add b get st 3
+  end
+  ret sub b 1
+end
+
+fn a2blk_map mh long st view ulong 16 pv edit ulong 128 rnd ulong i ulong cur ulong to void
+  rf = new ulong 128 0
+  cu = new ulong 128 0
+  a2get_map mh rf a2ref st rnd i
+  xr = ulong 0
+  if gt get st 5 0
+    xr = 1
+    a2get_map mh cu cur
+  end
+  a2comp pv rf cu xr
+  a2put_map mh cu cur
+  for j ulong 128
+    put pv j get cu j
+  end
+  a2_wipe_words rf 128
+  a2_wipe_words cu 128
+end
+
+note RFC 9106 §3.4.1.2 data-independent segment fill (Argon2i; Argon2id pass 0 slices 0..1)
+fn a2seg_indep mh long st view ulong 16 to void
+  z = new ulong 128 0
+  adr = new ulong 128 0
+  pv = new ulong 128 0
+  a2zin st z
+  i0 = a2i0 st
+  sl = get st 4
+  cur = a2abs st i0
+  a2get_map mh pv a2prev st i0
+  i = i0
+  while lt i sl bound 1048576
+    if or eq i i0 eq rem i 128 0
+      a2addr z adr
+    end
+    a2blk_map mh st pv get adr rem i 128 i cur
+    cur = add cur 1
+    i = add i 1
+  end
+  a2_wipe_words z 128
+  a2_wipe_words adr 128
+  a2_wipe_words pv 128
+end
+
+note RFC 9106 §3.4.1.1 data-dependent segment fill (Argon2d; Argon2id pass>0 or slice>=2)
+fn a2seg_dep mh long st view ulong 16 to void
+  pv = new ulong 128 0
+  i0 = a2i0 st
+  sl = get st 4
+  cur = a2abs st i0
+  a2get_map mh pv a2prev st i0
+  i = i0
+  while lt i sl bound 1048576
+    a2blk_map mh st pv get pv 0 i cur
+    cur = add cur 1
+    i = add i 1
+  end
+  a2_wipe_words pv 128
+end
+
+note RFC 9106 §3.4.1 hybrid segment dispatch
+fn a2seg_map mh long st view ulong 16 to void
+  y = get st 10
+  if eq y A2_TYPE_I
+    a2seg_indep mh st
+    ret
+  end
+  if and eq y A2_TYPE_ID and eq get st 5 0 lt get st 6 2
+    a2seg_indep mh st
+    ret
+  end
+  a2seg_dep mh st
+end
+
+fn a2init_map mh long st view ulong 16 prm view ulong 8 inp view uchar 65536 to void
+  h0 = new uchar 64 0
+  a2h0 get st 10 prm inp h0
+  blk = new ulong 128 0
+  q = get st 3
+  for l ulong get st 2
+    a2first h0 0 l blk
+    a2put_map mh blk mul l q
+    a2first h0 1 l blk
+    a2put_map mh blk add mul l q 1
+  end
+  a2_wipe_bytes h0 64
+  a2_wipe_words blk 128
+end
+
+fn a2fill_map mh long st edit ulong 16 to void
+  r = ulong 0
+  while lt r get st 0 bound 999999
+    put st 5 r
+    for s ulong 4
+      put st 6 s
+      for l ulong get st 2
+        put st 7 l
+        a2seg_map mh st
+      end
+    end
+    r = add r 1
+  end
+end
+
+fn a2fin_map mh long st view ulong 16 dst edit uchar 1024 to void
+  q = get st 3
+  c = new ulong 128 0
+  blk = new ulong 128 0
+  a2get_map mh c sub q 1
+  for l ulong sub get st 2 1
+    a2get_map mh blk sub mul add l 2 q 1
+    for i ulong 128
+      put c i xor get c i get blk i
+    end
+  end
+  for i ulong 1024
+    put dst i 0
+  end
+  a2tag c get st 8 dst
+  a2_wipe_words c 128
+  a2_wipe_words blk 128
+end
+
+note General RFC 9106 Argon2 (y = 0 Argon2d, 1 Argon2i, 2 Argon2id) over private anonymous mmap.
+fn a2_hash_type y ulong prm view ulong 8 inp view uchar 65536 dst edit uchar 1024 to ulong
+  st = new ulong 16 0
+  e = a2setup y prm st
+  if ne e A2_RC_OK
+    ret e
+  end
+  mp = get st 1
+  mh = mapnew -1 0 mul mp 1024 3 34
+  if lt mh 0
+    ret A2_RC_MMAP_FAIL
+  end
+  a2init_map mh st prm inp
+  a2fill_map mh st
+  a2fin_map mh st dst
+  a2wipe_map mh mp
+  dr = mapdrop mh
+  if ne dr 0
+    trap 1
+  end
+  ret A2_RC_OK
+end
+
+note RFC 9106 Argon2id (y = 2) with full parameter range (8*p .. 1 GiB).
+fn a2id_hash prm view ulong 8 inp view uchar 65536 dst edit uchar 1024 to ulong
+  ret a2_hash_type A2_TYPE_ID prm inp dst
+end
+
+note Mandate strict vault key derivation: enforces m >= 64 MiB (65536 KiB), t >= 3, p >= 1,
+note salt >= 16 bytes, tag == 32 bytes. Fails closed with A2_RC_WEAK_VAULT_PARAM (2) on weak params.
+fn a2id_vault_derive prm view ulong 8 inp view uchar 65536 dst edit uchar 32 to ulong
+  if lt get prm 0 A2_VAULT_MIN_PASSES
+    ret A2_RC_WEAK_VAULT_PARAM
+  end
+  if lt get prm 1 A2_VAULT_MIN_MEM_KIB
+    ret A2_RC_WEAK_VAULT_PARAM
+  end
+  if lt get prm 2 1
+    ret A2_RC_WEAK_VAULT_PARAM
+  end
+  if ne get prm 3 32
+    ret A2_RC_WEAK_VAULT_PARAM
+  end
+  if lt get prm 5 A2_VAULT_MIN_SALT
+    ret A2_RC_WEAK_VAULT_PARAM
+  end
+  tmp = new uchar 1024 0
+  rc = a2id_hash prm inp tmp
+  if ne rc A2_RC_OK
+    a2_wipe_bytes tmp 1024
+    ret rc
+  end
+  for i ulong 32
+    put dst i get tmp i
+  end
+  a2_wipe_bytes tmp 1024
+  ret A2_RC_OK
+end

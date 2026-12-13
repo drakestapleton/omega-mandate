@@ -1,0 +1,265 @@
+note Omega Mandate Gate B (M06): Unbounded Compacting Journal via OMEP01.
+note Extends journal capacity beyond the 256-slot single-epoch limit by sealing
+note hash-chained epoch compaction snapshots (OMEP01, 240 bytes) that strictly
+note preserve active unresolved holds, per-slot hold amounts, committed totals,
+note global sequence monotonicity, and full tip-chain linkage.
+note Portable Pure Seeded OM-2 (compiles on Linux AArch64 and macOS a64macos).
+
+text jc_magic "OMEP01"
+text jc_dom_snap "OMEP01-SNAP-V1"
+text jc_dom_step "OMEP01-STEP-V1"
+
+const JC_SNAP_LEN ulong 240
+const JC_OK ulong 0
+const JC_ERR_MAGIC ulong 36
+const JC_ERR_EPOCH ulong 37
+const JC_ERR_SEQ ulong 38
+const JC_ERR_HOLD ulong 39
+const JC_ERR_LINK ulong 40
+const JC_ERR_HASH ulong 41
+
+fn jc_put_u16 b edit uchar * off ulong v ulong to void
+ put b off uchar and v 255
+ put b add off 1 uchar and shr v 8 255
+end
+
+fn jc_get_u16 b view uchar * off ulong to ulong
+ ret or ulong get b off shl ulong get b add off 1 8
+end
+
+fn jc_put_u64 b edit uchar * off ulong v ulong to void
+ for i ulong 8
+  put b add off i uchar and shr v mul i 8 255
+ end
+end
+
+fn jc_get_u64 b view uchar * off ulong to ulong
+ v = ulong 0
+ for i ulong 8
+  v = or v shl ulong get b add off i mul i 8
+ end
+ ret v
+end
+
+fn jc_eq32 a view uchar * ao ulong b view uchar * bo ulong to bool
+ diff = uchar 0
+ for i ulong 32
+  diff = or diff xor get a add ao i get b add bo i
+ end
+ ret eq diff 0
+end
+
+note Advance a 32-byte journal tip hash deterministically by one event step.
+fn jc_step_tip prev view uchar 32 gseq ulong verb ulong slot ulong amt ulong out_tip edit uchar 32 to void
+ for i ulong 14
+  put sh_dat i get jc_dom_step i
+ end
+ put sh_dat 14 0
+ for i ulong 32
+  put sh_dat add 15 i get prev i
+ end
+ for i ulong 8
+  put sh_dat add 47 i uchar and shr gseq mul i 8 255
+  put sh_dat add 55 i uchar and shr verb mul i 8 255
+  put sh_dat add 63 i uchar and shr slot mul i 8 255
+  put sh_dat add 71 i uchar and shr amt mul i 8 255
+ end
+ sh_all 79
+ for i ulong 32
+  put out_tip i get sh_dig i
+ end
+end
+
+note Compute canonical 32-byte state hash over (committed, held, mask, slot_holds[0..3]).
+fn jc_state_hash st view ulong 7 out_h edit uchar 32 to void
+ for k ulong 7
+  v = get st k
+  for i ulong 8
+   put sh_dat add mul k 8 i uchar and shr v mul i 8 255
+  end
+ end
+ sh_all 56
+ for i ulong 32
+  put out_h i get sh_dig i
+ end
+end
+
+note Compute OMEP01 epoch snapshot hash over "OMEP01-SNAP-V1\0" || snap[0..184).
+fn jc_snap_hash snap view uchar 240 out_h edit uchar 32 to void
+ for i ulong 14
+  put sh_dat i get jc_dom_snap i
+ end
+ put sh_dat 14 0
+ for i ulong 184
+  put sh_dat add 15 i get snap i
+ end
+ sh_all 199
+ for i ulong 32
+  put out_h i get sh_dig i
+ end
+end
+
+note Seal an OMEP01 epoch compaction snapshot (240 B).
+note meta[0]=epoch, meta[1]=base_seq, meta[2]=tip_seq,
+note meta[3]=committed_cents, meta[4]=held_cents, meta[5]=active_holds_mask,
+note sholds[0..3]=per-slot unresolved hold cents.
+fn jc_seal_epoch meta view ulong 6 sholds view ulong 4 prev_ep_hash view uchar 32 tip_hash view uchar 32 snap edit uchar 240 to ulong
+ sum = ulong 0
+ mask = ulong 0
+ max_u64 = ulong 18446744073709551615
+ for s ulong 4
+  h = get sholds s
+  if gt h sub max_u64 sum
+   ret JC_ERR_HOLD
+  end
+  sum = add sum h
+  if gt h 0
+   mask = or mask shl ulong 1 s
+  end
+ end
+ if or ne sum get meta 4 ne mask get meta 5
+  ret JC_ERR_HOLD
+ end
+ if lt get meta 2 get meta 1
+  ret JC_ERR_SEQ
+ end
+ for i ulong 240
+  put snap i 0
+ end
+ for i ulong 6
+  put snap i get jc_magic i
+ end
+ jc_put_u16 snap 6 1
+ jc_put_u64 snap 8 get meta 0
+ jc_put_u64 snap 16 get meta 1
+ jc_put_u64 snap 24 get meta 2
+ jc_put_u64 snap 32 get meta 3
+ jc_put_u64 snap 40 get meta 4
+ jc_put_u64 snap 48 get meta 5
+ for s ulong 4
+  jc_put_u64 snap add 56 mul s 8 get sholds s
+ end
+ for i ulong 32
+  put snap add 88 i get prev_ep_hash i
+  put snap add 120 i get tip_hash i
+ end
+ st = new ulong 7 0
+ put st 0 get meta 3
+ put st 1 get meta 4
+ put st 2 get meta 5
+ for s ulong 4
+  put st add 3 s get sholds s
+ end
+ sh = new uchar 32 0
+ jc_state_hash st sh
+ for i ulong 32
+  put snap add 152 i get sh i
+ end
+ eh = new uchar 32 0
+ jc_snap_hash snap eh
+ for i ulong 32
+  put snap add 184 i get eh i
+ end
+ ret JC_OK
+end
+
+note Verify one OMEP01 snapshot's internal integrity, hold conservation, and hashes.
+fn jc_verify_snap snap view uchar 240 to ulong
+ for i ulong 6
+  if ne get snap i get jc_magic i
+   ret JC_ERR_MAGIC
+  end
+ end
+ if ne jc_get_u16 snap 6 1
+  ret JC_ERR_MAGIC
+ end
+ base_seq = jc_get_u64 snap 16
+ tip_seq = jc_get_u64 snap 24
+ if lt tip_seq base_seq
+  ret JC_ERR_SEQ
+ end
+ committed = jc_get_u64 snap 32
+ held = jc_get_u64 snap 40
+ mask = jc_get_u64 snap 48
+ sum = ulong 0
+ cmask = ulong 0
+ max_u64 = ulong 18446744073709551615
+ st = new ulong 7 0
+ put st 0 committed
+ put st 1 held
+ put st 2 mask
+ for s ulong 4
+  h = jc_get_u64 snap add 56 mul s 8
+  put st add 3 s h
+  if gt h sub max_u64 sum
+   ret JC_ERR_HOLD
+  end
+  sum = add sum h
+  if gt h 0
+   cmask = or cmask shl ulong 1 s
+  end
+ end
+ if or ne sum held ne cmask mask
+  ret JC_ERR_HOLD
+ end
+ sh = new uchar 32 0
+ jc_state_hash st sh
+ if not jc_eq32 snap 152 sh 0
+  ret JC_ERR_HASH
+ end
+ eh = new uchar 32 0
+ jc_snap_hash snap eh
+ if not jc_eq32 snap 184 eh 0
+  ret JC_ERR_HASH
+ end
+ ret JC_OK
+end
+
+fn jc_holds_preserved prev view uchar 240 next view uchar 240 resolved_mask ulong to bool
+ for s ulong 4
+  off = add 56 mul s 8
+  h0 = jc_get_u64 prev off
+  h1 = jc_get_u64 next off
+  bit = shl ulong 1 s
+  if gt h0 0
+   if eq and resolved_mask bit 0
+    if ne h1 h0
+     ret false
+    end
+   end
+  end
+ end
+ ret true
+end
+
+note Verify transition from prior OMEP01 epoch snapshot to next OMEP01 snapshot:
+note checks epoch+1, base_seq == prev.tip_seq + 1, prev_epoch_hash linkage,
+note monotonic committed_cents (never drops without explicit release), and
+note that every active hold in prev not explicitly resolved in resolved_mask
+note is strictly preserved with identical cents in next!
+fn jc_verify_link prev view uchar 240 next view uchar 240 resolved_mask ulong to ulong
+ rc1 = jc_verify_snap prev
+ if ne rc1 JC_OK
+  ret rc1
+ end
+ rc2 = jc_verify_snap next
+ if ne rc2 JC_OK
+  ret rc2
+ end
+ if ne jc_get_u64 next 8 add jc_get_u64 prev 8 1
+  ret JC_ERR_EPOCH
+ end
+ if ne jc_get_u64 next 16 add jc_get_u64 prev 24 1
+  ret JC_ERR_SEQ
+ end
+ if not jc_eq32 prev 184 next 88
+  ret JC_ERR_LINK
+ end
+ if lt jc_get_u64 next 32 jc_get_u64 prev 32
+  ret JC_ERR_HOLD
+ end
+ if not jc_holds_preserved prev next resolved_mask
+  ret JC_ERR_HOLD
+ end
+ ret JC_OK
+end

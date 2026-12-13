@@ -1,0 +1,201 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note tests/crypto/test_pbkdf2.om: RFC 6070/8018 PBKDF2-HMAC-SHA256 & SHA512 KATs + negative controls + OpenSSL live cross-check.
+
+text pb_ok "PASS pbkdf2 (8 RFC/OpenSSL KATs + 6 neg controls)\n"
+text pb_err_msg "FAIL pbkdf2 step="
+text pb_ps1 "passwordsalt"
+text pb_ps2 "passwordPASSWORDpasswordsaltSALTsaltSALTsaltSALTsaltSALTsalt"
+text pb_ps3 "mandate-1pux-compat-passmandate-salt-16b"
+text pb_ps_badpw "Xasswordsalt"
+text pb_ps_badsa "passwordXalt"
+text pb_hexd "0123456789abcdef"
+
+text pb_v256_1 "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+text pb_v256_2 "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+text pb_v256_3 "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
+text pb_v256_4 "348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9"
+
+text pb_v512_1 "867f70cf1ade02cff3752599a3a53dc4af34c7a669815ae5d513554e1c8cf252c02d470a285a0501bad999bfe943c08f050235d7d68b1da55e63f73b60a57fce"
+text pb_v512_2 "e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53cf76cab2868a39b9f7840edce4fef5a82be67335c77a6068e04112754f27ccf4e"
+text pb_v512_3 "d197b1b33db0143e018b12f3d1d1479e6cdebdcc97c5c0f87f6902e072f457b5143f30602641b3d55cd335988cb36b84376060ecd532e039b742a239434af2d5"
+text pb_v512_4 "8c0511f4c6e597c6ac6315d8f0362e225f3c501495ba23b868c005174dc4ee71115b59f9e60cd9532fa33e0f75aefe30225c583a186cd82bd4daea9724a3d3b804f75bdd41494fa3"
+
+text pb_arg_xchk "--openssl-vec"
+
+fn pb_hex_nib c uchar to ulong
+  if and ge c 48 le c 57
+    ret sub ulong c 48
+  end
+  if and ge c 97 le c 102
+    ret sub ulong c 87
+  end
+  trap 1
+end
+
+fn pb_ct_eq a view uchar * b view uchar * n ulong to bool
+  d = ulong 0
+  for i ulong n
+    d = or d xor ulong get a i ulong get b i
+  end
+  ret eq d 0
+end
+
+fn pb_fail step ulong to void
+  w1 = write 1 pb_err_msg 0 len pb_err_msg
+  d = new uchar 2 0
+  put d 0 uchar add 48 rem step 10
+  put d 1 10
+  w2 = write 1 d 0 2
+  if or lt w1 0 lt w2 0
+    exit 2
+  end
+  exit 1
+end
+
+fn pb_hex_parse hexexp view uchar * dst edit uchar 128 dkl ulong to void
+  for i ulong dkl
+    hi = pb_hex_nib get hexexp mul i 2
+    lo = pb_hex_nib get hexexp add mul i 2 1
+    put dst i uchar or shl hi 4 lo
+  end
+end
+
+fn pb_check cfg view ulong 4 ps view uchar * hexexp view uchar * to void
+  dkl = shr len hexexp 1
+  dk = new uchar 128 0
+  exp = new uchar 128 0
+  c3 = new ulong 3 0
+  put c3 0 get cfg 0
+  put c3 1 get cfg 1
+  put c3 2 get cfg 2
+  rc = pbkdf2_hmac c3 ps part dk 0 dkl
+  if ne rc PBKDF2_RC_OK
+    pb_fail get cfg 3
+  end
+  pb_hex_parse hexexp exp dkl
+  if not pb_ct_eq dk exp dkl
+    pb_fail get cfg 3
+  end
+end
+
+fn pb_run_kat alg ulong plen ulong iters ulong step ulong to void
+  c = new ulong 4 0
+  put c 0 alg
+  put c 1 plen
+  put c 2 iters
+  put c 3 step
+  if eq step 1
+    pb_check c pb_ps1 pb_v256_1
+  end
+  if eq step 2
+    pb_check c pb_ps1 pb_v256_2
+  end
+  if eq step 3
+    pb_check c pb_ps1 pb_v256_3
+  end
+  if eq step 4
+    pb_check c pb_ps2 pb_v256_4
+  end
+  if eq step 5
+    pb_check c pb_ps1 pb_v512_1
+  end
+  if eq step 6
+    pb_check c pb_ps1 pb_v512_2
+  end
+  if eq step 7
+    pb_check c pb_ps1 pb_v512_3
+  end
+  if eq step 8
+    pb_check c pb_ps2 pb_v512_4
+  end
+end
+
+fn pb_emit_hex buf view uchar * n ulong to void
+  line = new uchar 256 0
+  for i ulong n
+    b = ulong get buf i
+    put line mul i 2 get pb_hexd shr b 4
+    put line add mul i 2 1 get pb_hexd and b 15
+  end
+  put line mul n 2 10
+  w = write 1 line 0 add mul n 2 1
+  if lt w 0
+    exit 2
+  end
+end
+
+fn pb_run_xchk to void
+  dk1 = new uchar 32 0
+  dk2 = new uchar 64 0
+  if ne pbkdf2_sha256 pb_ps3 24 10000 dk1 PBKDF2_RC_OK
+    pb_fail 9
+  end
+  if ne pbkdf2_sha512 pb_ps3 24 10000 dk2 PBKDF2_RC_OK
+    pb_fail 9
+  end
+  pb_emit_hex dk1 32
+  pb_emit_hex dk2 64
+end
+
+fn pb_run_negs to void
+  dk = new uchar 32 0
+  dk2 = new uchar 32 0
+  c = new ulong 3 0
+  put c 0 384
+  put c 1 8
+  put c 2 1
+  if ne pbkdf2_hmac c pb_ps1 dk PBKDF2_RC_BAD_ALG
+    pb_fail 9
+  end
+  if ne pbkdf2_sha256 pb_ps1 8 0 dk PBKDF2_RC_BAD_ITERS
+    pb_fail 9
+  end
+  if ne pbkdf2_sha256 pb_ps1 99 1 dk PBKDF2_RC_BAD_PLEN
+    pb_fail 9
+  end
+  if ne pbkdf2_sha256 pb_ps1 8 1 part dk 0 0 PBKDF2_RC_BAD_DKLEN
+    pb_fail 9
+  end
+  if ne pbkdf2_sha256 pb_ps1 8 1 dk PBKDF2_RC_OK
+    pb_fail 9
+  end
+  if ne pbkdf2_sha256 pb_ps_badpw 8 1 dk2 PBKDF2_RC_OK
+    pb_fail 9
+  end
+  if pb_ct_eq dk dk2 32
+    pb_fail 9
+  end
+  if ne pbkdf2_sha256 pb_ps_badsa 8 1 dk2 PBKDF2_RC_OK
+    pb_fail 9
+  end
+  if pb_ct_eq dk dk2 32
+    pb_fail 9
+  end
+end
+
+fn main to void
+  ab = new uchar 32 0
+  if gt argcnt 1
+    al = argread 1 ab 0 32
+    if and eq al long len pb_arg_xchk pb_ct_eq ab pb_arg_xchk len pb_arg_xchk
+      pb_run_xchk
+      exit 0
+    end
+  end
+
+  pb_run_kat 256 8  1    1
+  pb_run_kat 256 8  2    2
+  pb_run_kat 256 8  4096 3
+  pb_run_kat 256 24 4096 4
+  pb_run_kat 512 8  1    5
+  pb_run_kat 512 8  2    6
+  pb_run_kat 512 8  4096 7
+  pb_run_kat 512 24 4096 8
+  pb_run_negs
+
+  w = write 1 pb_ok 0 len pb_ok
+  if lt w 0
+    exit 2
+  end
+end
