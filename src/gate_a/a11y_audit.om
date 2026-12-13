@@ -1,0 +1,633 @@
+note Omega Mandate Gate A (M23): Pure Seeded OM-2 Accessibility & Owner-Comprehension Auditor.
+note Statically audits mac/ AppKit sources, color contrast (WCAG 2.1 AA >= 4.5:1),
+note keyboard/focus/VoiceOver hooks, and human-facing UI & CLI text literals.
+note Portable Pure-OM-2 (compiles identically on Spark Linux and Mac a64macos).
+
+text aa_m_hook_ok "A11Y_HOOKS PASS (a11y_label=1 focus_ring=1 key_close=1 key_quit=1 title=1 aqua=1)\n"
+text aa_m_hook_fail "A11Y_HOOKS FAIL missing="
+text aa_m_con_ok "A11Y_CONTRAST PASS "
+text aa_m_con_fail "A11Y_CONTRAST FAIL "
+text aa_m_con_mid " pairs >= 4.5:1 (min="
+text aa_m_con_end ":1)\n"
+text aa_m_copy_ok "A11Y_COPY PASS "
+text aa_m_copy_fail "A11Y_COPY FAIL "
+text aa_m_copy_mid " literals (raw_hex="
+text aa_m_copy_jarg " banned_jargon="
+text aa_m_copy_disc " disclosures="
+text aa_m_copy_end "/4)\n"
+text aa_m_pass "A11Y_AUDIT PASS\n"
+text aa_m_fail "A11Y_AUDIT FAIL\n"
+text aa_m_usage "usage: a11y-audit <appkit.om> <bridge.om> <ui_or_cli.om>...\n"
+text aa_m_io "A11Y_AUDIT FAIL IO_ERROR\n"
+text aa_m_sl "/"
+text aa_m_dot "."
+text aa_m_nl "\n"
+
+text aa_tok_a11y "setAccessibilityLabel:"
+text aa_tok_mname "m_name"
+text aa_tok_mfrt "m_frt"
+text aa_tok_kclose "keyClose"
+text aa_tok_kquit "keyQuit"
+text aa_tok_menu "add_menu_item"
+text aa_tok_title "m_title"
+text aa_tok_aqua "NSAppearanceNameAqua"
+text aa_tok_uisw "ui_sw "
+text aa_tok_text "text "
+
+text aa_c_ink "C_INK"
+text aa_c_sub "C_SUB"
+text aa_c_go "C_GO"
+text aa_c_white "C_WHITE"
+text aa_c_night "C_NIGHT"
+text aa_c_amber "C_AMBER"
+text aa_c_red "C_RED"
+text aa_c_mint "C_MINT"
+text aa_c_nav "C_NAV"
+text aa_c_gold "C_GOLD"
+text aa_c_rose "C_ROSE"
+text aa_c_blue "C_BLUE"
+text aa_c_light "C_LIGHT"
+text aa_c_bg "C_BG"
+text aa_c_navbg "C_NAVBG"
+text aa_c_softblue "C_SOFTBLUE"
+
+text aa_d_act1 "Approve"
+text aa_d_act2 "Decline"
+text aa_d_act3 "Withdraw"
+text aa_d_lim1 "$40"
+text aa_d_lim2 "$50"
+text aa_d_lim3 "limit"
+text aa_d_rec1 "Cedar Domains"
+text aa_d_rec2 "reader.example"
+text aa_d_who1 "Scout"
+text aa_d_who2 "Nova"
+
+text aa_bad_1 "segfault"
+text aa_bad_2 "syscall"
+text aa_bad_3 "ioctl"
+text aa_bad_4 "nullptr"
+
+global aa_buf uchar 65536
+global aa_rgb ulong 24
+global aa_rgb_set ulong 24
+global aa_hooks ulong 8
+global aa_disc ulong 12
+global aa_stats ulong 8
+
+fn aa_write s view uchar * to void
+ x = write 1 s 0 len s
+end
+
+fn aa_put_u64 n ulong to void
+ b = new uchar 24 0
+ if eq n 0
+  put b 0 48
+  x = write 1 b 0 1
+  ret
+ end
+ v = n
+ k = ulong 0
+ while gt v 0 bound 24
+  put b k uchar add 48 rem v 10
+  v = div v 10
+  k = add k 1
+ end
+ outb = new uchar 24 0
+ for i ulong k bound 24
+  put outb i get b sub sub k 1 i
+ end
+ x = write 1 outb 0 k
+end
+
+fn aa_copy_chunk dst ulong src view uchar 4096 cnt ulong to void
+ for i ulong cnt bound 4096
+  put aa_buf add dst i get src i
+ end
+end
+
+fn aa_read_file path view uchar * plen ulong to long
+ fd = fopen path 0 plen 0 0
+ if lt fd 0
+  ret neg long 1
+ end
+ chunk = new uchar 4096 0
+ tot = ulong 0
+ while lt tot 65536 bound 20
+  want = sub 65536 tot
+  if gt want 4096
+   want = 4096
+  end
+  n = read int fd chunk 0 want
+  if lt n 0
+   y = fclose int fd
+   ret neg long 1
+  end
+  if eq n 0
+   break
+  end
+  aa_copy_chunk tot chunk ulong n
+  tot = add tot ulong n
+ end
+ y = fclose int fd
+ ret long tot
+end
+
+fn aa_match_at pos ulong lim ulong pat view uchar * to bool
+ plen = len pat
+ if gt add pos plen lim
+  ret false
+ end
+ for i ulong plen bound 64
+  if ne get aa_buf add pos i get pat i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn aa_contains a ulong b ulong pat view uchar * to bool
+ plen = len pat
+ if or eq plen 0 gt plen sub b a
+  ret false
+ end
+ last = sub b plen
+ i = a
+ while le i last bound 65536
+  if aa_match_at i b pat
+   ret true
+  end
+  i = add i 1
+ end
+ ret false
+end
+
+fn aa_is_hex c uchar to bool
+ if and ge c 48 le c 57
+  ret true
+ end
+ if and ge c 97 le c 102
+  ret true
+ end
+ ret and ge c 65 le c 70
+end
+
+fn aa_is_alpha c uchar to bool
+ if and ge c 97 le c 122
+  ret true
+ end
+ ret and ge c 65 le c 90
+end
+
+fn aa_hex_val c uchar to ulong
+ if and ge c 48 le c 57
+  ret ulong sub c 48
+ end
+ if and ge c 97 le c 102
+  ret add 10 ulong sub c 97
+ end
+ if and ge c 65 le c 70
+  ret add 10 ulong sub c 65
+ end
+ ret 0
+end
+
+fn aa_color_idx a ulong b ulong to ulong
+ if and eq sub b a len aa_c_ink aa_match_at a b aa_c_ink
+  ret 1
+ end
+ if and eq sub b a len aa_c_sub aa_match_at a b aa_c_sub
+  ret 2
+ end
+ if and eq sub b a len aa_c_go aa_match_at a b aa_c_go
+  ret 3
+ end
+ if and eq sub b a len aa_c_white aa_match_at a b aa_c_white
+  ret 4
+ end
+ if and eq sub b a len aa_c_night aa_match_at a b aa_c_night
+  ret 5
+ end
+ if and eq sub b a len aa_c_amber aa_match_at a b aa_c_amber
+  ret 6
+ end
+ if and eq sub b a len aa_c_red aa_match_at a b aa_c_red
+  ret 7
+ end
+ if and eq sub b a len aa_c_mint aa_match_at a b aa_c_mint
+  ret 8
+ end
+ if and eq sub b a len aa_c_nav aa_match_at a b aa_c_nav
+  ret 9
+ end
+ if and eq sub b a len aa_c_gold aa_match_at a b aa_c_gold
+  ret 10
+ end
+ if and eq sub b a len aa_c_rose aa_match_at a b aa_c_rose
+  ret 11
+ end
+ if and eq sub b a len aa_c_blue aa_match_at a b aa_c_blue
+  ret 12
+ end
+ if and eq sub b a len aa_c_light aa_match_at a b aa_c_light
+  ret 13
+ end
+ if and eq sub b a len aa_c_bg aa_match_at a b aa_c_bg
+  ret 14
+ end
+ if and eq sub b a len aa_c_navbg aa_match_at a b aa_c_navbg
+  ret 15
+ end
+ if and eq sub b a len aa_c_softblue aa_match_at a b aa_c_softblue
+  ret 16
+ end
+ ret 0
+end
+
+fn aa_parse_rgb pos ulong lim ulong to ulong
+ if gt add pos 8 lim
+  ret 0
+ end
+ if or ne get aa_buf pos 48 ne get aa_buf add pos 1 120
+  ret 0
+ end
+ v = ulong 0
+ for i ulong 6
+  v = or shl v 4 aa_hex_val get aa_buf add add pos 2 i
+ end
+ ret v
+end
+
+fn aa_scan_colors n ulong to void
+ i = ulong 0
+ while lt i n bound 65536
+  if aa_match_at i n aa_tok_uisw
+   p = add i 6
+   sp = p
+   while and lt sp n ne get aa_buf sp 32 bound 32
+    sp = add sp 1
+   end
+   cid = aa_color_idx p sp
+   if gt cid 0
+    rgb = aa_parse_rgb add sp 1 n
+    put aa_rgb cid rgb
+    put aa_rgb_set cid 1
+   end
+  end
+  i = add i 1
+ end
+end
+
+fn aa_sqrt x f64 to f64
+ if le x 0.0f64
+  ret 0.0f64
+ end
+ g = x
+ if lt g 1.0f64
+  g = 1.0f64
+ end
+ for i ulong 16
+  g = mul 0.5f64 add g div x g
+ end
+ ret g
+end
+
+fn aa_srgb_lin u ulong to f64
+ c = div f64 u 255.0f64
+ if le c 0.03928f64
+  ret div c 12.92f64
+ end
+ b = div add c 0.055f64 1.055f64
+ note b^2.3984375 = b^2 * b^(1/4) * b^(1/8) * b^(1/64) * b^(1/128) (within 0.06% of b^2.4)
+ s1 = aa_sqrt b
+ s2 = aa_sqrt s1
+ s3 = aa_sqrt s2
+ s4 = aa_sqrt s3
+ s5 = aa_sqrt s4
+ s6 = aa_sqrt s5
+ s7 = aa_sqrt s6
+ p = mul mul b b mul s2 s3
+ ret mul p mul s6 s7
+end
+
+fn aa_luma rgb ulong to f64
+ r = aa_srgb_lin and shr rgb 16 255
+ g = aa_srgb_lin and shr rgb 8 255
+ b = aa_srgb_lin and rgb 255
+ ret add add mul 0.2126f64 r mul 0.7152f64 g mul 0.0722f64 b
+end
+
+fn aa_contrast_x10 fg_id ulong bg_id ulong to ulong
+ if or eq get aa_rgb_set fg_id 0 eq get aa_rgb_set bg_id 0
+  ret 0
+ end
+ l1 = aa_luma get aa_rgb fg_id
+ l2 = aa_luma get aa_rgb bg_id
+ hi = l1
+ lo = l2
+ if gt l2 l1
+  hi = l2
+  lo = l1
+ end
+ ratio = div add hi 0.05f64 add lo 0.05f64
+ ret ulong mul ratio 10.0f64
+end
+
+fn aa_check_pair fg_id ulong bg_id ulong to void
+ r10 = aa_contrast_x10 fg_id bg_id
+ put aa_stats 0 add get aa_stats 0 1
+ if ge r10 45
+  put aa_stats 1 add get aa_stats 1 1
+ end
+ if or eq get aa_stats 2 0 lt r10 get aa_stats 2
+  put aa_stats 2 r10
+ end
+end
+
+fn aa_eval_contrast to bool
+ put aa_stats 0 0
+ put aa_stats 1 0
+ put aa_stats 2 0
+ aa_check_pair 1 4
+ aa_check_pair 2 4
+ aa_check_pair 2 14
+ aa_check_pair 4 3
+ aa_check_pair 4 9
+ aa_check_pair 13 15
+ aa_check_pair 4 5
+ aa_check_pair 3 8
+ aa_check_pair 7 11
+ aa_check_pair 6 10
+ aa_check_pair 12 16
+ aa_check_pair 4 7
+ tot = get aa_stats 0
+ ok = get aa_stats 1
+ mn = get aa_stats 2
+ if eq ok tot
+  aa_write aa_m_con_ok
+ else
+  aa_write aa_m_con_fail
+ end
+ aa_put_u64 ok
+ aa_write aa_m_sl
+ aa_put_u64 tot
+ aa_write aa_m_con_mid
+ aa_put_u64 div mn 10
+ aa_write aa_m_dot
+ aa_put_u64 rem mn 10
+ aa_write aa_m_con_end
+ ret eq ok tot
+end
+
+fn aa_check_raw_hex a ulong b ulong to bool
+ i = a
+ while lt i b bound 2048
+  c = get aa_buf i
+  if and eq c 48 lt add i 3 b
+   c1 = get aa_buf add i 1
+   if or eq c1 120 eq c1 88
+    if and aa_is_hex get aa_buf add i 2 aa_is_hex get aa_buf add i 3
+     ret true
+    end
+   end
+  end
+  i = add i 1
+ end
+ run = ulong 0
+ dig = ulong 0
+ i = a
+ while lt i b bound 2048
+  c = get aa_buf i
+  if aa_is_hex c
+   run = add run 1
+   if and ge c 48 le c 57
+    dig = add dig 1
+   end
+   if and ge run 16 gt dig 0
+    ret true
+   end
+  else
+   run = 0
+   dig = 0
+  end
+  i = add i 1
+ end
+ ret false
+end
+
+fn aa_is_bot_at i ulong to bool
+ c0 = get aa_buf i
+ if and ne c0 98 ne c0 66
+  ret false
+ end
+ c1 = get aa_buf add i 1
+ if and ne c1 111 ne c1 79
+  ret false
+ end
+ c2 = get aa_buf add i 2
+ ret or eq c2 116 eq c2 84
+end
+
+fn aa_has_word_bot a ulong b ulong to bool
+ i = a
+ while le add i 3 b bound 2048
+  if aa_is_bot_at i
+   prev_ok = true
+   if gt i a
+    prev_ok = not aa_is_alpha get aa_buf sub i 1
+   end
+   next_ok = true
+   if lt add i 3 b
+    nc = get aa_buf add i 3
+    if or eq nc 115 eq nc 83
+     if lt add i 4 b
+      next_ok = not aa_is_alpha get aa_buf add i 4
+     end
+    else
+     next_ok = not aa_is_alpha nc
+    end
+   end
+   if and prev_ok next_ok
+    ret true
+   end
+  end
+  i = add i 1
+ end
+ ret false
+end
+
+fn aa_check_jargon a ulong b ulong to bool
+ if aa_has_word_bot a b
+  ret true
+ end
+ if or aa_contains a b aa_bad_1 aa_contains a b aa_bad_2
+  ret true
+ end
+ ret or aa_contains a b aa_bad_3 aa_contains a b aa_bad_4
+end
+
+fn aa_mark_disclosures a ulong b ulong to void
+ if or aa_contains a b aa_d_act1 or aa_contains a b aa_d_act2 aa_contains a b aa_d_act3
+  put aa_disc 0 1
+ end
+ if or aa_contains a b aa_d_lim1 or aa_contains a b aa_d_lim2 aa_contains a b aa_d_lim3
+  put aa_disc 1 1
+ end
+ if or aa_contains a b aa_d_rec1 aa_contains a b aa_d_rec2
+  put aa_disc 2 1
+ end
+ if or aa_contains a b aa_d_who1 aa_contains a b aa_d_who2
+  put aa_disc 3 1
+ end
+end
+
+fn aa_scan_text_file n ulong to void
+ pos = ulong 0
+ while lt pos n bound 65536
+  nl = pos
+  while and lt nl n ne get aa_buf nl 10 bound 2048
+   nl = add nl 1
+  end
+  if aa_match_at pos nl aa_tok_text
+   q1 = pos
+   while and lt q1 nl ne get aa_buf q1 34 bound 256
+    q1 = add q1 1
+   end
+   if lt add q1 1 nl
+    q2 = add q1 1
+    while and lt q2 nl ne get aa_buf q2 34 bound 1024
+     q2 = add q2 1
+    end
+    if lt q2 nl
+     put aa_stats 3 add get aa_stats 3 1
+     if aa_check_raw_hex add q1 1 q2
+      put aa_stats 4 add get aa_stats 4 1
+     end
+     if aa_check_jargon add q1 1 q2
+      put aa_stats 5 add get aa_stats 5 1
+     end
+     aa_mark_disclosures add q1 1 q2
+    end
+   end
+  end
+  pos = add nl 1
+ end
+end
+
+fn aa_scan_hooks_appkit n ulong to void
+ if aa_contains 0 n aa_tok_mname
+  put aa_hooks 0 1
+ end
+ if aa_contains 0 n aa_tok_mfrt
+  put aa_hooks 1 1
+ end
+ if aa_contains 0 n aa_tok_menu
+  put aa_hooks 2 1
+ end
+ if aa_contains 0 n aa_tok_title
+  put aa_hooks 3 1
+ end
+ if aa_contains 0 n aa_tok_kclose
+  put aa_hooks 4 1
+ end
+ if aa_contains 0 n aa_tok_kquit
+  put aa_hooks 5 1
+ end
+end
+
+fn aa_scan_hooks_bridge n ulong to void
+ if aa_contains 0 n aa_tok_a11y
+  put aa_hooks 6 1
+ end
+ if aa_contains 0 n aa_tok_aqua
+  put aa_hooks 7 1
+ end
+ if aa_contains 0 n aa_tok_kclose
+  put aa_hooks 4 1
+ end
+ if aa_contains 0 n aa_tok_kquit
+  put aa_hooks 5 1
+ end
+end
+
+fn aa_eval_hooks to bool
+ miss = ulong 0
+ for i ulong 8
+  if eq get aa_hooks i 0
+   miss = add miss 1
+  end
+ end
+ if eq miss 0
+  aa_write aa_m_hook_ok
+  ret true
+ end
+ aa_write aa_m_hook_fail
+ aa_put_u64 miss
+ aa_write aa_m_nl
+ ret false
+end
+
+fn aa_eval_copy to bool
+ dcnt = add add get aa_disc 0 get aa_disc 1 add get aa_disc 2 get aa_disc 3
+ lits = get aa_stats 3
+ hexn = get aa_stats 4
+ jarg = get aa_stats 5
+ ok = and and gt lits 0 eq hexn 0 and eq jarg 0 eq dcnt 4
+ if ok
+  aa_write aa_m_copy_ok
+ else
+  aa_write aa_m_copy_fail
+ end
+ aa_put_u64 lits
+ aa_write aa_m_copy_mid
+ aa_put_u64 hexn
+ aa_write aa_m_copy_jarg
+ aa_put_u64 jarg
+ aa_write aa_m_copy_disc
+ aa_put_u64 dcnt
+ aa_write aa_m_copy_end
+ ret ok
+end
+
+fn main to int
+ if lt argcnt 4
+  aa_write aa_m_usage
+  ret 1
+ end
+ path = new uchar 256 0
+ plen = ulong argread 1 path 0 255
+ n1 = aa_read_file path plen
+ if lt n1 1
+  aa_write aa_m_io
+  ret 2
+ end
+ aa_scan_hooks_appkit ulong n1
+ aa_scan_colors ulong n1
+ plen2 = ulong argread 2 path 0 255
+ n2 = aa_read_file path plen2
+ if lt n2 1
+  aa_write aa_m_io
+  ret 2
+ end
+ aa_scan_hooks_bridge ulong n2
+ argc = ulong argcnt
+ idx = ulong 3
+ while lt idx argc bound 32
+  pl = ulong argread idx path 0 255
+  nf = aa_read_file path pl
+  if lt nf 1
+   aa_write aa_m_io
+   ret 2
+  end
+  aa_scan_text_file ulong nf
+  idx = add idx 1
+ end
+ ok1 = aa_eval_hooks
+ ok2 = aa_eval_contrast
+ ok3 = aa_eval_copy
+ if and ok1 and ok2 ok3
+  aa_write aa_m_pass
+  ret 0
+ end
+ aa_write aa_m_fail
+ ret 3
+end

@@ -1,0 +1,845 @@
+note Omega Mandate Gate A (M24): Pure Seeded OM-2 Release Provenance, Restore & Withdrawal Engine.
+note Implements Ed25519-signed OMREL01 release manifests and OMWDR01 withdrawal certificates,
+note bit-exact isolated directory restore verification, and fail-closed withdrawal enforcement.
+note Portable Pure-OM-2 (compiles identically on Spark Linux and Mac a64macos).
+
+text rp_hex "0123456789abcdef"
+text rp_cmd_pk "pubkey"
+text rp_cmd_sm "sign-manifest"
+text rp_cmd_vm "verify-manifest"
+text rp_cmd_vr "verify-restore"
+text rp_cmd_sw "sign-withdraw"
+text rp_cmd_vw "verify-withdraw"
+text rp_cmd_cs "check-status"
+text rp_none "NONE"
+
+text rp_dom_rel "OMREL01-MANIFEST-V1"
+text rp_dom_wdr "OMWDR01-WITHDRAW-V1"
+text rp_mag_rel "MAGIC=OMREL01\n"
+text rp_mag_wdr "MAGIC=OMWDR01\n"
+text rp_k_relid "RELEASE_ID="
+text rp_k_tgt "TARGET="
+text rp_k_spk "SIGNER_PK="
+text rp_k_sig "SIG_ED25519="
+text rp_k_wid "WITHDRAW_RELEASE_ID="
+text rp_k_wsha "WITHDRAW_MANIFEST_SHA256="
+text rp_k_reas "REASON="
+text rp_k_ep "EPOCH="
+
+text rp_m_usage "usage: release-prov <pubkey|sign-manifest|verify-manifest|verify-restore|sign-withdraw|verify-withdraw|check-status> ...\n"
+text rp_m_io "FAIL IO_ERROR\n"
+text rp_m_badhex "FAIL BAD_HEX\n"
+text rp_m_badfmt "FAIL BAD_FORMAT\n"
+text rp_m_rogue "VERIFY_MANIFEST FAIL ROGUE_SIGNER\n"
+text rp_m_badsig "VERIFY_MANIFEST FAIL BAD_SIGNATURE\n"
+text rp_m_vm_ok "VERIFY_MANIFEST PASS "
+text rp_m_vr_ok "VERIFY_RESTORE PASS "
+text rp_m_vr_mid " targets bit-exact\n"
+text rp_m_vr_fail "VERIFY_RESTORE FAIL TARGET_MISMATCH\n"
+text rp_m_vw_ok "VERIFY_WITHDRAW PASS "
+text rp_m_vw_fail "VERIFY_WITHDRAW FAIL\n"
+text rp_m_act "RELEASE_STATUS ACTIVE "
+text rp_m_wdr "RELEASE_STATUS WITHDRAWN "
+text rp_m_wbad "RELEASE_STATUS FAIL INVALID_WITHDRAWAL_CERT\n"
+text rp_m_sl "/"
+text rp_m_nl "\n"
+
+global rp_buf uchar 65536
+global rp_wbuf uchar 65536
+global rp_mhex uchar 64
+global rp_whex uchar 64
+global rp_relid uchar 128
+global rp_meta ulong 8
+
+fn rp_write s view uchar * to void
+ x = write 1 s 0 len s
+end
+
+fn rp_put_u64 n ulong to void
+ b = new uchar 24 0
+ if eq n 0
+  put b 0 48
+  x = write 1 b 0 1
+  ret
+ end
+ v = n
+ k = ulong 0
+ while gt v 0 bound 24
+  put b k uchar add 48 rem v 10
+  v = div v 10
+  k = add k 1
+ end
+ outb = new uchar 24 0
+ for i ulong k bound 24
+  put outb i get b sub sub k 1 i
+ end
+ x = write 1 outb 0 k
+end
+
+fn rp_eq_str a view uchar * alen ulong lit view uchar * to bool
+ if ne alen len lit
+  ret false
+ end
+ for i ulong len lit bound 64
+  if ne get a i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn rp_hex_nibble c uchar to long
+ if and ge c 48 le c 57
+  ret long sub c 48
+ end
+ if and ge c 97 le c 102
+  ret add 10 long sub c 97
+ end
+ if and ge c 65 le c 70
+  ret add 10 long sub c 65
+ end
+ ret neg long 1
+end
+
+fn rp_parse_hex src view uchar * nbytes ulong dst edit uchar * to bool
+ for i ulong nbytes bound 64
+  hi = rp_hex_nibble get src mul i 2
+  lo = rp_hex_nibble get src add mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret false
+  end
+  put dst i uchar or shl ulong hi 4 ulong lo
+ end
+ ret true
+end
+
+fn rp_to_hex src view uchar * nbytes ulong dst edit uchar * to void
+ for i ulong nbytes bound 64
+  v = get src i
+  put dst mul i 2 get rp_hex ulong shr v 4
+  put dst add mul i 2 1 get rp_hex ulong and v 15
+ end
+end
+
+fn rp_copy_to_buf dst ulong src view uchar 4096 cnt ulong to void
+ for i ulong cnt bound 4096
+  put rp_buf add dst i get src i
+ end
+end
+
+fn rp_read_buf path view uchar * plen ulong to long
+ fd = fopen path 0 plen 0 0
+ if lt fd 0
+  ret neg long 1
+ end
+ chunk = new uchar 4096 0
+ tot = ulong 0
+ while lt tot 65536 bound 20
+  want = sub 65536 tot
+  if gt want 4096
+   want = 4096
+  end
+  n = read int fd chunk 0 want
+  if lt n 0
+   y = fclose int fd
+   ret neg long 1
+  end
+  if eq n 0
+   break
+  end
+  rp_copy_to_buf tot chunk ulong n
+  tot = add tot ulong n
+ end
+ y = fclose int fd
+ ret long tot
+end
+
+fn rp_copy_to_shdat dst ulong src view uchar 4096 cnt ulong to void
+ for i ulong cnt bound 4096
+  put sh_dat add dst i get src i
+ end
+end
+
+fn rp_hash_file path view uchar * plen ulong out_hex edit uchar 64 to bool
+ fd = fopen path 0 plen 0 0
+ if lt fd 0
+  ret false
+ end
+ chunk = new uchar 4096 0
+ tot = ulong 0
+ while lt tot 4194304 bound 1025
+  want = sub 4194304 tot
+  if gt want 4096
+   want = 4096
+  end
+  n = read int fd chunk 0 want
+  if lt n 0
+   y = fclose int fd
+   ret false
+  end
+  if eq n 0
+   break
+  end
+  rp_copy_to_shdat tot chunk ulong n
+  tot = add tot ulong n
+ end
+ y = fclose int fd
+ sh_all tot
+ dig = new uchar 32 0
+ for i ulong 32
+  put dig i get sh_dig i
+ end
+ rp_to_hex dig 32 out_hex
+ ret true
+end
+
+fn rp_hash_rpbuf n ulong out_dig edit uchar 32 out_hex edit uchar 64 to void
+ for i ulong n bound 65536
+  put sh_dat i get rp_buf i
+ end
+ sh_all n
+ for i ulong 32
+  put out_dig i get sh_dig i
+ end
+ rp_to_hex out_dig 32 out_hex
+end
+
+fn rp_match_buf pos ulong lim ulong pat view uchar * to bool
+ plen = len pat
+ if gt add pos plen lim
+  ret false
+ end
+ for i ulong plen bound 64
+  if ne get rp_buf add pos i get pat i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn rp_find_nl pos ulong lim ulong to ulong
+ i = pos
+ while lt i lim bound 4096
+  if eq get rp_buf i 10
+   ret i
+  end
+  i = add i 1
+ end
+ ret lim
+end
+
+fn rp_find_line_prefix n ulong pat view uchar * to long
+ pos = ulong 0
+ while lt pos n bound 2048
+  if rp_match_buf pos n pat
+   ret long pos
+  end
+  nl = rp_find_nl pos n
+  pos = add nl 1
+ end
+ ret neg long 1
+end
+
+fn rp_sign_digest sd view uchar 32 dom view uchar * dig view uchar 32 sig edit uchar 64 to void
+ msg = new uchar 65536 0
+ dlen = len dom
+ for i ulong dlen bound 32
+  put msg i get dom i
+ end
+ put msg dlen 0
+ for i ulong 32
+  put msg add add dlen 1 i get dig i
+ end
+ ues_sign sd msg add dlen 33 sig
+end
+
+fn rp_verify_digest pk view uchar 32 dom view uchar * dig view uchar 32 sig view uchar 64 to bool
+ msg = new uchar 65536 0
+ dlen = len dom
+ for i ulong dlen bound 32
+  put msg i get dom i
+ end
+ put msg dlen 0
+ for i ulong 32
+  put msg add add dlen 1 i get dig i
+ end
+ ret eq edverify pk msg add dlen 33 sig 0 1
+end
+
+fn rp_emit_rpbuf n ulong to void
+ chunk = new uchar 4096 0
+ pos = ulong 0
+ while lt pos n bound 20
+  cnt = sub n pos
+  if gt cnt 4096
+   cnt = 4096
+  end
+  for i ulong cnt bound 4096
+   put chunk i get rp_buf add pos i
+  end
+  x = write 1 chunk 0 cnt
+  pos = add pos cnt
+ end
+end
+
+fn rp_emit_trailer pk view uchar 32 sig view uchar 64 to void
+ pk_hex = new uchar 64 0
+ sig_hex = new uchar 128 0
+ rp_to_hex pk 32 pk_hex
+ rp_to_hex sig 64 sig_hex
+ rp_write rp_k_spk
+ x = write 1 pk_hex 0 64
+ rp_write rp_m_nl
+ rp_write rp_k_sig
+ x = write 1 sig_hex 0 128
+ rp_write rp_m_nl
+end
+
+fn rp_check_sig_trailer n ulong spk_val ulong tpk_hex view uchar 64 sig_hex edit uchar 128 to ulong
+ if gt add spk_val 65 n
+  ret 10
+ end
+ if ne get rp_buf add spk_val 64 10
+  ret 10
+ end
+ pk_diff = uchar 0
+ for i ulong 64
+  pk_diff = or pk_diff xor get rp_buf add spk_val i get tpk_hex i
+ end
+ if ne pk_diff 0
+  ret 11
+ end
+ sig_line = add spk_val 65
+ if not rp_match_buf sig_line n rp_k_sig
+  ret 10
+ end
+ sig_val = add sig_line len rp_k_sig
+ if ne add sig_val 129 n
+  ret 10
+ end
+ if ne get rp_buf add sig_val 128 10
+  ret 10
+ end
+ for i ulong 128
+  put sig_hex i get rp_buf add sig_val i
+ end
+ ret 0
+end
+
+fn rp_verify_signed_buf n ulong tpk_hex view uchar 64 is_wdr bool out_hex edit uchar 64 to ulong
+ if is_wdr
+  if not rp_match_buf 0 n rp_mag_wdr
+   ret 10
+  end
+ else
+  if not rp_match_buf 0 n rp_mag_rel
+   ret 10
+  end
+ end
+ spk_pos = rp_find_line_prefix n rp_k_spk
+ if lt spk_pos 1
+  ret 10
+ end
+ pay_len = ulong spk_pos
+ put rp_meta 0 pay_len
+ sig_hex = new uchar 128 0
+ trc = rp_check_sig_trailer n add pay_len len rp_k_spk tpk_hex sig_hex
+ if ne trc 0
+  ret trc
+ end
+ pk = new uchar 32 0
+ sig = new uchar 64 0
+ if not rp_parse_hex tpk_hex 32 pk
+  ret 10
+ end
+ if not rp_parse_hex sig_hex 64 sig
+  ret 10
+ end
+ dig = new uchar 32 0
+ rp_hash_rpbuf pay_len dig out_hex
+ ok = false
+ if is_wdr
+  ok = rp_verify_digest pk rp_dom_wdr dig sig
+ else
+  ok = rp_verify_digest pk rp_dom_rel dig sig
+ end
+ if not ok
+  ret 12
+ end
+ ret 0
+end
+
+fn rp_do_pubkey to int
+ if lt argcnt 3
+  rp_write rp_m_usage
+  ret 1
+ end
+ shex = new uchar 128 0
+ slen = ulong argread 2 shex 0 127
+ if ne slen 64
+  rp_write rp_m_badhex
+  ret 2
+ end
+ sd = new uchar 32 0
+ pk = new uchar 32 0
+ phex = new uchar 64 0
+ if not rp_parse_hex shex 32 sd
+  rp_write rp_m_badhex
+  ret 2
+ end
+ ues_pubkey sd pk
+ rp_to_hex pk 32 phex
+ x = write 1 phex 0 64
+ rp_write rp_m_nl
+ ret 0
+end
+
+fn rp_do_sign_manifest to int
+ if lt argcnt 4
+  rp_write rp_m_usage
+  ret 1
+ end
+ shex = new uchar 128 0
+ path = new uchar 256 0
+ slen = ulong argread 2 shex 0 127
+ plen = ulong argread 3 path 0 255
+ if ne slen 64
+  rp_write rp_m_badhex
+  ret 2
+ end
+ sd = new uchar 32 0
+ if not rp_parse_hex shex 32 sd
+  rp_write rp_m_badhex
+  ret 2
+ end
+ n = rp_read_buf path plen
+ if lt n 15
+  rp_write rp_m_io
+  ret 3
+ end
+ nu = ulong n
+ if or not rp_match_buf 0 nu rp_mag_rel ne get rp_buf sub nu 1 10
+  rp_write rp_m_badfmt
+  ret 4
+ end
+ if or ge rp_find_line_prefix nu rp_k_spk 0 ge rp_find_line_prefix nu rp_k_sig 0
+  rp_write rp_m_badfmt
+  ret 4
+ end
+ dig = new uchar 32 0
+ ohex = new uchar 64 0
+ pk = new uchar 32 0
+ sig = new uchar 64 0
+ rp_hash_rpbuf nu dig ohex
+ ues_pubkey sd pk
+ rp_sign_digest sd rp_dom_rel dig sig
+ rp_emit_rpbuf nu
+ rp_emit_trailer pk sig
+ ret 0
+end
+
+fn rp_do_verify_manifest to int
+ if lt argcnt 4
+  rp_write rp_m_usage
+  ret 1
+ end
+ tpk = new uchar 64 0
+ path = new uchar 256 0
+ tlen = ulong argread 2 tpk 0 64
+ plen = ulong argread 3 path 0 255
+ if ne tlen 64
+  rp_write rp_m_badhex
+  ret 2
+ end
+ n = rp_read_buf path plen
+ if lt n 15
+  rp_write rp_m_io
+  ret 3
+ end
+ ohex = new uchar 64 0
+ rc = rp_verify_signed_buf ulong n tpk false ohex
+ if eq rc 11
+  rp_write rp_m_rogue
+  ret 11
+ end
+ if eq rc 12
+  rp_write rp_m_badsig
+  ret 12
+ end
+ if ne rc 0
+  rp_write rp_m_badfmt
+  ret 10
+ end
+ rp_write rp_m_vm_ok
+ x = write 1 ohex 0 64
+ rp_write rp_m_nl
+ ret 0
+end
+
+fn rp_has_dotdot la ulong rel_len ulong to bool
+ for i ulong rel_len bound 256
+  c = get rp_buf add la i
+  if and eq c 46 lt add i 1 rel_len
+   if eq get rp_buf add add la i 1 46
+    ret true
+   end
+  end
+ end
+ ret false
+end
+
+fn rp_join_target_path rdir view uchar 256 rlen ulong la ulong rel_len ulong full edit uchar 256 to void
+ for i ulong rlen bound 256
+  put full i get rdir i
+ end
+ put full rlen 47
+ for i ulong rel_len bound 256
+  put full add add rlen 1 i get rp_buf add la i
+ end
+end
+
+fn rp_eq_hex64_buf got view uchar 64 off ulong to bool
+ diff = uchar 0
+ for i ulong 64
+  diff = or diff xor get got i get rp_buf add off i
+ end
+ ret eq diff 0
+end
+
+fn rp_check_one_target rdir view uchar 256 rlen ulong la ulong lb ulong to bool
+ col = la
+ while and lt col lb ne get rp_buf col 58 bound 256
+  col = add col 1
+ end
+ if or le col la ne sub lb add col 1 64
+  ret false
+ end
+ rel_len = sub col la
+ if or gt add add rlen 1 rel_len 255 rp_has_dotdot la rel_len
+  ret false
+ end
+ full = new uchar 256 0
+ rp_join_target_path rdir rlen la rel_len full
+ got = new uchar 64 0
+ if not rp_hash_file full add add rlen 1 rel_len got
+  ret false
+ end
+ ret rp_eq_hex64_buf got add col 1
+end
+
+fn rp_do_verify_restore to int
+ if lt argcnt 5
+  rp_write rp_m_usage
+  ret 1
+ end
+ tpk = new uchar 64 0
+ mpath = new uchar 256 0
+ rdir = new uchar 256 0
+ tlen = ulong argread 2 tpk 0 64
+ mplen = ulong argread 3 mpath 0 255
+ rlen = ulong argread 4 rdir 0 255
+ if ne tlen 64
+  rp_write rp_m_badhex
+  ret 2
+ end
+ n = rp_read_buf mpath mplen
+ if lt n 15
+  rp_write rp_m_io
+  ret 3
+ end
+ ohex = new uchar 64 0
+ rc = rp_verify_signed_buf ulong n tpk false ohex
+ if ne rc 0
+  rp_write rp_m_badsig
+  ret int rc
+ end
+ pay_len = get rp_meta 0
+ pos = ulong 0
+ cnt = ulong 0
+ while lt pos pay_len bound 512
+  nl = rp_find_nl pos pay_len
+  if rp_match_buf pos nl rp_k_tgt
+   cnt = add cnt 1
+   if not rp_check_one_target rdir rlen add pos len rp_k_tgt nl
+    rp_write rp_m_vr_fail
+    ret 21
+   end
+  end
+  pos = add nl 1
+ end
+ if eq cnt 0
+  rp_write rp_m_vr_fail
+  ret 21
+ end
+ rp_write rp_m_vr_ok
+ rp_put_u64 cnt
+ rp_write rp_m_sl
+ rp_put_u64 cnt
+ rp_write rp_m_vr_mid
+ ret 0
+end
+
+fn rp_wbuf_append dst ulong src view uchar * slen ulong to ulong
+ for i ulong slen bound 256
+  put rp_wbuf add dst i get src i
+ end
+ ret add dst slen
+end
+
+fn rp_extract_manifest_meta nu ulong to bool
+ spk_pos = rp_find_line_prefix nu rp_k_spk
+ if lt spk_pos 1
+  ret false
+ end
+ rid_pos = rp_find_line_prefix ulong spk_pos rp_k_relid
+ if lt rid_pos 0
+  ret false
+ end
+ rid_s = add ulong rid_pos len rp_k_relid
+ rid_e = rp_find_nl rid_s ulong spk_pos
+ rid_l = sub rid_e rid_s
+ if or eq rid_l 0 gt rid_l 120
+  ret false
+ end
+ for i ulong rid_l bound 128
+  put rp_relid i get rp_buf add rid_s i
+ end
+ put rp_meta 1 rid_l
+ mdig = new uchar 32 0
+ mhex = new uchar 64 0
+ rp_hash_rpbuf ulong spk_pos mdig mhex
+ for i ulong 64
+  put rp_mhex i get mhex i
+ end
+ ret true
+end
+
+fn rp_build_wdr_payload reas view uchar 128 rlen ulong ep view uchar 64 elen ulong to ulong
+ rid = new uchar 128 0
+ mhex = new uchar 64 0
+ rid_l = get rp_meta 1
+ for i ulong rid_l bound 128
+  put rid i get rp_relid i
+ end
+ for i ulong 64
+  put mhex i get rp_mhex i
+ end
+ w = ulong 0
+ w = rp_wbuf_append w rp_mag_wdr len rp_mag_wdr
+ w = rp_wbuf_append w rp_k_wid len rp_k_wid
+ w = rp_wbuf_append w rid rid_l
+ w = rp_wbuf_append w rp_m_nl 1
+ w = rp_wbuf_append w rp_k_wsha len rp_k_wsha
+ w = rp_wbuf_append w mhex 64
+ w = rp_wbuf_append w rp_m_nl 1
+ w = rp_wbuf_append w rp_k_reas len rp_k_reas
+ w = rp_wbuf_append w reas rlen
+ w = rp_wbuf_append w rp_m_nl 1
+ w = rp_wbuf_append w rp_k_ep len rp_k_ep
+ w = rp_wbuf_append w ep elen
+ w = rp_wbuf_append w rp_m_nl 1
+ for i ulong w bound 1024
+  put rp_buf i get rp_wbuf i
+ end
+ ret w
+end
+
+fn rp_emit_signed_wdr sd view uchar 32 w ulong to void
+ wdig = new uchar 32 0
+ whex = new uchar 64 0
+ pk = new uchar 32 0
+ sig = new uchar 64 0
+ rp_hash_rpbuf w wdig whex
+ ues_pubkey sd pk
+ rp_sign_digest sd rp_dom_wdr wdig sig
+ rp_emit_rpbuf w
+ rp_emit_trailer pk sig
+end
+
+fn rp_do_sign_withdraw to int
+ if lt argcnt 6
+  rp_write rp_m_usage
+  ret 1
+ end
+ shex = new uchar 128 0
+ mpath = new uchar 256 0
+ slen = ulong argread 2 shex 0 127
+ mplen = ulong argread 3 mpath 0 255
+ if ne slen 64
+  rp_write rp_m_badhex
+  ret 2
+ end
+ sd = new uchar 32 0
+ if not rp_parse_hex shex 32 sd
+  rp_write rp_m_badhex
+  ret 2
+ end
+ n = rp_read_buf mpath mplen
+ if lt n 15
+  rp_write rp_m_io
+  ret 3
+ end
+ if not rp_extract_manifest_meta ulong n
+  rp_write rp_m_badfmt
+  ret 4
+ end
+ reas = new uchar 128 0
+ ep = new uchar 64 0
+ rlen = ulong argread 4 reas 0 127
+ elen = ulong argread 5 ep 0 63
+ w = rp_build_wdr_payload reas rlen ep elen
+ rp_emit_signed_wdr sd w
+ ret 0
+end
+
+fn rp_check_wdr_mhex wpay ulong to bool
+ sha_pos = rp_find_line_prefix wpay rp_k_wsha
+ if lt sha_pos 0
+  ret false
+ end
+ val_s = add ulong sha_pos len rp_k_wsha
+ if gt add val_s 64 wpay
+  ret false
+ end
+ diff = uchar 0
+ for i ulong 64
+  diff = or diff xor get rp_buf add val_s i get rp_mhex i
+ end
+ ret eq diff 0
+end
+
+fn rp_verify_withdraw_inner tpk view uchar 64 mpath view uchar 256 mplen ulong wpath view uchar 256 wplen ulong to ulong
+ n = rp_read_buf mpath mplen
+ if lt n 15
+  ret 3
+ end
+ mhex = new uchar 64 0
+ rc = rp_verify_signed_buf ulong n tpk false mhex
+ if ne rc 0
+  ret rc
+ end
+ for i ulong 64
+  put rp_mhex i get mhex i
+ end
+ wn = rp_read_buf wpath wplen
+ if lt wn 15
+  ret 42
+ end
+ whex = new uchar 64 0
+ wrc = rp_verify_signed_buf ulong wn tpk true whex
+ if ne wrc 0
+  ret 42
+ end
+ if not rp_check_wdr_mhex get rp_meta 0
+  ret 42
+ end
+ ret 0
+end
+
+fn rp_do_verify_withdraw to int
+ if lt argcnt 5
+  rp_write rp_m_usage
+  ret 1
+ end
+ tpk = new uchar 64 0
+ mpath = new uchar 256 0
+ wpath = new uchar 256 0
+ tlen = ulong argread 2 tpk 0 64
+ mplen = ulong argread 3 mpath 0 255
+ wplen = ulong argread 4 wpath 0 255
+ if ne tlen 64
+  rp_write rp_m_badhex
+  ret 2
+ end
+ rc = rp_verify_withdraw_inner tpk mpath mplen wpath wplen
+ if ne rc 0
+  rp_write rp_m_vw_fail
+  ret 42
+ end
+ rp_write rp_m_vw_ok
+ mhex = new uchar 64 0
+ for i ulong 64
+  put mhex i get rp_mhex i
+ end
+ x = write 1 mhex 0 64
+ rp_write rp_m_nl
+ ret 0
+end
+
+fn rp_do_check_status to int
+ if lt argcnt 5
+  rp_write rp_m_usage
+  ret 1
+ end
+ tpk = new uchar 64 0
+ mpath = new uchar 256 0
+ wpath = new uchar 256 0
+ mhex = new uchar 64 0
+ tlen = ulong argread 2 tpk 0 64
+ mplen = ulong argread 3 mpath 0 255
+ wplen = ulong argread 4 wpath 0 255
+ if ne tlen 64
+  rp_write rp_m_badhex
+  ret 2
+ end
+ if rp_eq_str wpath wplen rp_none
+  n = rp_read_buf mpath mplen
+  if lt n 15
+   rp_write rp_m_io
+   ret 3
+  end
+  rc = rp_verify_signed_buf ulong n tpk false mhex
+  if ne rc 0
+   rp_write rp_m_badsig
+   ret int rc
+  end
+  rp_write rp_m_act
+  x = write 1 mhex 0 64
+  rp_write rp_m_nl
+  ret 0
+ end
+ rc = rp_verify_withdraw_inner tpk mpath mplen wpath wplen
+ if eq rc 0
+  rp_write rp_m_wdr
+  for i ulong 64
+   put mhex i get rp_mhex i
+  end
+  x = write 1 mhex 0 64
+  rp_write rp_m_nl
+  ret 41
+ end
+ rp_write rp_m_wbad
+ ret 42
+end
+
+fn main to int
+ if lt argcnt 2
+  rp_write rp_m_usage
+  ret 1
+ end
+ cmd = new uchar 64 0
+ clen = ulong argread 1 cmd 0 63
+ if rp_eq_str cmd clen rp_cmd_pk
+  ret rp_do_pubkey
+ end
+ if rp_eq_str cmd clen rp_cmd_sm
+  ret rp_do_sign_manifest
+ end
+ if rp_eq_str cmd clen rp_cmd_vm
+  ret rp_do_verify_manifest
+ end
+ if rp_eq_str cmd clen rp_cmd_vr
+  ret rp_do_verify_restore
+ end
+ if rp_eq_str cmd clen rp_cmd_sw
+  ret rp_do_sign_withdraw
+ end
+ if rp_eq_str cmd clen rp_cmd_vw
+  ret rp_do_verify_withdraw
+ end
+ if rp_eq_str cmd clen rp_cmd_cs
+  ret rp_do_check_status
+ end
+ rp_write rp_m_usage
+ ret 1
+end

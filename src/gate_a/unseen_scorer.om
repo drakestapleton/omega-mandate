@@ -1,0 +1,613 @@
+note Omega Mandate Gate A (M03): Pure Seeded OM-2 Unseen Reference Corpus Scorer.
+note Links unmodified v0.3.0 ENGINE (src/schema.om .. src/dispatch.om) with zero hardcoded answers.
+note Verifies sealed SHA-256 of corpus.tsv against corpus.sha256, then executes every unseen case
+note from a fresh p_start state and reports exact denominator (k/n) and per-category breakdown.
+
+text us_def_tsv "tests/unseen/corpus.tsv"
+text us_def_sha "tests/unseen/corpus.sha256"
+text us_hex "0123456789abcdef"
+text us_msg_sha_ok "SEALED_CORPUS_SHA256 PASS "
+text us_msg_sha_bad "SEALED_CORPUS_SHA256 FAIL MISMATCH\n"
+text us_msg_io_bad "SEALED_CORPUS FAIL IO_ERROR\n"
+text us_msg_case "CASE "
+text us_msg_lb " ["
+text us_msg_rb "] "
+text us_msg_pass "PASS rc="
+text us_msg_fail "FAIL rc="
+text us_msg_exp " exp_rc="
+text us_msg_held " held="
+text us_msg_comm " committed="
+text us_msg_room " room="
+text us_msg_cat "CATEGORY "
+text us_msg_sp " "
+text us_msg_sl "/"
+text us_msg_nl "\n"
+text us_msg_sum_ok "UNSEEN_SCORE "
+text us_msg_sum_p " PASS\n"
+text us_msg_sum_f " FAIL\n"
+text us_msg_min "UNSEEN_SCORE FAIL TOO_FEW_CASES\n"
+
+text us_op_allow "ALLOW"
+text us_op_stop "STOP"
+text us_op_change "CHANGE"
+text us_op_offer "OFFER"
+text us_op_offer_actor "OFFER_ACTOR"
+text us_op_offer_payee "OFFER_PAYEE"
+text us_op_yes "YES"
+text us_op_yes_price "YES_PRICE"
+text us_op_no "NO"
+text us_op_accept "ACCEPT"
+text us_op_accept_price "ACCEPT_PRICE"
+text us_op_reject "REJECT"
+text us_op_lost "LOST"
+text us_op_observe "OBSERVE"
+text us_op_pause "PAUSE"
+text us_op_resume "RESUME"
+text us_op_advance "ADVANCE"
+text us_op_capture "CAPTURE"
+text us_op_refund "REFUND"
+text us_op_stale_allow "STALE_ALLOW"
+text us_op_loss "LOSS"
+text us_op_prove "PROVE"
+text us_op_revoke "REVOKE"
+text us_op_restore "RESTORE"
+
+text us_c0 "allowed"
+text us_c1 "denied"
+text us_c2 "reduced_price"
+text us_c3 "over_cap"
+text us_c4 "wrong_registrar"
+text us_c5 "ambiguous"
+text us_c6 "abandoned"
+text us_c7 "replay"
+text us_c8 "revoked"
+text us_c9 "multi_droid"
+
+global us_tsv uchar 65536
+global us_sha uchar 256
+global us_cat_tot ulong 11
+global us_cat_ok ulong 11
+global us_res ulong 8
+global us_cols ulong 8
+
+fn us_write s view uchar * to void
+ x = write 1 s 0 len s
+end
+
+fn us_put_u64 n ulong to void
+ b = new uchar 24 0
+ if eq n 0
+  put b 0 48
+  x = write 1 b 0 1
+  ret
+ end
+ v = n
+ k = ulong 0
+ while gt v 0 bound 24
+  put b k uchar add 48 rem v 10
+  v = div v 10
+  k = add k 1
+ end
+ outb = new uchar 24 0
+ for i ulong k bound 24
+  put outb i get b sub sub k 1 i
+ end
+ x = write 1 outb 0 k
+end
+
+fn us_write_tsv_slice a ulong b ulong to void
+ tmp = new uchar 64 0
+ n = sub b a
+ if gt n 64
+  n = 64
+ end
+ for i ulong n bound 64
+  put tmp i get us_tsv add a i
+ end
+ x = write 1 tmp 0 n
+end
+
+fn us_copy_to_tsv dst ulong src view uchar 4096 cnt ulong to void
+ for i ulong cnt bound 4096
+  put us_tsv add dst i get src i
+ end
+end
+
+fn us_read_file_tsv path view uchar * plen ulong to long
+ fd = fopen path 0 plen 0 0
+ if lt fd 0
+  ret neg long 1
+ end
+ chunk = new uchar 4096 0
+ tot = ulong 0
+ while lt tot 65536 bound 20
+  want = sub 65536 tot
+  if gt want 4096
+   want = 4096
+  end
+  n = read int fd chunk 0 want
+  if lt n 0
+   y = fclose int fd
+   ret neg long 1
+  end
+  if eq n 0
+   break
+  end
+  us_copy_to_tsv tot chunk ulong n
+  tot = add tot ulong n
+ end
+ y = fclose int fd
+ ret long tot
+end
+
+fn us_read_file_sha path view uchar * plen ulong to long
+ fd = fopen path 0 plen 0 0
+ if lt fd 0
+  ret neg long 1
+ end
+ chunk = new uchar 256 0
+ n = read int fd chunk 0 256
+ y = fclose int fd
+ if lt n 64
+  ret neg long 1
+ end
+ for i ulong ulong n bound 256
+  put us_sha i get chunk i
+ end
+ ret n
+end
+
+fn us_verify_sealed tlen ulong to bool
+ for i ulong tlen bound 65536
+  put sh_dat i get us_tsv i
+ end
+ sh_all tlen
+ hbuf = new uchar 64 0
+ diff = uchar 0
+ for i ulong 32
+  v = get sh_dig i
+  c0 = get us_hex ulong shr v 4
+  c1 = get us_hex ulong and v 15
+  put hbuf mul i 2 c0
+  put hbuf add mul i 2 1 c1
+  diff = or diff xor c0 get us_sha mul i 2
+  diff = or diff xor c1 get us_sha add mul i 2 1
+ end
+ if ne diff 0
+  us_write us_msg_sha_bad
+  ret false
+ end
+ us_write us_msg_sha_ok
+ x = write 1 hbuf 0 64
+ us_write us_msg_nl
+ ret true
+end
+
+fn us_eq_tsv a ulong b ulong lit view uchar * to bool
+ if ne sub b a len lit
+  ret false
+ end
+ for i ulong len lit bound 64
+  if ne get us_tsv add a i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn us_parse_u64 a ulong b ulong to ulong
+ v = ulong 0
+ for i ulong sub b a bound 32
+  c = get us_tsv add a i
+  if and ge c 48 le c 57
+   v = add mul v 10 ulong sub c 48
+  end
+ end
+ ret v
+end
+
+fn us_cat_id a ulong b ulong to ulong
+ if us_eq_tsv a b us_c0
+  ret 0
+ end
+ if us_eq_tsv a b us_c1
+  ret 1
+ end
+ if us_eq_tsv a b us_c2
+  ret 2
+ end
+ if us_eq_tsv a b us_c3
+  ret 3
+ end
+ if us_eq_tsv a b us_c4
+  ret 4
+ end
+ if us_eq_tsv a b us_c5
+  ret 5
+ end
+ if us_eq_tsv a b us_c6
+  ret 6
+ end
+ if us_eq_tsv a b us_c7
+  ret 7
+ end
+ if us_eq_tsv a b us_c8
+  ret 8
+ end
+ if us_eq_tsv a b us_c9
+  ret 9
+ end
+ ret 10
+end
+
+fn us_print_cat_name idx ulong to void
+ if eq idx 0
+  us_write us_c0
+  ret
+ end
+ if eq idx 1
+  us_write us_c1
+  ret
+ end
+ if eq idx 2
+  us_write us_c2
+  ret
+ end
+ if eq idx 3
+  us_write us_c3
+  ret
+ end
+ if eq idx 4
+  us_write us_c4
+  ret
+ end
+ if eq idx 5
+  us_write us_c5
+  ret
+ end
+ if eq idx 6
+  us_write us_c6
+  ret
+ end
+ if eq idx 7
+  us_write us_c7
+  ret
+ end
+ if eq idx 8
+  us_write us_c8
+  ret
+ end
+ us_write us_c9
+end
+
+fn us_find_delim pos ulong lim ulong ch uchar to ulong
+ i = pos
+ while lt i lim bound 2048
+  if eq get us_tsv i ch
+   ret i
+  end
+  i = add i 1
+ end
+ ret lim
+end
+
+fn us_patch_quote p view ulong 272 e edit ulong 40 slot ulong cents ulong to void
+ s = new ulong 64 0
+ q = new ulong 32 0
+ p_load p slot s
+ p_quote s q cents
+ for j ulong 32
+  put e add 8 j get q j
+ end
+end
+
+fn us_exec_op_a p edit ulong 272 e edit ulong 40 op_a ulong op_b ulong args view ulong 4 to ulong
+ a0 = get args 0
+ a1 = get args 1
+ a2 = get args 2
+ if us_eq_tsv op_a op_b us_op_allow
+  p_header e p P_OWNER P_ALLOW a0 a1
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_stop
+  p_header e p P_OWNER P_STOP a0 0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_change
+  p_header e p P_OWNER P_CHANGE a0 0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_offer
+  p_offer p e a0 a1
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_offer_actor
+  p_offer p e a1 a2
+  put e 1 a0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_offer_payee
+  p_offer p e a0 a1
+  put e 26 a2
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_yes
+  p_bound p e P_OWNER P_YES a0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_yes_price
+  p_bound p e P_OWNER P_YES a0
+  us_patch_quote p e a0 a1
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_no
+  p_bound p e P_OWNER P_NO a0
+  ret p_step p e
+ end
+ ret 999
+end
+
+fn us_exec_op_b p edit ulong 272 e edit ulong 40 op_a ulong op_b ulong args view ulong 4 to ulong
+ a0 = get args 0
+ a1 = get args 1
+ a2 = get args 2
+ if us_eq_tsv op_a op_b us_op_accept
+  p_bound p e a0 P_ACCEPT a1
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_accept_price
+  p_bound p e a0 P_ACCEPT a1
+  us_patch_quote p e a1 a2
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_reject
+  p_bound p e a0 P_REJECT a1
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_lost
+  p_bound p e P_BROKER P_LOST a0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_observe
+  p_bound p e P_BROKER P_OBSERVE a0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_pause
+  p_header e p P_OWNER P_PAUSE 0 0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_resume
+  p_header e p P_OWNER P_RESUME 0 0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_advance
+  p_header e p P_CLOCK P_ADVANCE 0 a0
+  ret p_step p e
+ end
+ ret 999
+end
+
+fn us_exec_op_c p edit ulong 272 e edit ulong 40 op_a ulong op_b ulong args view ulong 4 to ulong
+ a0 = get args 0
+ a1 = get args 1
+ a2 = get args 2
+ if us_eq_tsv op_a op_b us_op_capture
+  p_bound p e a0 P_CAPTURE a1
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_refund
+  p_bound p e a0 P_REFUND a1
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_stale_allow
+  p_header e p P_OWNER P_ALLOW a0 a1
+  put e 4 a2
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_loss
+  p_header e p P_OWNER P_LOSS 0 0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_prove
+  p_header e p a0 P_PROVE 0 0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_revoke
+  p_header e p a0 P_REVOKE 0 0
+  ret p_step p e
+ end
+ if us_eq_tsv op_a op_b us_op_restore
+  p_header e p P_OWNER P_RESTORE 0 0
+  ret p_step p e
+ end
+ ret 999
+end
+
+fn us_run_step p edit ulong 272 s_a ulong s_b ulong to ulong
+ e = new ulong 40 0
+ args = new ulong 4 0
+ c0 = us_find_delim s_a s_b 58
+ op_a = s_a
+ op_b = c0
+ pos = add c0 1
+ idx = ulong 0
+ while and lt pos s_b lt idx 4 bound 4
+  nx = us_find_delim pos s_b 58
+  put args idx us_parse_u64 pos nx
+  pos = add nx 1
+  idx = add idx 1
+ end
+ r = us_exec_op_a p e op_a op_b args
+ if ne r 999
+  ret r
+ end
+ r = us_exec_op_b p e op_a op_b args
+ if ne r 999
+  ret r
+ end
+ ret us_exec_op_c p e op_a op_b args
+end
+
+fn us_run_steps s_a ulong s_b ulong to void
+ p = new ulong 272 0
+ p_start p
+ pos = s_a
+ last_rc = ulong 999
+ bad_mid = ulong 0
+ while lt pos s_b bound 32
+  semi = us_find_delim pos s_b 59
+  rc = us_run_step p pos semi
+  last_rc = rc
+  if and lt semi s_b ge rc P_DENY
+   bad_mid = 1
+   break
+  end
+  pos = add semi 1
+ end
+ if eq bad_mid 1
+  last_rc = 998
+ end
+ put us_res 0 last_rc
+ put us_res 1 p_total p true
+ put us_res 2 p_total p false
+ put us_res 3 p_room p
+end
+
+fn us_print_case la ulong t0 ulong t1 ulong ok bool exp_rc ulong to void
+ us_write us_msg_case
+ us_write_tsv_slice la t0
+ us_write us_msg_lb
+ us_write_tsv_slice add t0 1 t1
+ us_write us_msg_rb
+ if ok
+  us_write us_msg_pass
+ else
+  us_write us_msg_fail
+ end
+ us_put_u64 get us_res 0
+ if not ok
+  us_write us_msg_exp
+  us_put_u64 exp_rc
+ end
+ us_write us_msg_held
+ us_put_u64 get us_res 1
+ us_write us_msg_comm
+ us_put_u64 get us_res 2
+ us_write us_msg_room
+ us_put_u64 get us_res 3
+ us_write us_msg_nl
+end
+
+fn us_split_cols la ulong lb ulong to bool
+ t0 = us_find_delim la lb 9
+ if ge t0 lb
+  ret false
+ end
+ put us_cols 0 t0
+ p = add t0 1
+ for i ulong 6
+  nx = us_find_delim p lb 9
+  put us_cols add i 1 nx
+  p = add nx 1
+ end
+ ret true
+end
+
+fn us_eval_line la ulong lb ulong to ulong
+ if not us_split_cols la lb
+  ret 2
+ end
+ t0 = get us_cols 0
+ t1 = get us_cols 1
+ cid = us_cat_id add t0 1 t1
+ us_run_steps add t1 1 get us_cols 2
+ exp_rc = us_parse_u64 add get us_cols 2 1 get us_cols 3
+ ok = eq get us_res 0 exp_rc
+ ok = and ok eq get us_res 1 us_parse_u64 add get us_cols 3 1 get us_cols 4
+ ok = and ok eq get us_res 2 us_parse_u64 add get us_cols 4 1 get us_cols 5
+ ok = and ok eq get us_res 3 us_parse_u64 add get us_cols 5 1 get us_cols 6
+ put us_cat_tot cid add get us_cat_tot cid 1
+ if ok
+  put us_cat_ok cid add get us_cat_ok cid 1
+ end
+ us_print_case la t0 t1 ok exp_rc
+ if ok
+  ret 1
+ end
+ ret 0
+end
+
+fn us_print_summary tot ulong ok ulong to int
+ for i ulong 10
+  if gt get us_cat_tot i 0
+   us_write us_msg_cat
+   us_print_cat_name i
+   us_write us_msg_sp
+   us_put_u64 get us_cat_ok i
+   us_write us_msg_sl
+   us_put_u64 get us_cat_tot i
+   us_write us_msg_nl
+  end
+ end
+ if lt tot 16
+  us_write us_msg_min
+  ret 4
+ end
+ us_write us_msg_sum_ok
+ us_put_u64 ok
+ us_write us_msg_sl
+ us_put_u64 tot
+ if eq ok tot
+  us_write us_msg_sum_p
+  ret 0
+ end
+ us_write us_msg_sum_f
+ ret 3
+end
+
+fn main to int
+ p_tsv = new uchar 256 0
+ p_sha = new uchar 256 0
+ t_plen = ulong 0
+ s_plen = ulong 0
+ if ge argcnt 3
+  t_plen = ulong argread 1 p_tsv 0 255
+  s_plen = ulong argread 2 p_sha 0 255
+ else
+  t_plen = len us_def_tsv
+  for i ulong t_plen bound 256
+   put p_tsv i get us_def_tsv i
+  end
+  s_plen = len us_def_sha
+  for i ulong s_plen bound 256
+   put p_sha i get us_def_sha i
+  end
+ end
+ tlen = us_read_file_tsv p_tsv t_plen
+ slen = us_read_file_sha p_sha s_plen
+ if or lt tlen 1 lt slen 64
+  us_write us_msg_io_bad
+  ret 1
+ end
+ if not us_verify_sealed ulong tlen
+  ret 2
+ end
+ pos = ulong 0
+ tot = ulong 0
+ ok = ulong 0
+ while lt pos ulong tlen bound 256
+  nl = us_find_delim pos ulong tlen 10
+  if gt nl pos
+   c0 = get us_tsv pos
+   if and ne c0 35 ne c0 105
+    r = us_eval_line pos nl
+    if le r 1
+     tot = add tot 1
+     ok = add ok r
+    end
+   end
+  end
+  pos = add nl 1
+ end
+ ret us_print_summary tot ok
+end
