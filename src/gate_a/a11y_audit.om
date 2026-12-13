@@ -3,7 +3,7 @@ note Statically audits mac/ AppKit sources, color contrast (WCAG 2.1 AA >= 4.5:1
 note keyboard/focus/VoiceOver hooks, and human-facing UI & CLI text literals.
 note Portable Pure-OM-2 (compiles identically on Spark Linux and Mac a64macos).
 
-text aa_m_hook_ok "A11Y_HOOKS PASS (a11y_label=1 focus_ring=1 key_close=1 key_quit=1 title=1 aqua=1)\n"
+text aa_m_hook_ok "A11Y_HOOKS PASS (a11y_label=1 a11y_role=1 a11y_help=1 tab_order=1 init_fr=1 focus_ring=1 key_close=1 key_quit=1 title=1 aqua=1)\n"
 text aa_m_hook_fail "A11Y_HOOKS FAIL missing="
 text aa_m_con_ok "A11Y_CONTRAST PASS "
 text aa_m_con_fail "A11Y_CONTRAST FAIL "
@@ -24,7 +24,15 @@ text aa_m_dot "."
 text aa_m_nl "\n"
 
 text aa_tok_a11y "setAccessibilityLabel:"
+text aa_tok_role "setAccessibilityRole:"
+text aa_tok_help "setAccessibilityHelp:"
+text aa_tok_nkv "setNextKeyView:"
+text aa_tok_ifr "setInitialFirstResponder:"
 text aa_tok_mname "m_name"
+text aa_tok_mrole "m_a11y_role"
+text aa_tok_mhelp "m_a11y_help"
+text aa_tok_mnkv "m_next_kv"
+text aa_tok_mifr "m_init_fr"
 text aa_tok_mfrt "m_frt"
 text aa_tok_kclose "keyClose"
 text aa_tok_kquit "keyQuit"
@@ -70,7 +78,7 @@ text aa_bad_4 "nullptr"
 global aa_buf uchar 65536
 global aa_rgb ulong 24
 global aa_rgb_set ulong 24
-global aa_hooks ulong 8
+global aa_hooks ulong 16
 global aa_disc ulong 12
 global aa_stats ulong 8
 
@@ -532,6 +540,18 @@ fn aa_scan_hooks_appkit n ulong to void
  if aa_contains 0 n aa_tok_kquit
   put aa_hooks 5 1
  end
+ if aa_contains 0 n aa_tok_mrole
+  put aa_hooks 8 1
+ end
+ if aa_contains 0 n aa_tok_mhelp
+  put aa_hooks 9 1
+ end
+ if aa_contains 0 n aa_tok_mnkv
+  put aa_hooks 10 1
+ end
+ if aa_contains 0 n aa_tok_mifr
+  put aa_hooks 11 1
+ end
 end
 
 fn aa_scan_hooks_bridge n ulong to void
@@ -547,11 +567,23 @@ fn aa_scan_hooks_bridge n ulong to void
  if aa_contains 0 n aa_tok_kquit
   put aa_hooks 5 1
  end
+ if aa_contains 0 n aa_tok_role
+  put aa_hooks 12 1
+ end
+ if aa_contains 0 n aa_tok_help
+  put aa_hooks 13 1
+ end
+ if aa_contains 0 n aa_tok_nkv
+  put aa_hooks 14 1
+ end
+ if aa_contains 0 n aa_tok_ifr
+  put aa_hooks 15 1
+ end
 end
 
 fn aa_eval_hooks to bool
  miss = ulong 0
- for i ulong 8
+ for i ulong 16
   if eq get aa_hooks i 0
    miss = add miss 1
   end

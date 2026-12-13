@@ -1,6 +1,6 @@
 --- agent-cases.om
 +++ agent-cases.om
-@@ -4066,3 +4066,3 @@
+@@ -4072,3 +4072,3 @@
   note Return the acceptance before the next authorized settlement call.
 - stop = or eq v P_UNCERTAIN and eq passno 0 eq get a 4 P_OBSERVE
 + stop = eq v P_UNCERTAIN

@@ -46,7 +46,9 @@ which = nsstr edRequest
 if lt tag 88
  which = nsstr edGrant
 end
-r = umsg1 get g_press tag usl m_name du_both which accessible
+full = du_both which accessible
+r = umsg1 get g_press tag usl m_name full
+ui_btn_help tag full
 end
 
 fn ed_strip y ulong start ulong to void

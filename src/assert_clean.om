@@ -1,0 +1,42 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Clean-room assertion and stdout formatting primitives for Omega Mandate.
+
+fn md_print msg view uchar * to void
+ sent = ulong 0
+ total = len msg
+ while lt sent total bound 65536
+  wrote = write 1 msg sent sub total sent
+  if le wrote 0
+   exit 97
+  end
+  sent = add sent ulong wrote
+ end
+end
+
+fn md_number num ulong to void
+ buf = new uchar 21 0
+ put buf 20 10
+ pos = ulong 20
+ remv = num
+ while true bound 20
+  pos = sub pos 1
+  digit = rem remv 10
+  put buf pos uchar add 48 digit
+  remv = div remv 10
+  if eq remv 0
+   break
+  end
+ end
+ md_print part buf pos sub 21 pos
+end
+
+fn md_assert actual ulong expected ulong to void
+ count = add get checked 0 1
+ put checked 0 count
+ if ne actual expected
+  md_print reportFail
+  md_number count
+  put checked 1 1
+  exit 81
+ end
+end

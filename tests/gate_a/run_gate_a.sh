@@ -41,7 +41,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "=== [1/6] Compile & Strict-Scan All Gate A Pure-OM-2 Units (Spark Linux) ==="
-ENGINE="src/schema.om baseline/src/action.om src/terms.om src/authority.om vendor/halo/sha256.om vendor/halo/sha512.om vendor/halo/ed25519.om vendor/halo/halo_enroll_policy.om vendor/halo/halo_science_shard.om src/bytes.om src/profile.om src/attestations.om src/verify.om src/effect.om src/dispatch.om"
+ENGINE="src/schema.om src/action_clean.om src/terms.om src/authority.om vendor/halo/sha256.om vendor/halo/sha512.om vendor/halo/ed25519.om vendor/halo/halo_enroll_policy.om vendor/halo/halo_science_shard.om src/bytes.om src/profile.om src/attestations.om src/verify.om src/effect.om src/dispatch.om"
 CRYPTO="vendor/halo/sha256.om vendor/halo/sha512.om vendor/halo/ed25519.om vendor/halo/ed_sign.om"
 
 for spec in \
@@ -108,8 +108,10 @@ run_m24_suite() {
 
   local GIT_SHA PROOF_SHA LIC_SHA H1 H2 H3 H4 H5
   GIT_SHA="$(git rev-parse HEAD)"
-  PROOF_SHA="$(sha256sum baseline/proof/Mandate.lean baseline/proof/RejectControl.lean proofs/Distributed.lean proofs/Recovery.lean | sha256sum | cut -d' ' -f1)"
-  LIC_SHA="$(sha256sum NOTICE.md baseline/ORIGINS.md baseline/licenses/AGPL-3.0.txt vendor/halo/LICENSE vendor/halo/NOTICE | sha256sum | cut -d' ' -f1)"
+  test "$(sha256sum LICENSE | cut -d' ' -f1)" = "c4cdd93ac70fe25b664c71dff5380032ad3d6b0b4474c43ad4d0edf7c7881fb2"
+  test ! -e baseline
+  PROOF_SHA="$(sha256sum proofs/Ledger.lean proofs/Reject.lean proofs/Distributed.lean proofs/Recovery.lean | sha256sum | cut -d' ' -f1)"
+  LIC_SHA="$(sha256sum LICENSE NOTICE NOTICE.md vendor/halo/LICENSE vendor/halo/NOTICE | sha256sum | cut -d' ' -f1)"
   H1="$(sha256sum "$rdir/bin/unseen-scorer" | cut -d' ' -f1)"
   H2="$(sha256sum "$rdir/bin/a11y-audit" | cut -d' ' -f1)"
   H3="$(sha256sum "$rdir/bin/release-prov" | cut -d' ' -f1)"
@@ -230,7 +232,7 @@ echo "=== [5/6] Dual-Host Verification on Mac arm64 (M03 + M23 + M24) ==="
 MAC_OK=0
 if [ "$DUAL_HOST" = "1" ]; then
   if timeout 10 ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC_HOST" "test -x \$HOME/.local/bin/omc" 2>/dev/null; then
-    timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC_HOST" "rm -rf /tmp/mandate-gate-a-mac && mkdir -p /tmp/mandate-gate-a-mac/restore/bin /tmp/mandate-gate-a-mac/restore/docs /tmp/mandate-gate-a-mac/mac /tmp/mandate-gate-a-mac/baseline/src /tmp/mandate-gate-a-mac/src /tmp/mandate-gate-a-mac/tests/unseen"
+    timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC_HOST" "rm -rf /tmp/mandate-gate-a-mac && mkdir -p /tmp/mandate-gate-a-mac/restore/bin /tmp/mandate-gate-a-mac/restore/docs /tmp/mandate-gate-a-mac/mac /tmp/mandate-gate-a-mac/src /tmp/mandate-gate-a-mac/tests/unseen"
     timeout 25 scp -q -o BatchMode=yes -o ConnectTimeout=5 \
       "$BIN/unseen-scorer.om" "$BIN/a11y-audit.om" "$BIN/release-prov.om" \
       "$MAC_HOST:/tmp/mandate-gate-a-mac/"
@@ -238,9 +240,7 @@ if [ "$DUAL_HOST" = "1" ]; then
       tests/unseen/corpus.tsv tests/unseen/corpus.sha256 \
       "$MAC_HOST:/tmp/mandate-gate-a-mac/tests/unseen/"
     timeout 25 scp -q -o BatchMode=yes -o ConnectTimeout=5 \
-      baseline/src/appkit.om "$MAC_HOST:/tmp/mandate-gate-a-mac/baseline/src/"
-    timeout 25 scp -q -o BatchMode=yes -o ConnectTimeout=5 \
-      mac/bridge.om mac/language.om mac/job.om mac/owner.om mac/editor.om mac/frame.om mac/activity.om \
+      mac/appkit_clean.om mac/bridge.om mac/language.om mac/job.om mac/owner.om mac/editor.om mac/frame.om mac/activity.om \
       "$MAC_HOST:/tmp/mandate-gate-a-mac/mac/"
     timeout 25 scp -q -o BatchMode=yes -o ConnectTimeout=5 \
       src/cli.om "$MAC_HOST:/tmp/mandate-gate-a-mac/src/"
@@ -277,11 +277,11 @@ printf '%s\n' "$M03MN" | grep -q '^SEALED_CORPUS_SHA256 FAIL MISMATCH$'
 echo "OK [Mac-arm64] M03: 22/22 PASS + tampered-corpus negative control PASS (rc=$M03MN_RC)"
 
 # Mac M23 positive + negative
-M23M="$(timeout 30 ./a11y-audit baseline/src/appkit.om mac/bridge.om mac/language.om mac/job.om mac/owner.om mac/editor.om mac/frame.om mac/activity.om src/cli.om)"
+M23M="$(timeout 30 ./a11y-audit mac/appkit_clean.om mac/bridge.om mac/language.om mac/job.om mac/owner.om mac/editor.om mac/frame.om mac/activity.om src/cli.om)"
 printf '%s\n' "$M23M" | grep -q '^A11Y_AUDIT PASS$'
 printf 'text badHex "Raw key 0xabcdef1234567890"\n' > bad_hex.om
 set +e
-M23MN="$(timeout 30 ./a11y-audit baseline/src/appkit.om mac/bridge.om mac/language.om mac/job.om bad_hex.om)"
+M23MN="$(timeout 30 ./a11y-audit mac/appkit_clean.om mac/bridge.om mac/language.om mac/job.om bad_hex.om)"
 M23MN_RC=$?
 set -e
 test "$M23MN_RC" -ne 0
@@ -364,4 +364,4 @@ echo "=== [6/6] Receipt-Linter on Gate A Docs ==="
 node "$HOME/workspace/omega-harness/cli/dist/receipt-lint-cli.js" \
   docs/Accessibility-and-comprehension.md docs/Release-provenance-and-withdrawal.md
 
-echo "PASS GATE_A_E2E (m03=22/22, m23=12/12_contrast+452_copy+3neg, m24=manifest+restore5/5+withdraw+5neg, dual_host=$MAC_OK)"
+echo "PASS GATE_A_E2E (m03=22/22, m23=12/12_contrast+452_copy+4neg, m24=manifest+restore5/5+withdraw+5neg, dual_host=$MAC_OK)"

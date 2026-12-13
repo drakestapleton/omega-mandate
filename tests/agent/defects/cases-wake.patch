@@ -1,6 +1,6 @@
 --- agent-cases.om
 +++ agent-cases.om
-@@ -4047,3 +4047,3 @@
+@@ -4053,3 +4053,3 @@
   note advance. It cannot originate an offer or answer a pending review.
 - if eq op AG_WAKE
 + if eq op 111

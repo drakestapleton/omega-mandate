@@ -1,0 +1,177 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Clean-room Pure-OM-2 bounded action-lifecycle state machine for Omega Mandate.
+note
+note Record layout (32 x ulong):
+note   0: contract version (must be 1)
+note   1: lifecycle state (1=ready, 2=in_flight, 3=uncertain, 4=completed)
+note   2: attempt count (0..limit; >= 1 when state != ready)
+note   3: max attempt limit (1..1024)
+note   4: authority generation (non-zero)
+note   5: policy epoch (non-zero)
+note   6: expiry timestamp (non-zero)
+note   7: reserved (must be 0)
+note   8..31: six 4-word identity tuples (operation, request, scope, provider, policy, grant)
+note
+note Pure state transition logic: zero I/O, zero ambient authority, caller persists durably.
+
+fn act_rec_ok rec view ulong 32 to ulong
+ if ne get rec 0 1
+  ret 11
+ end
+ st = get rec 1
+ if or lt st 1 gt st 4
+  ret 12
+ end
+ lim = get rec 3
+ if or eq lim 0 gt lim 1024
+  ret 12
+ end
+ att = get rec 2
+ if gt att lim
+  ret 12
+ end
+ if and ne st 1 eq att 0
+  ret 12
+ end
+ if or eq get rec 4 0 eq get rec 5 0
+  ret 12
+ end
+ if or eq get rec 6 0 ne get rec 7 0
+  ret 12
+ end
+ for grp ulong 6
+  acc = ulong 0
+  base = add 8 mul grp 4
+  for k ulong 4
+   acc = or acc get rec add base k
+  end
+  if eq acc 0
+   ret 12
+  end
+ end
+ ret 0
+end
+
+fn act_ids_match rec view ulong 32 other view ulong 32 to ulong
+ for grp ulong 6
+  delta = ulong 0
+  base = add 8 mul grp 4
+  for k ulong 4
+   pos = add base k
+   delta = or delta xor get rec pos get other pos
+  end
+  if ne delta 0
+   ret add 40 grp
+  end
+ end
+ ret 0
+end
+
+fn act_ctx_ok rec view ulong 32 ctx view ulong 32 to ulong
+ if ne get ctx 0 1
+  ret 11
+ end
+ if or ne get ctx 3 0 or ne get ctx 6 0 ne get ctx 7 0
+  ret 12
+ end
+ if ne get ctx 1 1
+  ret 30
+ end
+ if ne get rec 4 get ctx 4
+  ret 31
+ end
+ if ne get rec 5 get ctx 5
+  ret 32
+ end
+ if ge get ctx 2 get rec 6
+  ret 33
+ end
+ ret act_ids_match rec ctx
+end
+
+fn actstart rec edit ulong 32 ctx view ulong 32 to ulong
+ rc = act_rec_ok rec
+ if ne rc 0
+  ret rc
+ end
+ st = get rec 1
+ if eq st 3
+  ret 21
+ end
+ if eq st 4
+  ret 22
+ end
+ if ne st 1
+  ret 20
+ end
+ if ge get rec 2 get rec 3
+  ret 23
+ end
+ rc = act_ctx_ok rec ctx
+ if ne rc 0
+  ret rc
+ end
+ put rec 2 add get rec 2 1
+ put rec 1 2
+ ret 0
+end
+
+fn actlost rec edit ulong 32 to ulong
+ rc = act_rec_ok rec
+ if ne rc 0
+  ret rc
+ end
+ st = get rec 1
+ if eq st 3
+  ret 0
+ end
+ if ne st 2
+  ret 20
+ end
+ put rec 1 3
+ ret 0
+end
+
+fn actrecon rec edit ulong 32 receipt view ulong 32 to ulong
+ rc = act_rec_ok rec
+ if ne rc 0
+  ret rc
+ end
+ st = get rec 1
+ if and ne st 2 ne st 3
+  ret 20
+ end
+ if ne get receipt 0 1
+  ret 11
+ end
+ outcome = get receipt 1
+ if or gt outcome 2 or ne get receipt 6 0 ne get receipt 7 0
+  ret 12
+ end
+ if ne get receipt 3 1
+  ret 36
+ end
+ if ne get receipt 2 get rec 2
+  ret 35
+ end
+ if ne get receipt 4 get rec 4
+  ret 31
+ end
+ if ne get receipt 5 get rec 5
+  ret 32
+ end
+ rc = act_ids_match rec receipt
+ if ne rc 0
+  ret rc
+ end
+ if eq outcome 0
+  put rec 1 3
+  ret 21
+ end
+ if eq outcome 1
+  put rec 1 1
+  ret 0
+ end
+ put rec 1 4
+ ret 0
+end

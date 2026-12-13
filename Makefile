@@ -26,9 +26,9 @@ OMC_DEP :=
 COMPILE_OM = { printf 'target a64macos\n'; cat "$(1)"; } | timeout 40 "$(OMC)" > "$(2)" && chmod 700 "$(2)" && codesign --force --sign - "$(2)" && codesign --verify --strict "$(2)"
 ISOLATE_EXEC = /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$(1)" -f "$(2)" "$(1)"
 endif
-CHECK_TEXT := baseline/src/check-text.om
-ASSERT := baseline/src/assert.om
-TERMS := src/schema.om baseline/src/action.om src/terms.om
+CHECK_TEXT := src/check_text_clean.om
+ASSERT := src/assert_clean.om
+TERMS := src/schema.om src/action_clean.om src/terms.om
 PROOF_LIB := vendor/halo/sha256.om vendor/halo/sha512.om vendor/halo/ed25519.om vendor/halo/halo_enroll_policy.om vendor/halo/halo_science_shard.om
 PROFILES := $(PROOF_LIB) src/bytes.om src/profile.om src/attestations.om src/verify.om
 ENGINE := $(TERMS) src/authority.om $(PROFILES) src/effect.om src/dispatch.om
@@ -56,7 +56,7 @@ $(OUT)/omc-linux: | $(OUT)
 pins: $(OMC_DEP)
 	@cmp PIN "$(HARNESS)/PIN"
 	@test "$$($(SHA256) "$(OMC)" | cut -d ' ' -f1)" = "$(SEED_HASH)"
-	@$(SHA256) -c tests/frozen/baseline.sha256
+	@$(SHA256) -c tests/frozen/vendor-halo.sha256
 	@$(SHA256) -c tests/frozen/omega-libraries.sha256
 
 $(OUT):
@@ -105,16 +105,16 @@ check: $(addprefix $(OUT)/,$(CHECKS)) $(OUT)/examples $(OUT)/vectors
 	done
 
 # AppKit requires the pinned ng back end. The Linux seed rejects target macos.
-MAC_FILE := $(CHECK_TEXT) baseline/src/cocoa-names.om mac/bridge.om $(ENGINE) src/record.om $(ASSERT) baseline/src/cocoa.om mac/files.om src/journal.om
+MAC_FILE := $(CHECK_TEXT) mac/cocoa_names_clean.om mac/bridge.om $(ENGINE) src/record.om $(ASSERT) mac/cocoa_clean.om mac/files.om src/journal.om
 MAC_SESSION := $(MAC_FILE) vendor/omega/chacha.om src/inventory.om src/capsule.om src/preview.om $(EXCHANGE) mac/session.om mac/preview.om
-DESKTOP := $(MAC_SESSION) baseline/src/appkit.om mac/language.om mac/frame.om mac/job.om mac/activity.om mac/owner.om mac/editor.om mac/window.om mac/tour.om mac/main.om
+DESKTOP := $(MAC_SESSION) mac/appkit_clean.om mac/language.om mac/frame.om mac/job.om mac/activity.om mac/owner.om mac/editor.om mac/window.om mac/tour.om mac/main.om
 NATIVE := macstorage macsession backstop desktop
 NG_SRC := 1a76a2091720d1074dde58f53db377db66d000de2f29b3b9cb2a3859166cc297
 NG_MAC := c986c0fc64d193ac08a466d7cde9d4f6705776d725308fadfae504cc356d9fd4
 BUNDLE = $(abspath $(OUT))/Omega Mandate Pilot.app
 
 .PHONY: pilot check-native verify-app
-$(OUT)/ng: baseline/ng.units Makefile | pins $(OUT)
+$(OUT)/ng: mac/ng.units Makefile | pins $(OUT)
 	@git -C "$(MV)" show "$(SEED_REV):seed/ng/ng.units" > "$(OUT)/ng.units"
 	@cmp "$<" "$(OUT)/ng.units"
 	@set -eu; { printf 'target a64macos\n'; while read -r digest part; do \
@@ -147,7 +147,7 @@ $(addprefix $(OUT)/,$(NATIVE)): $(OUT)/%: $(OUT)/%.om $(OUT)/ng
 	@codesign --verify --strict "$@.new"
 	@mv "$@.new" "$@"
 
-$(OUT)/Mandate.icns: baseline/src/icon.om Makefile | pins $(OUT)
+$(OUT)/Mandate.icns: mac/icon_clean.om Makefile | pins $(OUT)
 	@{ printf 'target a64macos\n'; cat "$<"; } | timeout 35 "$(OMC)" > "$(OUT)/icon"
 	@chmod 700 "$(OUT)/icon"
 	@codesign --force --sign - "$(OUT)/icon"

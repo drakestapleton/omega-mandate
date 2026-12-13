@@ -47,7 +47,7 @@ trap cleanup EXIT
 
 # Positive control: audit real mac/ AppKit UI + owner CLI sources
 POS_OUT="$(timeout 30 "$BIN/a11y-audit" \
-  baseline/src/appkit.om mac/bridge.om \
+  mac/appkit_clean.om mac/bridge.om \
   mac/language.om mac/job.om mac/owner.om mac/editor.om mac/frame.om mac/activity.om src/cli.om)"
 printf '%s\n' "$POS_OUT"
 printf '%s\n' "$POS_OUT" | grep -q '^A11Y_HOOKS PASS '
@@ -61,7 +61,7 @@ text badPrompt "Confirm hash 0xdeadbeef12345678 before continuing"
 EOF
 set +e
 NEG1_OUT="$(timeout 30 "$BIN/a11y-audit" \
-  baseline/src/appkit.om mac/bridge.om \
+  mac/appkit_clean.om mac/bridge.om \
   mac/language.om mac/job.om "$LAB/bad_hex.om")"
 NEG1_RC=$?
 set -e
@@ -75,7 +75,7 @@ text badBot "Your bot requested a payment"
 EOF
 set +e
 NEG2_OUT="$(timeout 30 "$BIN/a11y-audit" \
-  baseline/src/appkit.om mac/bridge.om \
+  mac/appkit_clean.om mac/bridge.om \
   mac/language.om mac/job.om "$LAB/bad_jargon.om")"
 NEG2_RC=$?
 set -e
@@ -84,7 +84,7 @@ printf '%s\n' "$NEG2_OUT" | grep -q 'banned_jargon=1'
 echo "OK M23 Negative Control 2: banned jargon ('bot') rejected (rc=$NEG2_RC)"
 
 # Negative control 3: missing setAccessibilityLabel: + low-contrast palette MUST fail
-sed 's/m_name/m_removed/g; s/0x046857/0xcccccc/g' baseline/src/appkit.om > "$LAB/bad_appkit.om"
+sed 's/m_name/m_removed/g; s/0x046857/0xcccccc/g' mac/appkit_clean.om > "$LAB/bad_appkit.om"
 set +e
 NEG3_OUT="$(timeout 30 "$BIN/a11y-audit" \
   "$LAB/bad_appkit.om" mac/bridge.om \
@@ -96,4 +96,16 @@ printf '%s\n' "$NEG3_OUT" | grep -q '^A11Y_HOOKS FAIL '
 printf '%s\n' "$NEG3_OUT" | grep -q '^A11Y_CONTRAST FAIL '
 echo "OK M23 Negative Control 3: missing a11y label & low-contrast palette rejected (rc=$NEG3_RC)"
 
-echo "PASS M23_A11Y_AUDIT (pos=1/1, neg=3/3)"
+# Negative control 4: missing setNextKeyView: / setAccessibilityRole: / setAccessibilityHelp: MUST fail
+sed 's/m_next_kv/m_removed_nkv/g; s/m_a11y_role/m_removed_role/g; s/m_a11y_help/m_removed_help/g' mac/appkit_clean.om > "$LAB/bad_tab.om"
+set +e
+NEG4_OUT="$(timeout 30 "$BIN/a11y-audit" \
+  "$LAB/bad_tab.om" mac/bridge.om \
+  mac/language.om mac/job.om)"
+NEG4_RC=$?
+set -e
+test "$NEG4_RC" -ne 0
+printf '%s\n' "$NEG4_OUT" | grep -q '^A11Y_HOOKS FAIL missing=3$'
+echo "OK M23 Negative Control 4: missing tab-order & VoiceOver role/help hooks rejected (rc=$NEG4_RC)"
+
+echo "PASS M23_A11Y_AUDIT (pos=1/1, neg=4/4)"

@@ -1,6 +1,6 @@
 --- agent-history.om
 +++ agent-history.om
-@@ -3642,3 +3642,3 @@
+@@ -3648,3 +3648,3 @@
  ag_copy b 8 part plan 64 32
 -j_word b 40 slot
 +j_word b 40 0

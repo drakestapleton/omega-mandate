@@ -1,6 +1,6 @@
 --- agent-cases.om
 +++ agent-cases.om
-@@ -3841,3 +3841,3 @@
+@@ -3847,3 +3847,3 @@
  fn ag_new p view ulong 272 a edit ulong 8 to void
 -if ne get a 5 0
 +if eq get a 5 999

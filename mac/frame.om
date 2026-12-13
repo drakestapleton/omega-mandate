@@ -21,6 +21,7 @@ if eq u k
  box 10 add y 5 3 24 C_NEON 1
 end
 btn 20 y 178 k bg nsstr title
+ui_btn_help k nsstr a11y_help_nav
 end
 
 fn du_side p view ulong 272 to void
@@ -62,9 +63,11 @@ else
    lab 854 39 150 9 xLimit
   else
    btn 855 31 156 52 C_MINT nsstr xResume
+   ui_btn_help 52 nsstr a11y_help_resume
   end
  else
   btn 855 31 156 51 C_ROSE nsstr xPause
+  ui_btn_help 51 nsstr a11y_help_pause
  end
 end
 end
@@ -98,7 +101,7 @@ if ne r 0
 end
 box 248 578 763 75 bg 12
 label 265 590 722 style head
-label 265 614 728 5 body
+ui_banner 265 614 728 5 body du_both head nsstr a11y_help_status
 end
 
 fn du_metric x ulong name ulong num ulong detail ulong to void
@@ -151,6 +154,7 @@ btn 885 add y 8 105 add 10 k bg ct
 b = get g_press add 10 k
 accessible = du_both ct du_which k false
 x = umsg1 b usl m_name accessible
+ui_btn_help add 10 k accessible
 end
 
 fn du_overview p view ulong 272 to void

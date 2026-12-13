@@ -7,37 +7,40 @@ This document records the automated Pure Seeded Omega (OM-2) accessibility and o
 | Gate Layer | Status | Evidence / Scope |
 | --- | --- | --- |
 | Automated AppKit hooks, contrast & copy audit (`src/gate_a/a11y_audit.om`) | `PASS` | Executed on Spark Linux and Mac arm64 (`tests/gate_a/run_a11y_check.sh`, `tests/gate_a/run_gate_a.sh`). |
-| Automated negative controls (raw hex, banned jargon, missing label/contrast) | `PASS` (3/3) | All 3 injected accessibility defects fail closed (`rc != 0`). |
+| Automated negative controls (raw hex, banned jargon, missing label/contrast, missing tab-order/role/help) | `PASS` (4/4) | All 4 injected accessibility defects fail closed (`rc != 0`). |
 | Blind human comprehension & VoiceOver assistive trials | `READY_FOR_HUMAN_TRIAL` | Zero human participants have been run yet. Protocol, task cards, rubric, and denominator template are sealed below. No synthetic run substitutes for human evaluation. |
 
 ## 1. Automated Pure-OM-2 Audit Results (`PASS`)
 
-The standalone Pure-OM-2 auditor (`src/gate_a/a11y_audit.om`, compiled with pinned `omc`, `omega-inspector scan --strict --json` verdict `CLEAN`, 29/29 functions) inspects `baseline/src/appkit.om`, `mac/bridge.om`, `mac/language.om`, `mac/job.om`, `mac/owner.om`, `mac/editor.om`, `mac/frame.om`, `mac/activity.om`, and `src/cli.om`.
+The standalone Pure-OM-2 auditor (`src/gate_a/a11y_audit.om`, compiled with pinned `omc`, `omega-inspector scan --strict --json` verdict `CLEAN`) inspects `mac/appkit_clean.om`, `mac/bridge.om`, `mac/language.om`, `mac/job.om`, `mac/owner.om`, `mac/editor.om`, `mac/frame.om`, `mac/activity.om`, and `src/cli.om`.
 
 ### Checked Controls and Findings
 
-1. **Keyboard, Focus, and Accessibility Hooks (`A11Y_HOOKS PASS`):**
-   - `setAccessibilityLabel:` (`m_name` in `mac/bridge.om`) is wired inside `ui_btn_text` in `baseline/src/appkit.om`, applying an accessible label to every `NSButton` created via `btn(...)`.
+1. **Keyboard, Focus, Tab-Order, and VoiceOver Hooks (`A11Y_HOOKS PASS`):**
+   - `setAccessibilityLabel:` (`m_name`), `setAccessibilityRole:` (`m_a11y_role`: `AXButton` / `AXStaticText`), `setAccessibilityHelp:` (`m_a11y_help`), and `setAccessibilityValue:` (`m_a11y_val`) are wired in `mac/appkit_clean.om` and `mac/bridge.om` across all buttons, static labels, and live status banners (`ui_banner` in `mac/frame.om`).
+   - Explicit keyboard tab-order chaining via `setNextKeyView:` (`m_next_kv`) links every interactive `NSButton` on the active screen into a closed key-view cycle, and `ui_show` configures `setInitialFirstResponder:` (`m_init_fr`) on the window's first interactive control.
+   - Contextual `setAccessibilityHelp:` descriptions are attached to navigation tabs, `Pause all jobs` / `Resume jobs`, `Withdraw`, `Approve once`, `Decline`, row action buttons (`Open` / `Review` / `Resolve`), and editor steppers (`mac/editor.om` `ed_step`).
    - `mac/editor.om` (`ed_step`) overrides symbolic stepper buttons (`-$5`, `-$1`, `-1c`, `+1c`, `+$1`, `+$5`) with full spoken labels (`Decrease by five dollars`, `Increase by one cent`, etc.) paired with context (`AUTOMATIC LIMIT` or `QUOTE WITH TAX AND FEES`).
    - `setFocusRingType:1` (`m_frt`) is enabled on every button in `btn(...)`.
    - Standard macOS menu keyboard equivalents (`Cmd+W` via `keyClose`, `Cmd+Q` via `keyQuit`) are registered in `ui_menu`.
    - Window title (`Omega Mandate Pilot`) and `NSAppearanceNameAqua` are explicitly configured.
-   - **Documented gaps for human/VoiceOver trial:** Explicit `setNextKeyView:` tab-order chaining across every screen, VoiceOver live-region announcements on status-banner updates, and macOS Dynamic Type scaling have not yet been verified interactively with VoiceOver enabled (`READY_FOR_HUMAN_TRIAL`).
+   - **Remaining gaps for live human/VoiceOver trial:** Interactive VoiceOver speech cadence and macOS Dynamic Type scaling have not yet been verified with real blind/low-vision participants (`READY_FOR_HUMAN_TRIAL`).
 
 2. **WCAG 2.1 AA Contrast Ratio Verification (`A11Y_CONTRAST PASS 12/12`):**
-   - `a11y_audit.om` parses every `ui_sw` RGB hex color directly from `baseline/src/appkit.om` and computes WCAG 2.1 relative luminance and contrast ratio for all 12 active foreground/background pairs used in `ui_fore` and `ui_type`.
+   - `a11y_audit.om` parses every `ui_sw` RGB hex color directly from `mac/appkit_clean.om` and computes WCAG 2.1 relative luminance and contrast ratio for all 12 active foreground/background pairs used in `ui_fore` and `ui_type`.
    - All 12/12 pairs exceed the WCAG 2.1 AA `4.5:1` threshold (minimum measured ratio: `5.3:1` for `C_AMBER` on `C_GOLD`; primary ink `C_INK` on `C_WHITE` exceeds `15.0:1`).
 
 3. **Human-Facing Copy & Owner-Comprehension Disclosures (`A11Y_COPY PASS`):**
-   - Scanned **452** human-facing `text` literals across `mac/*.om` and `src/cli.om`.
+   - Scanned human-facing `text` literals across `mac/*.om` and `src/cli.om`.
    - Unexplained raw hex dumps (`0x...` or 16+ char hex digests): **0**.
    - Banned jargon (`bot`/`bots`, `segfault`, `syscall`, `ioctl`, `nullptr`): **0**.
    - Required owner-comprehension disclosure pillars present: **4/4** (action verbs `Approve`/`Decline`/`Withdraw`, explicit limits `$40`/`$50`/`Automatic limit`, named recipients `Cedar Domains`/`reader.example`, and named droids `Scout`/`Nova`).
 
-4. **Automated Negative Controls (`3/3 PASS`):**
+4. **Automated Negative Controls (`4/4 PASS`):**
    - Injecting `text badPrompt "Confirm hash 0xdeadbeef12345678 before continuing"` triggers `raw_hex=1` and fails closed (`rc != 0`).
    - Injecting `text badBot "Your bot requested a payment"` triggers `banned_jargon=1` and fails closed (`rc != 0`).
    - Removing `m_name` and lowering `C_GO` to `0xcccccc` triggers both `A11Y_HOOKS FAIL` and `A11Y_CONTRAST FAIL` (`rc != 0`).
+   - Removing `m_next_kv`, `m_a11y_role`, and `m_a11y_help` triggers `A11Y_HOOKS FAIL missing=3` (`rc != 0`).
 
 ## 2. Blind Human-Trial Protocol (`READY_FOR_HUMAN_TRIAL`)
 
@@ -87,7 +90,7 @@ P02	assistive	VoiceOver+kbd	PENDING	PENDING	PENDING	PENDING	PENDING	PENDING	PEND
 ## 3. Reproduction Commands
 
 ```bash
-# Run automated M23 audit + 3 negative controls (Spark Linux)
+# Run automated M23 audit + 4 negative controls (Spark Linux)
 bash tests/gate_a/run_a11y_check.sh build/gate-a
 
 # Run full Gate A suite (M03 + M23 + M24) across Spark Linux and Mac arm64

@@ -1,0 +1,4 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Clean-room test assertion state and failure label for Omega Mandate.
+global checked ulong 2
+text reportFail "First failed assertion  "

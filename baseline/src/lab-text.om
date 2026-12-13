@@ -1,5 +1,0 @@
-text labTitle "Omega Mandate | service and household counterexamples\n"
-text labC "ok  Delegation can narrow rights but cannot forward the terminal grant\n"
-text labA "ok  Two serialized droids, one household limit, pending holds and a shared occurrence\n"
-text labB "ok  Independent service copy, duplicate outcome, changed body, late stop and lost reply\n"
-text labEnd "PASS  Logic only. No live provider, keys, durable store or real concurrency.\n"

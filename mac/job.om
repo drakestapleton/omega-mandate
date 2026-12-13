@@ -141,6 +141,7 @@ end
 label 267 223 601 4 tail
 if and eq get s 33 1 lt get s 38 P_CONFIRMED
  btn 876 216 116 22 C_ROSE nsstr xWithdraw
+ ui_btn_help 22 nsstr a11y_help_withdraw
 end
 end
 
@@ -213,10 +214,13 @@ lab 269 380 720 4 tAmountText
 label 269 411 715 6 du_both ui_join nsstr tReviewNo ui_str get s 37 ui_join nsstr tRequest ui_str get s 12
 if and lt get p 1 P_CLOSE_AT le total p_room p
  btn 269 469 194 33 C_GO ui_join ui_join nsstr tOverride value nsstr tSole
+ ui_btn_help 33 nsstr a11y_help_approve
  btn 476 469 139 34 C_ROSE nsstr tDecline
+ ui_btn_help 34 nsstr a11y_help_decline
  btn 628 469 209 35 C_SOFT nsstr tCheaper
 else
  btn 269 465 139 34 C_ROSE nsstr tDecline
+ ui_btn_help 34 nsstr a11y_help_decline
  if ge get p 1 P_CLOSE_AT
   lab 269 516 715 8 xLimitNote
  else

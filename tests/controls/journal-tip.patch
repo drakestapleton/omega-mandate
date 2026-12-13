@@ -1,5 +1,5 @@
 --- journal.om
 +++ journal-tip.om
-@@ -3467,1 +3467,1 @@
+@@ -3469,1 +3469,1 @@
 -if ne j_create name part b 400 32 0
 +if ne j_create name part b 399 32 0

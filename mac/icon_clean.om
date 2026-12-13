@@ -1,0 +1,96 @@
+om2
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Clean-room 1024x1024 top-origin 32-bit BGRA Targa icon generator for Omega Mandate Pilot.
+
+fn i_abs a ulong b ulong to ulong
+ if ge a b
+  ret sub a b
+ end
+ ret sub b a
+end
+
+fn i_sq v ulong to ulong
+ ret mul v v
+end
+
+fn i_pixel x ulong y ulong to ulong
+ dx = i_abs x 512
+ dy = i_abs y 512
+ rx = ulong 0
+ ry = ulong 0
+ if gt dx 248
+  rx = sub dx 248
+ end
+ if gt dy 248
+  ry = sub dy 248
+ end
+ r2 = add i_sq rx i_sq ry
+ if gt r2 i_sq 200
+  ret 0
+ end
+ if gt r2 i_sq 195
+  ret 0xff2f5258
+ end
+ cy = i_abs y 476
+ ring = add i_sq dx i_sq cy
+ if and ge ring i_sq 152 le ring i_sq 218
+  if or lt y 576 gt dx 82
+   ret 0xff7be8c1
+  end
+ end
+ if and ge y 604 le y 668
+  if and ge dx 82 le dx 142
+   ret 0xff7be8c1
+  end
+ end
+ if and ge y 668 le y 724
+  if and ge dx 82 le dx 224
+   ret 0xff7be8c1
+  end
+ end
+ if and le dx 78 le cy 78
+  if le mul dx cy 460
+   ret 0xfffffdf2
+  end
+ end
+ d2 = add i_sq dx i_sq dy
+ if and ge d2 i_sq 330 le d2 i_sq 334
+  ret 0xff24434a
+ end
+ ret add 0xff0b181f mul 0x010202 div sub 1024 y 128
+end
+
+fn i_write_all buf view uchar * to void
+ sent = ulong 0
+ total = len buf
+ while lt sent total bound 8192
+  n = write 1 buf sent sub total sent
+  if le n 0
+   exit 1
+  end
+  sent = add sent ulong n
+ end
+end
+
+fn main to int
+ hdr = new uchar 18 0
+ row = new uchar 4096 0
+ put hdr 2 2
+ put hdr 13 4
+ put hdr 15 4
+ put hdr 16 32
+ put hdr 17 40
+ i_write_all hdr
+ for y ulong 1024
+  for x ulong 1024
+   px = i_pixel x y
+   base = mul x 4
+   put row base uchar and px 255
+   put row add base 1 uchar and shr px 8 255
+   put row add base 2 uchar and shr px 16 255
+   put row add base 3 uchar and shr px 24 255
+  end
+  i_write_all row
+ end
+ ret 0
+end
