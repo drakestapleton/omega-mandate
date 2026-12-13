@@ -1,0 +1,100 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note tests/crypto/test_mlock_macos.om: Live macOS ARM64 Kernel Non-Swappable Memory Test.
+note Compiled natively on Mac via pinned ng (target macos -> @ng front-ir -> @ng opt -> @ng a64 macho).
+note Calls Darwin libSystem mlock(2) and munlock(2) directly via dlsym (libfn 1 / libptr / libcall)
+note with zero C, zero gcc, zero Python.
+note Proves:
+note   1. mlock(key_work_buf, 65536) == 0 (64 KiB locked non-swappable in Darwin VM)
+note   2. key bytes written, verified, explicitly wiped + cpufence while locked
+note   3. munlock(key_work_buf, 65536) == 0
+note   4. Negative control: mlock(NULL, 65536) != 0 (kernel refuses invalid address)
+
+text mm_s_mlock "mlock"
+text mm_s_munlock "munlock"
+text mm_s_write "write"
+text mm_pass "PASS mlock-macos (Darwin libSystem mlock=0, munlock=0, 64 KiB locked+wiped+unlocked, unmapped_neg=refused)\n"
+
+global mm_rg uchar 128
+global mm_nm uchar 64
+global mm_fn ulong 4
+global mm_buf uchar 65536
+
+fn libback k ulong a ulong b ulong c ulong d ulong e ulong to ulong
+ ret 0
+end
+
+fn mm_p64 o ulong v ulong to void
+ for i ulong 8
+  put mm_rg add o i uchar and shr v mul i 8 255
+ end
+end
+
+fn mm_sym s view uchar * to ulong
+ n = len s
+ for i ulong n bound 60
+  put mm_nm i get s i
+ end
+ put mm_nm n 0
+ mm_p64 0 18446744073709551614
+ mm_p64 8 ulong libptr mm_nm 0 64
+ ret ulong libcall ulong libfn 1 mm_rg 0 128
+end
+
+fn main to int
+ put mm_fn 0 mm_sym mm_s_mlock
+ put mm_fn 1 mm_sym mm_s_munlock
+ put mm_fn 2 mm_sym mm_s_write
+ if or eq get mm_fn 0 0 eq get mm_fn 1 0
+  ret 10
+ end
+ note Negative control: mlock on unmapped canonical user address MUST fail (return != 0)
+ mm_p64 0 17592186044416
+ mm_p64 8 65536
+ r_neg = libcall get mm_fn 0 mm_rg 0 128
+ if eq r_neg 0
+  ret 11
+ end
+ note Real kernel mlock on 64 KiB key/work buffer
+ ptr = ulong libptr mm_buf 0 65536
+ mm_p64 0 ptr
+ mm_p64 8 65536
+ r_lck = libcall get mm_fn 0 mm_rg 0 128
+ if ne r_lck 0
+  ret 12
+ end
+ note Write synthetic key material into locked buffer, verify, wipe, and fence
+ for i ulong 65536
+  put mm_buf i uchar and xor i 90 255
+ end
+ if ne get mm_buf 0 90
+  ret 13
+ end
+ for i ulong 65536
+  put mm_buf i 0
+ end
+ cpufence
+ if ne get mm_buf 0 0
+  ret 14
+ end
+ note Unlock 64 KiB buffer via real Darwin munlock
+ mm_p64 0 ptr
+ mm_p64 8 65536
+ r_unl = libcall get mm_fn 1 mm_rg 0 128
+ if ne r_unl 0
+  ret 15
+ end
+ note Print PASS line via libSystem write(1, ...)
+ for i ulong len mm_pass bound 128
+  put mm_buf i get mm_pass i
+ end
+ mm_p64 0 1
+ mm_p64 8 ptr
+ mm_p64 16 len mm_pass
+ w = libcall get mm_fn 2 mm_rg 0 128
+ if lt w 0
+  ret 16
+ end
+ ret 0
+end

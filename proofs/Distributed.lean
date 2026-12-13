@@ -150,7 +150,7 @@ theorem budgetTwoCompetingExceedLimit (b : BudgetState) (a1 a2 : Nat)
       have hgt : b.spent + (b.unresolved + a1) + a2 > b.limit := by omega
       simp [hgt]
 
-/-! ### 3. M05 — Authenticated Identity Non-Delegation, Host/Role Binding & Revocation -/
+/-! ### 3. M05 — Weight-Bound Authenticated Identity, Host/Role Binding & Revocation -/
 
 structure DroidCert where
   droidKey : Nat
@@ -160,6 +160,7 @@ structure DroidCert where
   issuedS : Nat
   expiresS : Nat
   revokedEpoch : Nat
+  weightsHash : Nat
   ownerSigValid : Bool
 
 structure ChalResp where
@@ -176,9 +177,11 @@ structure IdentityPolicy where
   nowS : Nat
   minRevokedEpoch : Nat
 
-def verifyIdentity (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (chal terms : Nat) : Bool :=
+def verifyIdentity (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (chal terms attestedWeights : Nat) : Bool :=
   c.ownerSigValid &&
   r.droidSigValid &&
+  (c.weightsHash != 0) &&
+  (c.weightsHash == attestedWeights) &&
   (c.roleId == p.expectedRole) &&
   (c.hostId == p.expectedHost) &&
   (c.generation ≥ p.minGen) &&
@@ -190,40 +193,67 @@ def verifyIdentity (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (chal ter
   (r.hostId == p.expectedHost) &&
   (r.roleId == p.expectedRole)
 
-theorem revokedCertDenied (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm : Nat)
+theorem revokedCertDenied (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm wt : Nat)
     (hrev : c.revokedEpoch < p.minRevokedEpoch) :
-    verifyIdentity c r p ch tm = false := by
+    verifyIdentity c r p ch tm wt = false := by
   unfold verifyIdentity
   have hf : decide (c.revokedEpoch ≥ p.minRevokedEpoch) = false :=
     decide_eq_false (Nat.not_le_of_lt hrev)
   simp [hf]
 
-theorem wrongHostDenied (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm : Nat)
+theorem wrongHostDenied (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm wt : Nat)
     (hhost : c.hostId ≠ p.expectedHost) :
-    verifyIdentity c r p ch tm = false := by
+    verifyIdentity c r p ch tm wt = false := by
   unfold verifyIdentity
   have hf : (c.hostId == p.expectedHost) = false := beq_false_of_ne hhost
   simp [hf]
 
-theorem secondDroidRoleDenied (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm : Nat)
+theorem secondDroidRoleDenied (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm wt : Nat)
     (hrole : c.roleId ≠ p.expectedRole) :
-    verifyIdentity c r p ch tm = false := by
+    verifyIdentity c r p ch tm wt = false := by
   unfold verifyIdentity
   have hf : (c.roleId == p.expectedRole) = false := beq_false_of_ne hrole
   simp [hf]
 
-theorem alteredTermsDenied (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm : Nat)
+theorem alteredTermsDenied (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm wt : Nat)
     (ht : r.termsHash ≠ tm) :
-    verifyIdentity c r p ch tm = false := by
+    verifyIdentity c r p ch tm wt = false := by
   unfold verifyIdentity
   have hf : (r.termsHash == tm) = false := beq_false_of_ne ht
   simp [hf]
 
-theorem revocationMonotonic (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm e2 : Nat)
+theorem revocationMonotonic (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm wt e2 : Nat)
     (hge : p.minRevokedEpoch ≤ e2)
     (hden : c.revokedEpoch < p.minRevokedEpoch) :
-    verifyIdentity c r { p with minRevokedEpoch := e2 } ch tm = false :=
-  revokedCertDenied c r { p with minRevokedEpoch := e2 } ch tm (Nat.lt_of_lt_of_le hden hge)
+    verifyIdentity c r { p with minRevokedEpoch := e2 } ch tm wt = false :=
+  revokedCertDenied c r { p with minRevokedEpoch := e2 } ch tm wt (Nat.lt_of_lt_of_le hden hge)
+
+theorem tamperedWeightsRejected (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm wt : Nat)
+    (htamp : c.weightsHash ≠ wt) :
+    verifyIdentity c r p ch tm wt = false := by
+  unfold verifyIdentity
+  have hf : (c.weightsHash == wt) = false := beq_false_of_ne htamp
+  simp [hf]
+
+theorem stolenWeightsWithoutLiveKeyRejected (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm : Nat)
+    (hbad : r.droidSigValid = false ∨ c.revokedEpoch < p.minRevokedEpoch) :
+    verifyIdentity c r p ch tm c.weightsHash = false := by
+  cases hbad with
+  | inl hsig =>
+    unfold verifyIdentity
+    simp [hsig]
+  | inr hrev =>
+    exact revokedCertDenied c r p ch tm c.weightsHash hrev
+
+theorem weightProvenanceBoundToOwner (c : DroidCert) (r : ChalResp) (p : IdentityPolicy) (ch tm wt : Nat)
+    (hok : verifyIdentity c r p ch tm wt = true) :
+    c.ownerSigValid = true ∧ r.droidSigValid = true ∧ c.weightsHash ≠ 0 ∧ c.weightsHash = wt := by
+  unfold verifyIdentity at hok
+  simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq, decide_eq_true_eq] at hok
+  exact ⟨hok.1.1.1.1.1.1.1.1.1.1.1.1.1,
+         hok.1.1.1.1.1.1.1.1.1.1.1.1.2,
+         hok.1.1.1.1.1.1.1.1.1.1.1.2,
+         hok.1.1.1.1.1.1.1.1.1.1.2⟩
 
 /-! ### 4. M06 — Compacting Epoch (`OMEP01`) Unbounded Sequence & Active Hold Preservation -/
 
@@ -304,6 +334,9 @@ theorem alteredPayeeRejected (q : QuoteTerms) (other : Nat) (h : other ≠ q.pay
 #print axioms secondDroidRoleDenied
 #print axioms alteredTermsDenied
 #print axioms revocationMonotonic
+#print axioms tamperedWeightsRejected
+#print axioms stolenWeightsWithoutLiveKeyRejected
+#print axioms weightProvenanceBoundToOwner
 #print axioms compactPreservesUnresolvedHold
 #print axioms compactExtendsBeyond256
 #print axioms reducedPriceRejected

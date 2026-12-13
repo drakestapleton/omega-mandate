@@ -20,4 +20,18 @@ theorem droppedHoldConserves : (0 : Nat) = 2400 := by decide
 -- Control 5: Accepting a reduced price ($23.99 vs reviewed $24.00) violates exact-terms match.
 theorem reducedPriceMatchesExact : (2399 : Nat) = 2400 := by decide
 
+-- Control 6: Ignoring weights_sha256 allows a 1-bit tampered weight file with a valid droid key.
+def unsafeAcceptTamperedWeights (certWeights _attestedWeights : Nat) : Bool := certWeights == certWeights
+theorem tamperedWeightsRefusedByBrokenCheck : unsafeAcceptTamperedWeights 100 999 = false := by decide
+
+-- Control 7: Checking weights_sha256 alone without live droid Ed25519 challenge-response allows stolen unmodified weights.
+def unsafeAcceptStolenWeightsWithoutKey (certWeights attestedWeights : Nat) (_droidSigValid : Bool) : Bool :=
+  certWeights == attestedWeights
+theorem stolenWeightsWithoutKeyRefusedByBrokenCheck : unsafeAcceptStolenWeightsWithoutKey 100 100 false = false := by decide
+
+-- Control 8: Skipping owner Ed25519 signature allows forged weights_sha256 inside OMDI01.
+def unsafeAcceptUnsignedWeightCert (_ownerSigValid : Bool) (certWeights attestedWeights : Nat) : Bool :=
+  certWeights == attestedWeights
+theorem unsignedWeightCertRefusedByBrokenCheck : unsafeAcceptUnsignedWeightCert false 100 100 = false := by decide
+
 end DistributedReject

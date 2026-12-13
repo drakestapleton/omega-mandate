@@ -1,0 +1,172 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note tests/gate_b/weight_prov_cli.om: Portable Pure-OM-2 Weight Provenance CLI (Linux + macOS a64macos).
+note Subcommands:
+note   hash-file <path> <raw|sp2>
+note   hdr-commit <path>
+note   verify-cert <path> <cert400> <raw|sp2>
+note   verify-sp2 <path> <weights64> <hdr_commit64>
+
+text wpc_c_hash "hash-file"
+text wpc_c_hdrc "hdr-commit"
+text wpc_c_vcrt "verify-cert"
+text wpc_c_vsp2 "verify-sp2"
+text wpc_m_sp2 "sp2"
+text wpc_m_raw "raw"
+text wpc_ok "OK\n"
+
+fn wpc_hex_nib c uchar to int
+ if and ge c 48 le c 57
+  ret int sub c 48
+ end
+ if and ge c 97 le c 102
+  ret int add 10 sub c 97
+ end
+ if and ge c 65 le c 70
+  ret int add 10 sub c 65
+ end
+ ret -1
+end
+
+fn wpc_hex_dec src view uchar * nbytes ulong dst edit uchar * to bool
+ if lt len src mul nbytes 2
+  ret false
+ end
+ for i ulong nbytes bound 512
+  hi = wpc_hex_nib get src mul i 2
+  lo = wpc_hex_nib get src add mul i 2 1
+  if or lt hi 0 lt lo 0
+   ret false
+  end
+  put dst i uchar or shl uint hi 4 uint lo
+ end
+ ret true
+end
+
+fn wpc_arg_eq idx ulong lit view uchar * to bool
+ b = new uchar 64 0
+ n = argread idx b 0 64
+ if ne n long len lit
+  ret false
+ end
+ for i ulong len lit bound 64
+  if ne get b i get lit i
+   ret false
+  end
+ end
+ ret true
+end
+
+fn wpc_arg_hex idx ulong nbytes ulong dst edit uchar * to bool
+ b = new uchar 512 0
+ n = argread idx b 0 512
+ if ne n long mul nbytes 2
+  ret false
+ end
+ ret wpc_hex_dec b nbytes dst
+end
+
+fn wpc_print_hex buf view uchar * n ulong to void
+ hx = new uchar 128 0
+ for i ulong n bound 64
+  v = uint get buf i
+  put hx mul i 2 sh_hexd shr v 4
+  put hx add mul i 2 1 sh_hexd and v 15
+ end
+ put hx mul n 2 10
+ w = write 1 hx 0 add mul n 2 1
+end
+
+fn wpc_parse_mode idx ulong to int
+ if wpc_arg_eq idx wpc_m_sp2
+  ret 1
+ end
+ if wpc_arg_eq idx wpc_m_raw
+  ret 0
+ end
+ ret -1
+end
+
+fn wpc_do_hash to int
+ path = new uchar 512 0
+ plen = argread 2 path 0 512
+ m = wpc_parse_mode 3
+ if or le plen 0 lt m 0
+  ret 2
+ end
+ dig = new uchar 32 0
+ rc = wp_hash_file path ulong plen ulong m dig
+ if ne rc WP_OK
+  ret int rc
+ end
+ wpc_print_hex dig 32
+ ret 0
+end
+
+fn wpc_do_hdrc to int
+ path = new uchar 512 0
+ plen = argread 2 path 0 512
+ if le plen 0
+  ret 2
+ end
+ dig = new uchar 32 0
+ hdr = new uchar 32 0
+ rc = wp_hash_file_ex path ulong plen WP_MODE_SP2 dig hdr
+ if ne rc WP_OK
+  ret int rc
+ end
+ wpc_print_hex hdr 32
+ ret 0
+end
+
+fn wpc_do_vcrt to int
+ path = new uchar 512 0
+ plen = argread 2 path 0 512
+ cert = new uchar 200 0
+ m = wpc_parse_mode 4
+ if or or le plen 0 lt m 0 not wpc_arg_hex 3 200 cert
+  ret 2
+ end
+ rc = wp_verify_file_cert path ulong plen ulong m cert
+ if ne rc WP_OK
+  ret int rc
+ end
+ w = write 1 wpc_ok 0 3
+ ret 0
+end
+
+fn wpc_do_vsp2 to int
+ path = new uchar 512 0
+ plen = argread 2 path 0 512
+ exp = new uchar 32 0
+ ehdr = new uchar 32 0
+ if or le plen 0 not and wpc_arg_hex 3 32 exp wpc_arg_hex 4 32 ehdr
+  ret 2
+ end
+ rc = wp_verify_file_sp2 path ulong plen exp ehdr true
+ if ne rc WP_OK
+  ret int rc
+ end
+ w = write 1 wpc_ok 0 3
+ ret 0
+end
+
+fn main to int
+ if lt argcnt 3
+  ret 2
+ end
+ if wpc_arg_eq 1 wpc_c_hash
+  ret wpc_do_hash
+ end
+ if wpc_arg_eq 1 wpc_c_hdrc
+  ret wpc_do_hdrc
+ end
+ if wpc_arg_eq 1 wpc_c_vcrt
+  ret wpc_do_vcrt
+ end
+ if wpc_arg_eq 1 wpc_c_vsp2
+  ret wpc_do_vsp2
+ end
+ ret 2
+end

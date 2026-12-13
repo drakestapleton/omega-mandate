@@ -28,6 +28,19 @@ cleanup() {
 trap cleanup EXIT
 
 CLI="$BIN/mandate-tcp-cli"
+OMC_LINUX="${OMC:-$BIN/omc-linux}"
+INSP="${INSPECTOR:-$HOME/.local/bin/omega-inspector}"
+
+# Build Pure-OM-2 weight-prov-cli (Merkle/SHA-256 + .sp2 header commitment verifier)
+WP_CLI="$LAB/weight-prov-cli"
+{
+  printf 'om2\n'
+  grep -hE '^(text|global|const) ' vendor/halo/sha256.om src/weight_prov.om tests/gate_b/weight_prov_cli.om
+  grep -hvE '^(text|global|const) ' vendor/halo/sha256.om src/weight_prov.om tests/gate_b/weight_prov_cli.om
+} > "$LAB/weight-prov-cli.om"
+timeout 30 "$INSP" scan "$LAB/weight-prov-cli.om" --strict --json | grep -q '"verdict":"CLEAN"'
+timeout 40 "$OMC_LINUX" < "$LAB/weight-prov-cli.om" > "$WP_CLI"
+chmod 700 "$WP_CLI"
 
 # Public fictional test seeds (never personal keys)
 OWNER_SEED="1111111111111111111111111111111111111111111111111111111111111111"
@@ -104,6 +117,12 @@ if [ "$MAC_READY" = "1" ]; then
     ~/.local/bin/omc > /tmp/mandate-gate-b-mac/boundary
     chmod 700 /tmp/mandate-gate-b-mac/boundary
     codesign --force --sign - /tmp/mandate-gate-b-mac/boundary 2>/dev/null
+  "
+  { printf 'target a64macos\n'; cat "$LAB/weight-prov-cli.om"; } | timeout 35 ssh -o BatchMode=yes "$MAC_HOST" "
+    set -euo pipefail
+    ~/.local/bin/omc > /tmp/mandate-gate-b-mac/weight-prov-cli
+    chmod 700 /tmp/mandate-gate-b-mac/weight-prov-cli
+    codesign --force --sign - /tmp/mandate-gate-b-mac/weight-prov-cli 2>/dev/null
   "
   { printf 'target macos\nom2\n'; grep -hE '^(text|global|const) ' tests/gate_b/mandate_mac_tcp.om; grep -hvE '^(text|global|const) ' tests/gate_b/mandate_mac_tcp.om; } | timeout 45 ssh -o BatchMode=yes "$MAC_HOST" "
     set -euo pipefail
@@ -296,9 +315,55 @@ wait_listen "$PROV_PORT"
 PROV_PUB="$(mac_tcp_send "$PROV_PORT" "PUB")"
 test "${#PROV_PUB}" -eq 64
 
-# Owner mints OMDI01 cert for Mac Scout (role=0, host_id=2, gen=1, issued=1000, expires=9999999999, rev_epoch=1)
-CERT_MAC="$(mac_crypto mint-cert "$OWNER_SEED" "$DROID_PUB" 0 2 1 1000 9999999999 1)"
-test "${#CERT_MAC}" -eq 336
+# Synthesize .sp2 (OLLMSP02) crystal & multi-chunk (>132 KiB) .ck weight fixtures + verify Merkle/SHA-256 bit-exact parity across Spark & Mac
+SP2_GOOD="$LAB/scout.sp2"
+SP2_TAMP="$LAB/scout_tampered.sp2"
+SP2_BADHDR="$LAB/scout_badhdr.sp2"
+SP2_BADMAG="$LAB/scout_badmagic.sp2"
+CK_GOOD="$LAB/model.ck"
+CK_TAMP="$LAB/model_tampered.ck"
+printf 'OLLMSP02\x01\x00\x00\x00\x00\x08\x00\x00SYNTH-WEIGHTS-V2-PAYLOAD-0000001' > "$SP2_GOOD"
+dd if=/dev/zero bs=1024 count=8 status=none >> "$SP2_GOOD"
+cp "$SP2_GOOD" "$SP2_TAMP"
+printf '\x01' | dd of="$SP2_TAMP" bs=1 seek=4096 count=1 conv=notrunc status=none
+cp "$SP2_GOOD" "$SP2_BADHDR"
+printf '\x02' | dd of="$SP2_BADHDR" bs=1 seek=12 count=1 conv=notrunc status=none
+cp "$SP2_GOOD" "$SP2_BADMAG"
+printf 'X' | dd of="$SP2_BADMAG" bs=1 seek=0 count=1 conv=notrunc status=none
+# 150 KiB multi-chunk .ck file spanning 3 x 64 KiB Merkle leaves
+printf 'OLLMCK03MULTI-CHUNK-SYNTH-CK-HEADER!' > "$CK_GOOD"
+dd if=/dev/zero bs=1024 count=150 status=none >> "$CK_GOOD"
+cp "$CK_GOOD" "$CK_TAMP"
+printf '\x80' | dd of="$CK_TAMP" bs=1 seek=140000 count=1 conv=notrunc status=none
+
+WEIGHTS_SP2="$("$WP_CLI" hash-file "$SP2_GOOD" sp2)"
+WEIGHTS_SP2_TAMP="$("$WP_CLI" hash-file "$SP2_TAMP" sp2)"
+HDR_SP2="$("$WP_CLI" hdr-commit "$SP2_GOOD")"
+WEIGHTS_CK="$("$WP_CLI" hash-file "$CK_GOOD" raw)"
+test "${#WEIGHTS_SP2}" -eq 64
+test "${#WEIGHTS_SP2_TAMP}" -eq 64
+test "$WEIGHTS_SP2" != "$WEIGHTS_SP2_TAMP"
+test "${#HDR_SP2}" -eq 64
+test "${#WEIGHTS_CK}" -eq 64
+
+# Verify .sp2 header commitment + multi-chunk .ck tamper detection + bad magic refusal
+"$WP_CLI" verify-sp2 "$SP2_GOOD" "$WEIGHTS_SP2" "$HDR_SP2" | grep -Fxq "OK"
+if "$WP_CLI" verify-sp2 "$SP2_TAMP" "$WEIGHTS_SP2" "$HDR_SP2" >/dev/null 2>&1; then exit 1; else test "$?" = 66; fi
+if "$WP_CLI" verify-sp2 "$SP2_BADHDR" "$WEIGHTS_SP2" "$HDR_SP2" >/dev/null 2>&1; then exit 1; else test "$?" = 63; fi
+if "$WP_CLI" hash-file "$SP2_BADMAG" sp2 >/dev/null 2>&1; then exit 1; else test "$?" = 61; fi
+if [ "$MAC_READY" = "1" ]; then
+  MAC_W_SP2="$(cat "$SP2_GOOD" | timeout 15 ssh -o BatchMode=yes "$MAC_HOST" "cat > /tmp/mandate-gate-b-mac/scout.sp2 && /tmp/mandate-gate-b-mac/weight-prov-cli hash-file /tmp/mandate-gate-b-mac/scout.sp2 sp2")"
+  test "$MAC_W_SP2" = "$WEIGHTS_SP2"
+fi
+
+# Owner mints OMDI01 V2 (200 B = 400 hex) cert for Mac Scout bound to WEIGHTS_SP2
+CERT_MAC="$(mac_crypto mint-cert "$OWNER_SEED" "$DROID_PUB" 0 2 1 1000 9999999999 1 "$WEIGHTS_SP2")"
+test "${#CERT_MAC}" -eq 400
+"$WP_CLI" verify-cert "$SP2_GOOD" "$CERT_MAC" sp2 | grep -Fxq "OK"
+if "$WP_CLI" verify-cert "$SP2_TAMP" "$CERT_MAC" sp2 >/dev/null 2>&1; then exit 1; else test "$?" = 66; fi
+CERT_CK="$(mac_crypto mint-cert "$OWNER_SEED" "$DROID_PUB" 0 2 1 1000 9999999999 1 "$WEIGHTS_CK")"
+"$WP_CLI" verify-cert "$CK_GOOD" "$CERT_CK" raw | grep -Fxq "OK"
+if "$WP_CLI" verify-cert "$CK_TAMP" "$CERT_CK" raw >/dev/null 2>&1; then exit 1; else test "$?" = 66; fi
 
 # Mac requests fresh quote challenge from Spark provider: occ, payee=77, action=1, currency=840 (USD), amount=2400, role=0
 OCC1="11223344556677889900aabbccddeeff"
@@ -317,36 +382,40 @@ RESP1="$(mac_crypto sign-chal "$DROID_SEED" "$CERT_MAC" "$CHAL1" "$TERMS1" 2 0)"
 test "${#RESP1}" -eq 304
 ROGUE_RESP="$(mac_crypto sign-chal "$ROGUE_SEED" "$CERT_MAC" "$CHAL1" "$TERMS1" 2 0)"
 
-# 9 live cross-host negative controls BEFORE commit (every single one MUST fail closed!):
+# 12 live cross-host negative controls BEFORE commit (every single one MUST fail closed!):
 # 1. Altered payee (77 -> 78) -> LP_ERR_TERMS (31)
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 78 1 840 2400 $NONCE1 0 2 1500")" "$PROV_PUB" 31 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 78 1 840 2400 $NONCE1 0 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 31 | grep -Fxq "OK"
 # 2. REDUCED price (2400 -> 2399) -> LP_ERR_TERMS (31)
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2399 $NONCE1 0 2 1500")" "$PROV_PUB" 31 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2399 $NONCE1 0 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 31 | grep -Fxq "OK"
 # 3. Increased price (2400 -> 2401) -> LP_ERR_TERMS (31)
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2401 $NONCE1 0 2 1500")" "$PROV_PUB" 31 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2401 $NONCE1 0 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 31 | grep -Fxq "OK"
 # 4. Altered currency (840 -> 978) -> LP_ERR_TERMS (31)
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 978 2400 $NONCE1 0 2 1500")" "$PROV_PUB" 31 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 978 2400 $NONCE1 0 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 31 | grep -Fxq "OK"
 # 5. Altered action (1 -> 2) -> LP_ERR_TERMS (31)
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 2 840 2400 $NONCE1 0 2 1500")" "$PROV_PUB" 31 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 2 840 2400 $NONCE1 0 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 31 | grep -Fxq "OK"
 # 6. Altered nonce -> LP_ERR_NONCE (32)
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $((NONCE1 + 1)) 0 2 1500")" "$PROV_PUB" 32 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $((NONCE1 + 1)) 0 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 32 | grep -Fxq "OK"
 # 7. Copied Mac cert (host=2) presented from Spark (host=1) -> ID_ERR_HOST (65)
-"$CLI" verify-rcpt "$(spark_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 0 1 1500")" "$PROV_PUB" 65 | grep -Fxq "OK"
-# 8. Substituted rogue droid key -> ID_ERR_SIG (62)
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $ROGUE_RESP $OCC1 77 1 840 2400 $NONCE1 0 2 1500")" "$PROV_PUB" 62 | grep -Fxq "OK"
+"$CLI" verify-rcpt "$(spark_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 0 1 1500 $WEIGHTS_SP2")" "$PROV_PUB" 65 | grep -Fxq "OK"
+# 8. Stolen unmodified weights used by rogue droid key -> ID_ERR_SIG (62)
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $ROGUE_RESP $OCC1 77 1 840 2400 $NONCE1 0 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 62 | grep -Fxq "OK"
 # 9. Second droid role (nova role=1) trying to reuse scout cert -> LP_ERR_TERMS (31)
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 1 2 1500")" "$PROV_PUB" 31 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 1 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 31 | grep -Fxq "OK"
 # 10. Expired cert (expires=100) trying to spoof client now_s=50 -> rejected by server wall-clock gb_now_sec with ID_ERR_EXPIRED (63)!
-CERT_EXP="$(mac_crypto mint-cert "$OWNER_SEED" "$DROID_PUB" 0 2 1 10 100 1)"
+CERT_EXP="$(mac_crypto mint-cert "$OWNER_SEED" "$DROID_PUB" 0 2 1 10 100 1 "$WEIGHTS_SP2")"
 RESP_EXP="$(mac_crypto sign-chal "$DROID_SEED" "$CERT_EXP" "$CHAL1" "$TERMS1" 2 0)"
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_EXP $RESP_EXP $OCC1 77 1 840 2400 $NONCE1 0 2 50")" "$PROV_PUB" 63 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_EXP $RESP_EXP $OCC1 77 1 840 2400 $NONCE1 0 2 50 $WEIGHTS_SP2")" "$PROV_PUB" 63 | grep -Fxq "OK"
+# 11. 1-bit tampered .sp2 weight file even with valid droid Ed25519 key -> ID_ERR_WEIGHTS (66)!
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 0 2 1500 $WEIGHTS_SP2_TAMP")" "$PROV_PUB" 66 | grep -Fxq "OK"
+# 12. All-zero weights_sha256 presented -> ID_ERR_WEIGHTS (66)!
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 0 2 1500 $ZERO32")" "$PROV_PUB" 66 | grep -Fxq "OK"
 
-# Valid exact-terms COMMIT from Mac (host_id=2) -> status=0, signed OMRCPT01!
-RCPT1="$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 0 2 1500")"
+# Valid exact-terms + weight-bound COMMIT from Mac (host_id=2) -> status=0, signed OMRCPT01!
+RCPT1="$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 0 2 1500 $WEIGHTS_SP2")"
 mac_crypto verify-rcpt "$RCPT1" "$PROV_PUB" 0 | grep -Fxq "OK"
 
 # Lost-reply idempotent replay -> byte-for-byte identical OMRCPT01!
-RCPT1_REP="$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 0 2 1500")"
+RCPT1_REP="$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP1 $OCC1 77 1 840 2400 $NONCE1 0 2 1500 $WEIGHTS_SP2")"
 test "$RCPT1" = "$RCPT1_REP"
 
 # Independent STATUS query from Spark -> byte-for-byte identical OMRCPT01!
@@ -375,17 +444,17 @@ wait_listen "$PROV_PORT"
 # After restart: STATUS OCC1 STILL returns byte-for-byte identical OMRCPT01!
 RCPT1_POST="$(spark_tcp_send "$PROV_PORT" "STATUS $OCC1")"
 test "$RCPT1" = "$RCPT1_POST"
-# After restart: rev_epoch=2 STILL rejects Mac cert (rev_epoch=1) with ID_ERR_REVOKED (64)!
+# After restart: rev_epoch=2 STILL rejects stolen unmodified weights with revoked Mac cert (rev_epoch=1) -> ID_ERR_REVOKED (64)!
 OCC2="ffeeddccbbaa00998877665544332211"
 PC2="$(mac_tcp_send "$PROV_PORT" "CHALLENGE $OCC2 77 1 840 1500 0")"
 mac_crypto verify-pc "$PC2" "$PROV_PUB" | grep -Fxq "OK"
 CHAL2="${PC2:16:64}"; TERMS2="${PC2:80:64}"
 NONCE2="$(printf '%s' "${PC2:144:16}" | xxd -r -p | od -An -tu8 -N 8 | tr -d ' ')"
 RESP2="$(mac_crypto sign-chal "$DROID_SEED" "$CERT_MAC" "$CHAL2" "$TERMS2" 2 0)"
-mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP2 $OCC2 77 1 840 1500 $NONCE2 0 2 1500")" "$PROV_PUB" 64 | grep -Fxq "OK"
+mac_crypto verify-rcpt "$(mac_tcp_send "$PROV_PORT" "COMMIT $CERT_MAC $RESP2 $OCC2 77 1 840 1500 $NONCE2 0 2 1500 $WEIGHTS_SP2")" "$PROV_PUB" 64 | grep -Fxq "OK"
 
 spark_tcp_send "$PROV_PORT" "QUIT" | grep -Fxq "BYE"
-echo "OK M05+M08 live independent provider: 10/10 negative controls rejected (incl. reduced price, expired cert wall-clock, wrong host, rogue key, second droid), unsigned/forged REVOKE rejected, owner-signed REVOKE + ledger verified across restart (dual_host=$MAC_READY)"
+echo "OK M05+M08 live independent provider: 12/12 negative controls rejected (incl. 1-bit tampered .sp2 -> ID_ERR_WEIGHTS=66, stolen unmodified weights w/ rogue key -> ID_ERR_SIG=62, revoked key -> ID_ERR_REVOKED=64, reduced price, expired cert, wrong host), owner-signed REVOKE + ledger verified across restart (dual_host=$MAC_READY)"
 
 echo "=== [6/6] Gate B Summary ==="
 echo "PASS GATE_B_E2E (dual_host=$MAC_READY, bind_ip=$BIND_IP)"

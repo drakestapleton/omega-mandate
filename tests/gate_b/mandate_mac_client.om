@@ -130,44 +130,38 @@ end
 fn mc_do_mint to int
  osd = new uchar 32 0
  dpk = new uchar 32 0
+ wgt = new uchar 32 0
  u0 = new ulong 1 0
- u1 = new ulong 1 0
- u2 = new ulong 1 0
- u3 = new ulong 1 0
- u4 = new ulong 1 0
- u5 = new ulong 1 0
- ok1 = and mc_arg_hex 2 32 osd mc_arg_hex 3 32 dpk
- ok2 = and mc_arg_u64 4 u0 and mc_arg_u64 5 u1 mc_arg_u64 6 u2
- ok3 = and mc_arg_u64 7 u3 and mc_arg_u64 8 u4 mc_arg_u64 9 u5
- if not and ok1 and ok2 ok3
+ meta = new ulong 6 0
+ ok = and mc_arg_hex 2 32 osd and mc_arg_hex 3 32 dpk mc_arg_hex 10 32 wgt
+ for k ulong 6
+  if ok
+   ok = mc_arg_u64 add 4 k u0
+   put meta k get u0 0
+  end
+ end
+ if not ok
   ret 2
  end
  gid = new uchar 16 0
  for i ulong 16
   put gid i uchar add 1 i
  end
- meta = new ulong 6 0
- put meta 0 get u0 0
- put meta 1 get u1 0
- put meta 2 get u2 0
- put meta 3 get u3 0
- put meta 4 get u4 0
- put meta 5 get u5 0
- cert = new uchar 168 0
- id_build_cert_hdr dpk gid meta cert
+ cert = new uchar 200 0
+ id_build_cert_hdr dpk gid wgt meta cert
  id_sign_cert osd cert
- mc_print_hex cert 168
+ mc_print_hex cert 200
  ret 0
 end
 
 fn mc_do_sign to int
  dsd = new uchar 32 0
- cert = new uchar 168 0
+ cert = new uchar 200 0
  chal = new uchar 32 0
  terms = new uchar 32 0
  u_h = new ulong 1 0
  u_r = new ulong 1 0
- ok1 = and mc_arg_hex 2 32 dsd mc_arg_hex 3 168 cert
+ ok1 = and mc_arg_hex 2 32 dsd mc_arg_hex 3 200 cert
  ok2 = and mc_arg_hex 4 32 chal mc_arg_hex 5 32 terms
  ok3 = and mc_arg_u64 6 u_h mc_arg_u64 7 u_r
  if not and ok1 and ok2 ok3

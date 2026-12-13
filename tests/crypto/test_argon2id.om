@@ -172,6 +172,9 @@ fn main to void
   if lt a2_harden_process 0
     fail_step 0
   end
+  if lt a2_read_vmlck_kib 0
+    fail_step 0
+  end
   check_kat A2_TYPE_ID v_rfc_id 1
   check_kat A2_TYPE_I  v_rfc_i  2
   check_kat A2_TYPE_D  v_rfc_d  3

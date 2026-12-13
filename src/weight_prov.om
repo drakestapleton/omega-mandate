@@ -1,0 +1,349 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/weight_prov.om: Pure Seeded OM-2 Weight-File Provenance Verifier.
+note Computes deterministic chunked Merkle/SHA-256 commitments over droid weight files
+note (.sp2 OLLMSP02 crystals and .ck model checkpoints) with optional .sp2 header
+note commitment verification, and checks them against OMDI01 V2 cert.weights_sha256.
+note Portable Pure Seeded OM-2 (compiles on Linux AArch64 and macOS a64macos).
+note Library unit: no om2 header, no main, no mutable globals. Prefix: wp_*.
+
+text wp_dom_leaf "OMWP01-LEAF"
+text wp_dom_node "OMWP01-NODE"
+text wp_dom_root "OMWP01-ROOT"
+text wp_dom_sp2h "OMWP01-SP2HDR"
+text wp_magic_sp2 "OLLMSP02"
+
+const WP_OK ulong 0
+const WP_ERR_IO ulong 60
+const WP_ERR_SP2_MAGIC ulong 61
+const WP_ERR_EMPTY ulong 62
+const WP_ERR_HDR_COMMIT ulong 63
+const WP_ERR_TOO_LARGE ulong 64
+const WP_ERR_WEIGHTS ulong 66
+const WP_MODE_RAW ulong 0
+const WP_MODE_SP2 ulong 1
+const WP_CHUNK_BYTES ulong 65536
+const WP_MAX_CHUNKS ulong 16777215
+
+fn wp_put_u64 dst edit uchar * off ulong v ulong to void
+ for i ulong 8
+  put dst add off i uchar and shr v mul i 8 255
+ end
+end
+
+fn wp_eq32 a view uchar * ao ulong b view uchar * bo ulong to bool
+ diff = uchar 0
+ for i ulong 32
+  diff = or diff xor get a add ao i get b add bo i
+ end
+ ret eq diff 0
+end
+
+fn wp_nonzero32 a view uchar * off ulong to bool
+ nz = uchar 0
+ for i ulong 32
+  nz = or nz get a add off i
+ end
+ ret ne nz 0
+end
+
+fn wp_hash_leaf idx ulong chunk view uchar * clen ulong out32 edit uchar 32 to void
+ for i ulong 11
+  put sh_dat i get wp_dom_leaf i
+ end
+ put sh_dat 11 0
+ for j ulong 8
+  put sh_dat add 12 j uchar and shr idx mul j 8 255
+  put sh_dat add 20 j uchar and shr clen mul j 8 255
+ end
+ for i ulong clen bound 65536
+  put sh_dat add 28 i get chunk i
+ end
+ sh_all add 28 clen
+ for i ulong 32
+  put out32 i get sh_dig i
+ end
+end
+
+fn wp_hash_node left view uchar 32 right view uchar 32 out32 edit uchar 32 to void
+ for i ulong 11
+  put sh_dat i get wp_dom_node i
+ end
+ put sh_dat 11 0
+ for i ulong 32
+  put sh_dat add 12 i get left i
+  put sh_dat add 44 i get right i
+ end
+ sh_all 76
+ for i ulong 32
+  put out32 i get sh_dig i
+ end
+end
+
+note Push one leaf into a 24-level binary Merkle carry-stack (supports up to 1 TiB).
+fn wp_merkle_push stack edit uchar 768 mask edit ulong 1 leaf view uchar 32 to void
+ cur = new uchar 32 0
+ left = new uchar 32 0
+ nxt = new uchar 32 0
+ for i ulong 32
+  put cur i get leaf i
+ end
+ m = get mask 0
+ lvl = ulong 0
+ while lt lvl 24 bound 24
+  bit = shl ulong 1 lvl
+  if eq and m bit 0
+   off = mul lvl 32
+   for i ulong 32
+    put stack add off i get cur i
+   end
+   put mask 0 or m bit
+   ret
+  end
+  off = mul lvl 32
+  for i ulong 32
+   put left i get stack add off i
+  end
+  wp_hash_node left cur nxt
+  for i ulong 32
+   put cur i get nxt i
+  end
+  m = xor m bit
+  lvl = add lvl 1
+ end
+ put mask 0 m
+end
+
+fn wp_merkle_fold stack view uchar 768 mask ulong acc edit uchar 32 to void
+ left = new uchar 32 0
+ nxt = new uchar 32 0
+ has = false
+ for lvl ulong 24
+  bit = shl ulong 1 lvl
+  if ne and mask bit 0
+   off = mul lvl 32
+   if not has
+    for i ulong 32
+     put acc i get stack add off i
+    end
+    has = true
+   else
+    for i ulong 32
+     put left i get stack add off i
+    end
+    wp_hash_node left acc nxt
+    for i ulong 32
+     put acc i get nxt i
+    end
+   end
+  end
+ end
+end
+
+note Fold all remaining occupied levels of the Merkle stack and bind total_bytes + mode.
+fn wp_merkle_finish stack view uchar 768 mask ulong total_bytes ulong mode ulong out32 edit uchar 32 to void
+ acc = new uchar 32 0
+ wp_merkle_fold stack mask acc
+ for i ulong 11
+  put sh_dat i get wp_dom_root i
+ end
+ put sh_dat 11 0
+ for j ulong 8
+  put sh_dat add 12 j uchar and shr total_bytes mul j 8 255
+  put sh_dat add 20 j uchar and shr mode mul j 8 255
+ end
+ for i ulong 32
+  put sh_dat add 28 i get acc i
+ end
+ sh_all 60
+ for i ulong 32
+  put out32 i get sh_dig i
+ end
+end
+
+note Verify .sp2 OLLMSP02 magic on a >= 32-byte header buffer.
+fn wp_is_sp2_hdr buf view uchar * n ulong to bool
+ if lt n 32
+  ret false
+ end
+ for i ulong 8
+  if ne get buf i get wp_magic_sp2 i
+   ret false
+  end
+ end
+ ret true
+end
+
+note Compute 32-byte domain-separated SHA-256 commitment over a 32-byte .sp2 header.
+fn wp_sp2_hdr_commit buf view uchar * n ulong out32 edit uchar 32 to ulong
+ if not wp_is_sp2_hdr buf n
+  ret WP_ERR_SP2_MAGIC
+ end
+ for i ulong 13
+  put sh_dat i get wp_dom_sp2h i
+ end
+ put sh_dat 13 0
+ for i ulong 32
+  put sh_dat add 14 i get buf i
+ end
+ sh_all 46
+ for i ulong 32
+  put out32 i get sh_dig i
+ end
+ ret WP_OK
+end
+
+note Read up to WP_CHUNK_BYTES (65536) into chunk, tolerating EINTR (-4) and short reads.
+fn wp_read_chunk fd int chunk edit uchar 65536 to long
+ got = ulong 0
+ while lt got WP_CHUNK_BYTES bound 65536
+  k = read fd chunk got sub WP_CHUNK_BYTES got
+  if eq k -4
+   continue
+  end
+  if lt k 0
+   ret -1
+  end
+  if eq k 0
+   break
+  end
+  got = add got ulong k
+ end
+ ret long got
+end
+
+note Stream up to 65536 chunks (4 GiB) per batch; state: [0]=mask, [1]=total, [2]=idx, [3]=eof.
+fn wp_stream_batch fd int mode ulong chunk edit uchar 65536 stack edit uchar 768 state edit ulong 4 hdr_out edit uchar 32 to ulong
+ leaf = new uchar 32 0
+ mask = new ulong 1 0
+ put mask 0 get state 0
+ total = get state 1
+ idx = get state 2
+ for step ulong 65536
+  rn = wp_read_chunk fd chunk
+  if lt rn 0
+   ret WP_ERR_IO
+  end
+  if eq rn 0
+   put state 0 get mask 0
+   put state 1 total
+   put state 2 idx
+   put state 3 1
+   ret WP_OK
+  end
+  if ge idx WP_MAX_CHUNKS
+   ret WP_ERR_TOO_LARGE
+  end
+  clen = ulong rn
+  if and eq idx 0 eq mode WP_MODE_SP2
+   hrc = wp_sp2_hdr_commit chunk clen hdr_out
+   if ne hrc WP_OK
+    ret hrc
+   end
+  end
+  wp_hash_leaf idx chunk clen leaf
+  wp_merkle_push stack mask leaf
+  total = add total clen
+  idx = add idx 1
+ end
+ put state 0 get mask 0
+ put state 1 total
+ put state 2 idx
+ ret WP_OK
+end
+
+note Stream entire weight file across full 24-level Merkle capacity (16,777,215 * 64 KiB ~= 1 TiB).
+note Fails closed with WP_ERR_TOO_LARGE (64) if EOF is not reached within WP_MAX_CHUNKS.
+fn wp_stream_fd fd int mode ulong stack edit uchar 768 state edit ulong 4 hdr_out edit uchar 32 to ulong
+ chunk = new uchar 65536 0
+ for outer ulong 256
+  rc = wp_stream_batch fd mode chunk stack state hdr_out
+  if ne rc WP_OK
+   ret rc
+  end
+  if ne get state 3 0
+   ret WP_OK
+  end
+ end
+ ret WP_ERR_TOO_LARGE
+end
+
+note Compute deterministic Merkle/SHA-256 commitment of a weight file on disk.
+note mode: WP_MODE_RAW (0) for .ck/raw files, WP_MODE_SP2 (1) requiring OLLMSP02 header.
+note If hdr_out is non-empty, caller can also inspect optional 32-byte .sp2 header commitment.
+fn wp_hash_file_ex path view uchar * plen ulong mode ulong out32 edit uchar 32 hdr_out edit uchar 32 to ulong
+ for i ulong 32
+  put out32 i 0
+  put hdr_out i 0
+ end
+ fd = fopen path 0 plen 0 0
+ if lt fd 0
+  ret WP_ERR_IO
+ end
+ stack = new uchar 768 0
+ state = new ulong 4 0
+ rc = wp_stream_fd int fd mode stack state hdr_out
+ cl = fclose int fd
+ if ne rc WP_OK
+  ret rc
+ end
+ if ne cl 0
+  ret WP_ERR_IO
+ end
+ if eq get state 3 0
+  ret WP_ERR_TOO_LARGE
+ end
+ if eq get state 1 0
+  ret WP_ERR_EMPTY
+ end
+ wp_merkle_finish stack get state 0 get state 1 mode out32
+ ret WP_OK
+end
+
+fn wp_hash_file path view uchar * plen ulong mode ulong out32 edit uchar 32 to ulong
+ hdr = new uchar 32 0
+ ret wp_hash_file_ex path plen mode out32 hdr
+end
+
+note Verify a weight file matches expected 32-byte weights_sha256 (and optional .sp2 header commit).
+fn wp_verify_file_sp2 path view uchar * plen ulong expected view uchar 32 exp_hdr view uchar 32 check_hdr bool to ulong
+ if not wp_nonzero32 expected 0
+  ret WP_ERR_WEIGHTS
+ end
+ got = new uchar 32 0
+ got_hdr = new uchar 32 0
+ mode = WP_MODE_RAW
+ if check_hdr
+  mode = WP_MODE_SP2
+ end
+ rc = wp_hash_file_ex path plen mode got got_hdr
+ if ne rc WP_OK
+  ret rc
+ end
+ if check_hdr
+  if not wp_eq32 got_hdr 0 exp_hdr 0
+   ret WP_ERR_HDR_COMMIT
+  end
+ end
+ if not wp_eq32 got 0 expected 0
+  ret WP_ERR_WEIGHTS
+ end
+ ret WP_OK
+end
+
+note Verify a weight file directly against OMDI01 V2 certificate weights_sha256 [104..136).
+fn wp_verify_file_cert path view uchar * plen ulong mode ulong cert view uchar 200 to ulong
+ if not wp_nonzero32 cert 104
+  ret WP_ERR_WEIGHTS
+ end
+ got = new uchar 32 0
+ rc = wp_hash_file path plen mode got
+ if ne rc WP_OK
+  ret rc
+ end
+ if not wp_eq32 got 0 cert 104
+  ret WP_ERR_WEIGHTS
+ end
+ ret WP_OK
+end

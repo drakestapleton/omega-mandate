@@ -1,17 +1,19 @@
-note Omega Mandate Gate B (M05): Authenticated Droid Workload Identity.
-note OMDI01 (168 B): Owner-signed Ed25519 droid identity certificate binding
-note droid_pub, role_id, host_id, generation, issued_s, expires_s, revoked_epoch,
-note and owner_grant_id.
-note OMDC01 (152 B): Droid-signed Ed25519 fresh server-challenge response bound
-note to challenge, canonical terms_hash, presenter host_id, role_id, and cert.
+note Omega Mandate Gate B (M05 + Weight Provenance): Authenticated Weight-Bound Droid Workload Identity.
+note OMDI01 V2 (200 B): Owner-signed Ed25519 droid identity certificate domain-tagged "OMDI01-V2\0"
+note binding droid_pub, role_id, host_id, generation, issued_s, expires_s, revoked_epoch,
+note owner_grant_id, and mandatory 32-byte weights_sha256 commitment.
+note OMDC01 (152 B): Droid-signed Ed25519 fresh server-challenge response bound to challenge,
+note canonical terms_hash, presenter host_id, role_id, and full 136-byte OMDI01 V2 body.
 note Portable Pure Seeded OM-2 (compiles on Linux AArch64 and macOS a64macos).
 
 text id_magic_cert "OMDI01"
 text id_magic_chal "OMDC01"
-text id_dom_cert "OMDI01-CERT-V1"
-text id_dom_chal "OMDC01-CHAL-V1"
+text id_dom_cert "OMDI01-V2"
+text id_dom_chal "OMDC01-CHAL-V2"
 
-const ID_CERT_LEN ulong 168
+const ID_CERT_LEN ulong 200
+const ID_CERT_BODY ulong 136
+const ID_CERT_VER ulong 2
 const ID_CHAL_LEN ulong 152
 const ID_OK ulong 0
 const ID_ERR_MAGIC ulong 61
@@ -19,10 +21,11 @@ const ID_ERR_SIG ulong 62
 const ID_ERR_EXPIRED ulong 63
 const ID_ERR_REVOKED ulong 64
 const ID_ERR_HOST ulong 65
-const ID_ERR_ROLE ulong 66
+const ID_ERR_WEIGHTS ulong 66
 const ID_ERR_GEN ulong 67
 const ID_ERR_CHAL ulong 68
 const ID_ERR_TERMS ulong 69
+const ID_ERR_ROLE ulong 70
 
 fn id_put_u16 b edit uchar * off ulong v ulong to void
  put b off uchar and v 255
@@ -49,26 +52,42 @@ fn id_get_u64 b view uchar * off ulong to ulong
  ret v
 end
 
-fn id_eq32 a view uchar * ao ulong b view uchar 32 to bool
+fn id_eq32 a view uchar * ao ulong b view uchar * bo ulong to bool
  diff = uchar 0
  for i ulong 32
-  diff = or diff xor get a add ao i get b i
+  diff = or diff xor get a add ao i get b add bo i
  end
  ret eq diff 0
 end
 
-fn id_cert_msg cert view uchar 168 msg edit uchar 65536 to ulong
- for i ulong 14
-  put msg i get id_dom_cert i
+fn id_nonzero32 b view uchar * off ulong to bool
+ nz = uchar 0
+ for i ulong 32
+  nz = or nz get b add off i
  end
- put msg 14 0
- for i ulong 104
-  put msg add 15 i get cert i
- end
- ret 119
+ ret ne nz 0
 end
 
-fn id_chal_msg resp view uchar 152 cert view uchar 168 msg edit uchar 65536 to ulong
+fn id_pack_ctx chal view uchar 32 terms view uchar 32 weights view uchar 32 ctx edit uchar 96 to void
+ for i ulong 32
+  put ctx i get chal i
+  put ctx add 32 i get terms i
+  put ctx add 64 i get weights i
+ end
+end
+
+fn id_cert_msg cert view uchar 200 msg edit uchar 65536 to ulong
+ for i ulong 9
+  put msg i get id_dom_cert i
+ end
+ put msg 9 0
+ for i ulong 136
+  put msg add 10 i get cert i
+ end
+ ret 146
+end
+
+fn id_chal_msg resp view uchar 152 cert view uchar 200 msg edit uchar 65536 to ulong
  for i ulong 14
   put msg i get id_dom_chal i
  end
@@ -76,21 +95,21 @@ fn id_chal_msg resp view uchar 152 cert view uchar 168 msg edit uchar 65536 to u
  for i ulong 88
   put msg add 15 i get resp i
  end
- for i ulong 104
+ for i ulong 136
   put msg add 103 i get cert i
  end
- ret 207
+ ret 239
 end
 
-note Populate OMDI01 header fields [0..104) before signing.
-fn id_build_cert_hdr droid_pub view uchar 32 grant_id view uchar 16 meta view ulong 6 cert edit uchar 168 to void
- for i ulong 168
+note Populate OMDI01 V2 header fields [0..136) including 32-byte weights_sha256 at [104..136).
+fn id_build_cert_hdr droid_pub view uchar 32 grant_id view uchar 16 weights view uchar 32 meta view ulong 6 cert edit uchar 200 to void
+ for i ulong 200
   put cert i 0
  end
  for i ulong 6
   put cert i get id_magic_cert i
  end
- id_put_u16 cert 6 1
+ id_put_u16 cert 6 ID_CERT_VER
  for i ulong 32
   put cert add 8 i get droid_pub i
  end
@@ -103,40 +122,59 @@ fn id_build_cert_hdr droid_pub view uchar 32 grant_id view uchar 16 meta view ul
  for i ulong 16
   put cert add 88 i get grant_id i
  end
+ for i ulong 32
+  put cert add 104 i get weights i
+ end
 end
 
-note Owner signs OMDI01 certificate body [0..104) into [104..168).
-fn id_sign_cert owner_seed view uchar 32 cert edit uchar 168 to void
+note Owner signs OMDI01 V2 certificate body [0..136) domain-tagged "OMDI01-V2\0" into [136..200).
+fn id_sign_cert owner_seed view uchar 32 cert edit uchar 200 to void
  msg = new uchar 65536 0
  sig = new uchar 64 0
  mlen = id_cert_msg cert msg
  ues_sign owner_seed msg mlen sig
  for i ulong 64
-  put cert add 104 i get sig i
+  put cert add 136 i get sig i
  end
 end
 
-fn id_verify_cert_sig cert view uchar 168 owner_pub view uchar 32 to bool
+fn id_verify_cert_sig cert view uchar 200 owner_pub view uchar 32 to bool
  msg = new uchar 65536 0
  sig = new uchar 64 0
  mlen = id_cert_msg cert msg
  for i ulong 64
-  put sig i get cert add 104 i
+  put sig i get cert add 136 i
  end
  ret eq edverify owner_pub msg mlen sig 0 1
 end
 
-note Verify OMDI01 cert against owner_pub and policy vector:
+fn id_verify_weights cert view uchar 200 attested view uchar 32 to ulong
+ if not id_nonzero32 cert 104
+  ret ID_ERR_WEIGHTS
+ end
+ if not id_nonzero32 attested 0
+  ret ID_ERR_WEIGHTS
+ end
+ if not id_eq32 cert 104 attested 0
+  ret ID_ERR_WEIGHTS
+ end
+ ret ID_OK
+end
+
+note Verify OMDI01 V2 cert against owner_pub, attested weights_sha256, and policy vector:
 note pol[0]=expected_role, pol[1]=expected_host, pol[2]=min_gen,
 note pol[3]=now_s, pol[4]=min_revoked_epoch.
-fn id_verify_cert cert view uchar 168 owner_pub view uchar 32 pol view ulong 5 to ulong
+fn id_verify_cert cert view uchar 200 owner_pub view uchar 32 weights view uchar 32 pol view ulong 5 to ulong
  for i ulong 6
   if ne get cert i get id_magic_cert i
    ret ID_ERR_MAGIC
   end
  end
- if ne id_get_u16 cert 6 1
+ if ne id_get_u16 cert 6 ID_CERT_VER
   ret ID_ERR_MAGIC
+ end
+ if not id_verify_cert_sig cert owner_pub
+  ret ID_ERR_SIG
  end
  if ne id_get_u64 cert 40 get pol 0
   ret ID_ERR_ROLE
@@ -154,14 +192,11 @@ fn id_verify_cert cert view uchar 168 owner_pub view uchar 32 pol view ulong 5 t
  if lt id_get_u64 cert 80 get pol 4
   ret ID_ERR_REVOKED
  end
- if not id_verify_cert_sig cert owner_pub
-  ret ID_ERR_SIG
- end
- ret ID_OK
+ ret id_verify_weights cert weights
 end
 
-note Droid builds and signs OMDC01 challenge response [0..152).
-fn id_sign_chal droid_seed view uchar 32 cert view uchar 168 chal view uchar 32 terms view uchar 32 meta view ulong 2 resp edit uchar 152 to void
+note Droid builds and signs OMDC01 challenge response [0..152) bound to OMDI01 V2 [0..136).
+fn id_sign_chal droid_seed view uchar 32 cert view uchar 200 chal view uchar 32 terms view uchar 32 meta view ulong 2 resp edit uchar 152 to void
  for i ulong 152
   put resp i 0
  end
@@ -184,7 +219,7 @@ fn id_sign_chal droid_seed view uchar 32 cert view uchar 168 chal view uchar 32 
  end
 end
 
-fn id_verify_chal_sig cert view uchar 168 resp view uchar 152 to bool
+fn id_verify_chal_sig cert view uchar 200 resp view uchar 152 to bool
  dpub = new uchar 32 0
  for i ulong 32
   put dpub i get cert add 8 i
@@ -198,11 +233,16 @@ fn id_verify_chal_sig cert view uchar 168 resp view uchar 152 to bool
  ret eq edverify dpub msg mlen sig 0 1
 end
 
-note Verify OMDI01 cert + OMDC01 challenge response together.
+note Verify OMDI01 V2 cert + OMDC01 challenge response + attested weights_sha256 together.
+note ctx[0..32)=chal, ctx[32..64)=terms, ctx[64..96)=attested_weights_sha256.
 note pol[0]=expected_role, pol[1]=expected_host, pol[2]=min_gen,
 note pol[3]=now_s, pol[4]=min_revoked_epoch.
-fn id_verify_chal cert view uchar 168 resp view uchar 152 owner_pub view uchar 32 chal view uchar 32 terms view uchar 32 pol view ulong 5 to ulong
- crc = id_verify_cert cert owner_pub pol
+fn id_verify_chal cert view uchar 200 resp view uchar 152 owner_pub view uchar 32 ctx view uchar 96 pol view ulong 5 to ulong
+ weights = new uchar 32 0
+ for i ulong 32
+  put weights i get ctx add 64 i
+ end
+ crc = id_verify_cert cert owner_pub weights pol
  if ne crc ID_OK
   ret crc
  end
@@ -214,10 +254,10 @@ fn id_verify_chal cert view uchar 168 resp view uchar 152 owner_pub view uchar 3
  if ne id_get_u16 resp 6 1
   ret ID_ERR_MAGIC
  end
- if not id_eq32 resp 8 chal
+ if not id_eq32 resp 8 ctx 0
   ret ID_ERR_CHAL
  end
- if not id_eq32 resp 40 terms
+ if not id_eq32 resp 40 ctx 32
   ret ID_ERR_TERMS
  end
  if ne id_get_u64 resp 72 get pol 1

@@ -1,0 +1,66 @@
+--- a/seed/omc/omc.om
++++ b/seed/omc/omc.om
+@@ -2681,6 +2681,12 @@
+ if eq w 31647734493634925
+ ret 168
+ end
++if eq w 30227152719864173
++ret 247
++end
++if eq w 30237044180541805
++ret 248
++end
+ if eq w 28254586010624365
+ ret 169
+ end
+@@ -10979,6 +10985,9 @@
+ if and ge c 166 le c 177
+ ok = ulong 1
+ end
++if or eq c 247 eq c 248
++ok = ulong 1
++end
+ if eq ok 0
+ note d2site 180|hostval: word or declaration in a place that does not allow it; condition if eq ok 0
+ put d2site 0 180
+@@ -10987,6 +10996,29 @@
+ end
+ x = mul get depth 0 32
+ put a_ar add get a_rb 77 add x 7 get nslot 0
++if or eq c 247 eq c 248
++mtinit
++harg x 0 9
++save
++hload x 0 10
++mcheck
++e3 2852126720 0 31 13
++e3 2852126720 1 31 12
++if eq c 247
++hsys 228
++mimmed 4043309056 31 0 0
++failed = mbranch 1
++mload 0 11 0
++mload 1 11 1
++matconst 2 16
++hsys 233
++patch19 failed get oc 0
++else
++hsys 229
++end
++hreturn dst x
++ret
++end
+ if and ge c 241 le c 243
+ mtinit
+ if eq c 241
+@@ -12039,6 +12071,10 @@
+ hostval c dst
+ ret
+ end
++if or eq c 247 eq c 248
++hostval c dst
++ret
++end
+ if or or and ge c 228 le c 232 or eq c 233 eq c 235 and ge c 236 le c 243
+ hostval c dst
+ ret

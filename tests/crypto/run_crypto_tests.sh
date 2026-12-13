@@ -141,4 +141,49 @@ test "$N_FALSE" = 6 || { echo "FAIL: expected 6 false claims, got $N_FALSE" >&2;
 test "$N_ERR" = 6 || { echo "FAIL: expected 6 errors, got $N_ERR" >&2; exit 1; }
 echo "PASS lean4 Recovery.lean ($N_THM/$N_THM theorems, 0 sorry, 0 native_decide, core axioms) + RecoveryReject.lean (6/6 broken models refuted)"
 
-echo "ALL CRYPTO, CUSTODY & LEAN 4 GATES PASSED (100%)"
+echo "=== 5. Real Kernel Non-Swappable Memory (mlock + MADV_DONTDUMP) on Linux Spark & Mac ==="
+scan_strict tests/crypto/test_mlock_linux.om
+scan_strict tests/crypto/test_mlock_macos.om
+MV_REPO="${MV:-$HOME/omega-mv}"
+if [ ! -d "$MV_REPO/.git" ] && [ -d "$HOME/workspace/omega-mv/.git" ]; then
+  MV_REPO="$HOME/workspace/omega-mv"
+fi
+git -C "$MV_REPO" show 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8:seed/omc/omc.om > "$WORK/omc.om"
+patch -s "$WORK/omc.om" < tests/crypto/omc_mlock_6c562dd1.patch
+timeout 60 "$OMC" < "$WORK/omc.om" > "$WORK/omc-mlock"
+chmod 700 "$WORK/omc-mlock"
+{
+  printf 'om2\n'
+  grep -hE '^(text|global|const) ' src/crypto/argon2id.om tests/crypto/test_mlock_linux.om
+  grep -hvE '^(text|global|const) ' src/crypto/argon2id.om tests/crypto/test_mlock_linux.om
+} > "$WORK/test_mlock_linux.om"
+scan_strict "$WORK/test_mlock_linux.om"
+timeout 45 "$WORK/omc-mlock" < "$WORK/test_mlock_linux.om" > "$WORK/test_mlock_linux"
+chmod 700 "$WORK/test_mlock_linux"
+timeout 90 "$WORK/test_mlock_linux"
+
+MAC_HOST="${MAC_HOST:-mac}"
+if [ "${CRYPTO_SKIP_MAC:-0}" != "1" ] && timeout 10 ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC_HOST" "test -x ~/workspace/omega-mandate/build/ng" 2>/dev/null; then
+  {
+    printf 'target macos\nom2\n'
+    grep -hE '^(text|global|const) ' tests/crypto/test_mlock_macos.om
+    grep -hvE '^(text|global|const) ' tests/crypto/test_mlock_macos.om
+  } | timeout 45 ssh -o BatchMode=yes "$MAC_HOST" "
+    set -euo pipefail
+    d=\$(mktemp -d /tmp/mandate-mlock-mac.XXXXXX)
+    trap 'rm -rf \"\$d\"' EXIT
+    cat > \"\$d/test_mlock_macos.om\"
+    NG=~/workspace/omega-mandate/build/ng
+    { printf '@ng front-ir\n'; cat \"\$d/test_mlock_macos.om\"; } | \"\$NG\" > \"\$d/t.ir\"
+    { printf '@ng opt\n'; cat \"\$d/t.ir\"; } | \"\$NG\" > \"\$d/t.opt\"
+    { printf '@ng a64 macho\n'; cat \"\$d/t.opt\"; } | \"\$NG\" > \"\$d/test_mlock_macos\"
+    chmod 700 \"\$d/test_mlock_macos\"
+    codesign --force --sign - \"\$d/test_mlock_macos\" 2>/dev/null
+    codesign --verify --strict \"\$d/test_mlock_macos\"
+    \"\$d/test_mlock_macos\"
+  "
+else
+  echo "WARN: Mac ng unavailable; skipped Mac Darwin mlock step (Linux mlock+MADV_DONTDUMP passed)"
+fi
+
+echo "ALL CRYPTO, CUSTODY, KERNEL MLOCK & LEAN 4 GATES PASSED (100%)"

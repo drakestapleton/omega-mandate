@@ -1,21 +1,18 @@
 note Omega Mandate Gate B Unit Suite (M05 identity + M06 compacting journal >320 events).
 note Portable Pure Seeded OM-2.
 
-text gu_ok "OK Gate B unit: M05 OMDI01/OMDC01 (1 positive + 9 negative) & M06 OMEP01 320-seq 3-epoch compaction (1 positive + 7 negative)\n"
+text gu_ok "OK Gate B unit: M05 OMDI01-V2/OMDC01 weight-bound identity (1 positive + 14 negative) & M06 OMEP01 320-seq 3-epoch compaction (1 positive + 7 negative)\n"
 
 fn gu_fail code int to void
  exit code
 end
 
-fn gu_make_id_fixture owner_pk edit uchar 32 cert edit uchar 168 resp edit uchar 152 chal edit uchar 32 terms edit uchar 32 to void
+fn gu_make_id_cert owner_pk edit uchar 32 droid_sd edit uchar 32 weights view uchar 32 cert edit uchar 200 to void
  owner_sd = new uchar 32 0
- droid_sd = new uchar 32 0
  droid_pk = new uchar 32 0
  for i ulong 32
   put owner_sd i uchar add 17 i
   put droid_sd i uchar add 65 i
-  put chal i uchar add 90 i
-  put terms i uchar add 40 i
  end
  ues_pubkey owner_sd owner_pk
  ues_pubkey droid_sd droid_pk
@@ -30,111 +27,199 @@ fn gu_make_id_fixture owner_pk edit uchar 32 cert edit uchar 168 resp edit uchar
  put meta 3 1000
  put meta 4 2000
  put meta 5 1
- id_build_cert_hdr droid_pk gid meta cert
+ id_build_cert_hdr droid_pk gid weights meta cert
  id_sign_cert owner_sd cert
+end
+
+fn gu_make_id_fixture owner_pk edit uchar 32 cert edit uchar 200 resp edit uchar 152 ctx edit uchar 96 to void
+ droid_sd = new uchar 32 0
+ chal = new uchar 32 0
+ terms = new uchar 32 0
+ weights = new uchar 32 0
+ for i ulong 32
+  put chal i uchar add 90 i
+  put terms i uchar add 40 i
+  put weights i uchar add 111 i
+ end
+ id_pack_ctx chal terms weights ctx
+ gu_make_id_cert owner_pk droid_sd weights cert
  rmeta = new ulong 2 0
  put rmeta 0 2
  put rmeta 1 0
  id_sign_chal droid_sd cert chal terms rmeta resp
 end
 
-fn gu_test_id_policy owner_pk view uchar 32 cert view uchar 168 resp view uchar 152 chal view uchar 32 terms view uchar 32 to void
+fn gu_test_id_policy owner_pk view uchar 32 cert view uchar 200 resp view uchar 152 ctx view uchar 96 to void
  pol = new ulong 5 0
  put pol 0 0
  put pol 1 2
  put pol 2 1
  put pol 3 1500
  put pol 4 1
- if ne id_verify_chal cert resp owner_pk chal terms pol ID_OK
+ if ne id_verify_chal cert resp owner_pk ctx pol ID_OK
   gu_fail 10
  end
  note Neg 1: wrong host (copied reference from Mac host=2 presented on Spark host=1)
  put pol 1 1
- if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_HOST
+ if ne id_verify_chal cert resp owner_pk ctx pol ID_ERR_HOST
   gu_fail 11
  end
  put pol 1 2
  note Neg 2: wrong role / second droid (nova role=1 using scout cert)
  put pol 0 1
- if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_ROLE
+ if ne id_verify_chal cert resp owner_pk ctx pol ID_ERR_ROLE
   gu_fail 12
  end
  put pol 0 0
  note Neg 3: revoked epoch (min_revoked_epoch bumped to 2)
  put pol 4 2
- if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_REVOKED
+ if ne id_verify_chal cert resp owner_pk ctx pol ID_ERR_REVOKED
   gu_fail 13
  end
  put pol 4 1
  note Neg 4: expired cert (now_s=2001 > expires=2000)
  put pol 3 2001
- if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_EXPIRED
+ if ne id_verify_chal cert resp owner_pk ctx pol ID_ERR_EXPIRED
   gu_fail 14
  end
  put pol 3 1500
  note Neg 5: stale generation (min_gen=2)
  put pol 2 2
- if ne id_verify_chal cert resp owner_pk chal terms pol ID_ERR_GEN
+ if ne id_verify_chal cert resp owner_pk ctx pol ID_ERR_GEN
   gu_fail 15
  end
 end
 
-fn gu_test_id_tamper owner_pk view uchar 32 cert view uchar 168 resp view uchar 152 chal view uchar 32 terms view uchar 32 to void
- pol = new ulong 5 0
- put pol 0 0
- put pol 1 2
- put pol 2 1
- put pol 3 1500
- put pol 4 1
+fn gu_test_id_rogue owner_pk view uchar 32 cert view uchar 200 ctx view uchar 96 pol view ulong 5 to void
+ note Neg 8: substituted rogue droid key signing challenge (even with unmodified stolen weights!)
  tmp32 = new uchar 32 0
- note Neg 6: altered challenge
- for i ulong 32
-  put tmp32 i get chal i
- end
- put tmp32 0 xor get tmp32 0 1
- if ne id_verify_chal cert resp owner_pk tmp32 terms pol ID_ERR_CHAL
-  gu_fail 16
- end
- note Neg 7: altered terms (e.g. reduced price)
- for i ulong 32
-  put tmp32 i get terms i
- end
- put tmp32 31 xor get tmp32 31 1
- if ne id_verify_chal cert resp owner_pk chal tmp32 pol ID_ERR_TERMS
-  gu_fail 17
- end
- note Neg 8: substituted droid key signing challenge
+ chal = new uchar 32 0
+ terms = new uchar 32 0
  for i ulong 32
   put tmp32 i uchar add 129 i
+  put chal i get ctx i
+  put terms i get ctx add 32 i
  end
  rmeta = new ulong 2 0
  put rmeta 0 2
  put rmeta 1 0
  bad_resp = new uchar 152 0
  id_sign_chal tmp32 cert chal terms rmeta bad_resp
- if ne id_verify_chal cert bad_resp owner_pk chal terms pol ID_ERR_SIG
+ if ne id_verify_chal cert bad_resp owner_pk ctx pol ID_ERR_SIG
   gu_fail 18
  end
- note Neg 9: tampered owner signature on OMDI01
- bad_cert = new uchar 168 0
- for i ulong 168
+end
+
+fn gu_test_id_tamper owner_pk view uchar 32 cert view uchar 200 resp view uchar 152 ctx view uchar 96 to void
+ pol = new ulong 5 0
+ put pol 0 0
+ put pol 1 2
+ put pol 2 1
+ put pol 3 1500
+ put pol 4 1
+ bad_ctx = new uchar 96 0
+ note Neg 6: altered challenge
+ for i ulong 96
+  put bad_ctx i get ctx i
+ end
+ put bad_ctx 0 xor get bad_ctx 0 1
+ if ne id_verify_chal cert resp owner_pk bad_ctx pol ID_ERR_CHAL
+  gu_fail 16
+ end
+ note Neg 7: altered terms (e.g. reduced price)
+ for i ulong 96
+  put bad_ctx i get ctx i
+ end
+ put bad_ctx 63 xor get bad_ctx 63 1
+ if ne id_verify_chal cert resp owner_pk bad_ctx pol ID_ERR_TERMS
+  gu_fail 17
+ end
+ gu_test_id_rogue owner_pk cert ctx pol
+ note Neg 9: tampered owner signature on OMDI01 V2
+ bad_cert = new uchar 200 0
+ for i ulong 200
   put bad_cert i get cert i
  end
- put bad_cert 110 xor get bad_cert 110 1
- if ne id_verify_chal bad_cert resp owner_pk chal terms pol ID_ERR_SIG
+ put bad_cert 140 xor get bad_cert 140 1
+ if ne id_verify_chal bad_cert resp owner_pk ctx pol ID_ERR_SIG
   gu_fail 19
+ end
+end
+
+fn gu_test_zero_weights_cert owner_pk view uchar 32 cert view uchar 200 pol view ulong 5 to void
+ owner_sd = new uchar 32 0
+ droid_pk = new uchar 32 0
+ for i ulong 32
+  put owner_sd i uchar add 17 i
+  put droid_pk i get cert add 8 i
+ end
+ gid = new uchar 16 0
+ z32 = new uchar 32 0
+ meta = new ulong 6 0
+ put meta 0 0
+ put meta 1 2
+ put meta 2 1
+ put meta 3 1000
+ put meta 4 2000
+ put meta 5 1
+ bad_cert = new uchar 200 0
+ id_build_cert_hdr droid_pk gid z32 meta bad_cert
+ id_sign_cert owner_sd bad_cert
+ if ne id_verify_cert bad_cert owner_pk z32 pol ID_ERR_WEIGHTS
+  gu_fail 23
+ end
+end
+
+fn gu_test_id_weights owner_pk view uchar 32 cert view uchar 200 resp view uchar 152 ctx view uchar 96 to void
+ pol = new ulong 5 0
+ put pol 0 0
+ put pol 1 2
+ put pol 2 1
+ put pol 3 1500
+ put pol 4 1
+ bad_ctx = new uchar 96 0
+ note Neg 10: 1-bit tampered weight file even with valid droid Ed25519 key -> ID_ERR_WEIGHTS (66)
+ for i ulong 96
+  put bad_ctx i get ctx i
+ end
+ put bad_ctx 64 xor get bad_ctx 64 1
+ if ne id_verify_chal cert resp owner_pk bad_ctx pol ID_ERR_WEIGHTS
+  gu_fail 20
+ end
+ note Neg 11: all-zero attested weights_sha256 -> ID_ERR_WEIGHTS (66)
+ for i ulong 32
+  put bad_ctx add 64 i 0
+ end
+ if ne id_verify_chal cert resp owner_pk bad_ctx pol ID_ERR_WEIGHTS
+  gu_fail 21
+ end
+ note Neg 12: tampered weights_sha256 inside OMDI01 V2 cert body -> breaks owner sig (ID_ERR_SIG)
+ bad_cert = new uchar 200 0
+ for i ulong 200
+  put bad_cert i get cert i
+ end
+ put bad_cert 104 xor get bad_cert 104 1
+ if ne id_verify_chal bad_cert resp owner_pk ctx pol ID_ERR_SIG
+  gu_fail 22
+ end
+ note Neg 13: owner-signed cert with all-zero weights_sha256 MUST fail closed -> ID_ERR_WEIGHTS (66)
+ gu_test_zero_weights_cert owner_pk cert pol
+ note Neg 14: stolen unmodified weights used with revoked droid cert -> ID_ERR_REVOKED (64)
+ put pol 4 2
+ if ne id_verify_chal cert resp owner_pk ctx pol ID_ERR_REVOKED
+  gu_fail 24
  end
 end
 
 fn gu_test_identity to void
  owner_pk = new uchar 32 0
- cert = new uchar 168 0
+ cert = new uchar 200 0
  resp = new uchar 152 0
- chal = new uchar 32 0
- terms = new uchar 32 0
- gu_make_id_fixture owner_pk cert resp chal terms
- gu_test_id_policy owner_pk cert resp chal terms
- gu_test_id_tamper owner_pk cert resp chal terms
+ ctx = new uchar 96 0
+ gu_make_id_fixture owner_pk cert resp ctx
+ gu_test_id_policy owner_pk cert resp ctx
+ gu_test_id_tamper owner_pk cert resp ctx
+ gu_test_id_weights owner_pk cert resp ctx
 end
 
 fn gu_advance_tips tip edit uchar 32 start_seq ulong count ulong verb ulong slot ulong amt ulong to void

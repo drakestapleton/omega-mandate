@@ -1,8 +1,8 @@
 note Omega Mandate Gate B: Pure-OM-2 Linux TCP & Ed25519 CLI Tool (zero Python/curl/nc).
 note Subcommands:
 note   pubkey <seed64>
-note   mint-cert <owner_seed64> <droid_pub64> <role> <host_id> <gen> <issued> <expires> <rev_epoch>
-note   sign-chal <droid_seed64> <cert336> <chal64> <terms64> <host_id> <role>
+note   mint-cert <owner_seed64> <droid_pub64> <role> <host_id> <gen> <issued> <expires> <rev_epoch> <weights_sha256_64>
+note   sign-chal <droid_seed64> <cert400> <chal64> <terms64> <host_id> <role>
 note   verify-wt <wt_hex368> <wit_pub64> <exp_status> <exp_obs_seq>
 note   verify-bg <bg_hex320> <bg_pub64> <exp_status> <exp_spent> <exp_unres>
 note   verify-pc <pc_hex288> <prov_pub64>
@@ -79,44 +79,38 @@ end
 fn tc_do_mint to int
  osd = new uchar 32 0
  dpk = new uchar 32 0
+ wgt = new uchar 32 0
  u0 = new ulong 1 0
- u1 = new ulong 1 0
- u2 = new ulong 1 0
- u3 = new ulong 1 0
- u4 = new ulong 1 0
- u5 = new ulong 1 0
- ok1 = and tc_arg_hex 2 32 osd tc_arg_hex 3 32 dpk
- ok2 = and tc_arg_u64 4 u0 and tc_arg_u64 5 u1 tc_arg_u64 6 u2
- ok3 = and tc_arg_u64 7 u3 and tc_arg_u64 8 u4 tc_arg_u64 9 u5
- if not and ok1 and ok2 ok3
+ meta = new ulong 6 0
+ ok = and tc_arg_hex 2 32 osd and tc_arg_hex 3 32 dpk tc_arg_hex 10 32 wgt
+ for k ulong 6
+  if ok
+   ok = tc_arg_u64 add 4 k u0
+   put meta k get u0 0
+  end
+ end
+ if not ok
   ret 2
  end
  gid = new uchar 16 0
  for i ulong 16
   put gid i uchar add 1 i
  end
- meta = new ulong 6 0
- put meta 0 get u0 0
- put meta 1 get u1 0
- put meta 2 get u2 0
- put meta 3 get u3 0
- put meta 4 get u4 0
- put meta 5 get u5 0
- cert = new uchar 168 0
- id_build_cert_hdr dpk gid meta cert
+ cert = new uchar 200 0
+ id_build_cert_hdr dpk gid wgt meta cert
  id_sign_cert osd cert
- tc_print_hex cert 168
+ tc_print_hex cert 200
  ret 0
 end
 
 fn tc_do_sign to int
  dsd = new uchar 32 0
- cert = new uchar 168 0
+ cert = new uchar 200 0
  chal = new uchar 32 0
  terms = new uchar 32 0
  u_h = new ulong 1 0
  u_r = new ulong 1 0
- ok1 = and tc_arg_hex 2 32 dsd tc_arg_hex 3 168 cert
+ ok1 = and tc_arg_hex 2 32 dsd tc_arg_hex 3 200 cert
  ok2 = and tc_arg_hex 4 32 chal tc_arg_hex 5 32 terms
  ok3 = and tc_arg_u64 6 u_h tc_arg_u64 7 u_r
  if not and ok1 and ok2 ok3

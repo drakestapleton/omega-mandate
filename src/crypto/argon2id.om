@@ -8,7 +8,10 @@ note mapnew/mapread/mapwrite/mapdrop (zero 16 MiB static cap; supports >= 64 MiB
 note Includes explicit zeroization + cpufence barriers, constant-time byte equality, and
 note process core-dump hardening (prlimit RLIMIT_CORE=0 + /proc/self/coredump_filter=0).
 note Note: pinned omc (6c562dd1) does not expose raw mlock/madvise syscalls; zeroize + cpufence +
-note immediate mapdrop (munmap) + RLIMIT_CORE=0 provide the full pinned-OM-2 memory hygiene boundary.
+note immediate mapdrop (munmap) + RLIMIT_CORE=0 provide the pinned-OM-2 memory hygiene boundary.
+note For real kernel mlock(228) + madvise(233, MADV_DONTDUMP=16) + munlock(229) on mapnew handles,
+note see tests/crypto/omc_mlock_6c562dd1.patch (handle-checked maplock/mapunlk Pure-OM-2 compiler
+note extension) and tests/crypto/test_mlock_linux.om (proves VmLck 0 -> >=64kB -> >=65536kB -> 0).
 note
 note Library unit: no om2 header, no main, no mutable globals. Prefixes: b2b*, a2*.
 note
@@ -32,6 +35,8 @@ const A2_RC_MMAP_FAIL ulong 3
 
 text a2_coredump_path "/proc/self/coredump_filter"
 text a2_coredump_zero "0\n"
+text a2_status_path "/proc/self/status"
+text a2_vmlck_key "VmLck:"
 
 note ---- Explicit Zeroization, Constant-Time Equality & Process Hardening ----
 
@@ -55,6 +60,71 @@ fn a2_ct_eq a view uchar * b view uchar * n ulong to bool
     diff = or diff xor ulong get a i ulong get b i
   end
   ret eq diff 0
+end
+
+fn a2_match_vmlck buf view uchar 8192 off ulong to bool
+ for k ulong 6
+  if ne get buf add off k get a2_vmlck_key k
+   ret false
+  end
+ end
+ ret true
+end
+
+fn a2_parse_num buf view uchar 8192 off ulong n ulong to long
+ p = off
+ while and lt p n or eq get buf p 32 eq get buf p 9 bound 64
+  p = add p 1
+ end
+ v = ulong 0
+ dig = ulong 0
+ while and lt p n and ge get buf p 48 le get buf p 57 bound 32
+  v = add mul v 10 ulong sub get buf p 48
+  dig = add dig 1
+  p = add p 1
+ end
+ if gt dig 0
+  ret long v
+ end
+ ret -1
+end
+
+note Parse decimal KiB value from /proc/self/status "VmLck:" line. Returns >=0 KiB, or -1 on error.
+fn a2_parse_vmlck buf view uchar 8192 n ulong to long
+ if lt n 8
+  ret -1
+ end
+ lim = sub n 6
+ for i ulong lim bound 8192
+  if a2_match_vmlck buf i
+   ret a2_parse_num buf add i 6 n
+  end
+ end
+ ret -1
+end
+
+fn a2_read_vmlck_kib to long
+ fd = fopen a2_status_path 0 len a2_status_path 0 0
+ if lt fd 0
+  ret -1
+ end
+ buf = new uchar 8192 0
+ got = ulong 0
+ while lt got 8192 bound 128
+  k = read int fd buf got sub 8192 got
+  if eq k -4
+   continue
+  end
+  if le k 0
+   break
+  end
+  got = add got ulong k
+ end
+ cl = fclose int fd
+ if or lt cl 0 eq got 0
+  ret -1
+ end
+ ret a2_parse_vmlck buf got
 end
 
 note Disable core dumps via prlimit(0, RLIMIT_CORE=4, {0,0}) and /proc/self/coredump_filter=0.

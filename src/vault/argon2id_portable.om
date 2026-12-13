@@ -5,6 +5,10 @@ note
 note src/vault/argon2id_portable.om: Portable Pure Seeded OM-2 RFC 9106 Argon2id (y=2) supporting
 note 64 MiB (m=65536 KiB) on BOTH Linux AArch64 AND macOS ARM64 (target a64macos) using a
 note zero-copy 64 MiB BSS matrix (8,388,608 ulong words) with full explicit zeroization + cpufence.
+note Memory locking boundary: pinned omc (6c562dd1) does not expose mlock/madvise in portable
+note a64macos/Linux mode; live kernel non-swappable mlock is engineered and verified via
+note tests/crypto/omc_mlock_6c562dd1.patch (Linux maplock/mapunlk: SYS_mlock=228 + MADV_DONTDUMP=16
+note + SYS_munlock=229) and tests/crypto/test_mlock_macos.om (macOS ng libSystem mlock/munlock).
 note Library unit: no om2 header, no main. Prefixes: b2b*, a2*.
 
 const A2_TYPE_ID ulong 2

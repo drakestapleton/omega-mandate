@@ -1,7 +1,7 @@
 note Omega Mandate Gate B (M08): Pure-OM-2 TCP/Ed25519 Live Independent Provider Daemon.
 note Holds its own Ed25519 keypair, owner root pubkey, and separate append-only ledger.
-note Issues fresh quote-bound OMPC01 (144 B) challenges, verifies droid OMDI01 + OMDC01
-note and exact 7-field quote terms (refusing ANY substitution including reduced price!),
+note Issues fresh quote-bound OMPC01 (144 B) challenges, verifies droid OMDI01 V2 (200 B) + OMDC01
+note plus exact attested weights_sha256 and exact 7-field quote terms (refusing ANY substitution!),
 note commits at-most-once per occurrence, answers STATUS queries, returns signed
 note OMRCPT01 (160 B) receipts, and enforces revocation epoch updates.
 note CLI: mandate-provider <bind_ipv4> <port> <ledger_file> <prov_seed64> <owner_pub64>
@@ -323,7 +323,7 @@ fn lp_handle_chal cfd int line view uchar 2048 starts view ulong 16 lens view ul
   sl = lp_alloc_pend
  end
  if ge sl 32
-  w2 = gb_write_all cfd lp_err_line 4
+  w = gb_write_all cfd lp_err_line 4
   ret
  end
  nonce = add get lp_nonce_ctr 0 1
@@ -331,7 +331,7 @@ fn lp_handle_chal cfd int line view uchar 2048 starts view ulong 16 lens view ul
  put fields 4 nonce
  r = random chal 0 32 0
  if ne r 32
-  w3 = gb_write_all cfd lp_err_line 4
+  w = gb_write_all cfd lp_err_line 4
   ret
  end
  lp_hash_terms occ fields terms
@@ -339,8 +339,8 @@ fn lp_handle_chal cfd int line view uchar 2048 starts view ulong 16 lens view ul
  lp_send_hex cfd rec 144
 end
 
-fn lp_parse_commit line view uchar 2048 starts view ulong 16 lens view ulong 16 cert edit uchar 168 resp edit uchar 152 vals edit ulong 8 to bool
- if not and eq get lens 1 336 gb_hex_dec line get starts 1 168 cert
+fn lp_parse_commit line view uchar 2048 starts view ulong 16 lens view ulong 16 cert edit uchar 200 resp edit uchar 152 vals edit ulong 8 to bool
+ if not and eq get lens 1 400 gb_hex_dec line get starts 1 200 cert
   ret false
  end
  if not and eq get lens 2 304 gb_hex_dec line get starts 2 152 resp
@@ -390,7 +390,7 @@ fn lp_check_pend pidx ulong nonce ulong terms view uchar 32 pchal edit uchar 32 
  ret LP_OK
 end
 
-fn lp_verify_droid cert view uchar 168 resp view uchar 152 pchal view uchar 32 terms view uchar 32 vals view ulong 8 to ulong
+fn lp_verify_droid cert view uchar 200 resp view uchar 152 ctx view uchar 96 vals view ulong 8 to ulong
  opub = new uchar 32 0
  for j ulong 32
   put opub j get lp_owner_pub j
@@ -402,7 +402,7 @@ fn lp_verify_droid cert view uchar 168 resp view uchar 152 pchal view uchar 32 t
  note Always enforce server wall-clock time (never trust client-supplied now_s!).
  put pol 3 gb_now_sec
  put pol 4 get lp_rev_epoch 0
- ret id_verify_chal cert resp opub pchal terms pol
+ ret id_verify_chal cert resp opub ctx pol
 end
 
 fn lp_append_ledger pidx ulong occ view uchar 16 terms view uchar 32 dpub view uchar 32 rcpt edit uchar 160 to void
@@ -427,60 +427,83 @@ fn lp_append_ledger pidx ulong occ view uchar 16 terms view uchar 32 dpub view u
  lp_pend_put add mul pidx 96 88 0
 end
 
-fn lp_commit_core cert view uchar 168 resp view uchar 152 occ view uchar 16 vals view ulong 8 rcpt edit uchar 160 to void
+fn lp_terms_and_dpub cert view uchar 200 occ view uchar 16 vals view ulong 8 terms edit uchar 32 dpub edit uchar 32 to void
  fields = new ulong 6 0
  for k ulong 6
   put fields k get vals k
  end
- terms = new uchar 32 0
  lp_hash_terms occ fields terms
- dpub = new uchar 32 0
  for j ulong 32
   put dpub j get cert add 8 j
  end
- lidx = lp_find_ledger occ
- if lt lidx 32
-  if lp_ledger_replay lidx terms rcpt
-   ret
-  end
-  lp_pack_rcpt LP_ERR_CONFLICT get lp_seq 0 occ terms dpub rcpt
-  ret
+end
+
+fn lp_verify_pend pidx ulong cert view uchar 200 resp view uchar 152 ctx edit uchar 96 vals view ulong 8 to ulong
+ pchal = new uchar 32 0
+ terms = new uchar 32 0
+ for i ulong 32
+  put terms i get ctx add 32 i
  end
+ prc = lp_check_pend pidx get vals 4 terms pchal
+ if ne prc LP_OK
+  ret prc
+ end
+ for i ulong 32
+  put ctx i get pchal i
+ end
+ ret lp_verify_droid cert resp ctx vals
+end
+
+fn lp_commit_pend cert view uchar 200 resp view uchar 152 occ view uchar 16 weights view uchar 32 vals view ulong 8 rcpt edit uchar 160 to void
+ terms = new uchar 32 0
+ dpub = new uchar 32 0
+ lp_terms_and_dpub cert occ vals terms dpub
  pidx = lp_find_pend occ
  if ge pidx 32
   lp_pack_rcpt LP_ERR_ABSENT get lp_seq 0 occ terms dpub rcpt
   ret
  end
- pchal = new uchar 32 0
- prc = lp_check_pend pidx get vals 4 terms pchal
- if ne prc LP_OK
+ ctx = new uchar 96 0
+ id_pack_ctx dpub terms weights ctx
+ prc = lp_verify_pend pidx cert resp ctx vals
+ if ne prc ID_OK
   lp_pack_rcpt prc get lp_seq 0 occ terms dpub rcpt
-  ret
- end
- irc = lp_verify_droid cert resp pchal terms vals
- if ne irc ID_OK
-  lp_pack_rcpt irc get lp_seq 0 occ terms dpub rcpt
   ret
  end
  lp_append_ledger pidx occ terms dpub rcpt
 end
 
-note COMMIT <cert336> <resp304> <occ32> <payee> <action> <currency> <amount> <nonce> <role> <host_id> <now_s>
+fn lp_commit_core cert view uchar 200 resp view uchar 152 occ view uchar 16 weights view uchar 32 vals view ulong 8 rcpt edit uchar 160 to void
+ lidx = lp_find_ledger occ
+ if ge lidx 32
+  lp_commit_pend cert resp occ weights vals rcpt
+  ret
+ end
+ terms = new uchar 32 0
+ dpub = new uchar 32 0
+ lp_terms_and_dpub cert occ vals terms dpub
+ if lp_ledger_replay lidx terms rcpt
+  ret
+ end
+ lp_pack_rcpt LP_ERR_CONFLICT get lp_seq 0 occ terms dpub rcpt
+end
+
+note COMMIT <cert400> <resp304> <occ32> <payee> <action> <currency> <amount> <nonce> <role> <host_id> <now_s> <weights64>
 fn lp_handle_commit cfd int line view uchar 2048 starts view ulong 16 lens view ulong 16 to void
- cert = new uchar 168 0
+ cert = new uchar 200 0
  resp = new uchar 152 0
  occ = new uchar 16 0
+ weights = new uchar 32 0
  vals = new ulong 8 0
  rcpt = new uchar 160 0
- if not and eq get lens 3 32 gb_hex_dec line get starts 3 16 occ
+ ok = and eq get lens 3 32 gb_hex_dec line get starts 3 16 occ
+ ok = and ok and eq get lens 12 64 gb_hex_dec line get starts 12 32 weights
+ ok = and ok lp_parse_commit line starts lens cert resp vals
+ if not ok
   w = gb_write_all cfd lp_err_line 4
   ret
  end
- if not lp_parse_commit line starts lens cert resp vals
-  w = gb_write_all cfd lp_err_line 4
-  ret
- end
- lp_commit_core cert resp occ vals rcpt
+ lp_commit_core cert resp occ weights vals rcpt
  lp_send_hex cfd rcpt 160
 end
 
@@ -561,30 +584,8 @@ fn lp_handle_revoke cfd int line view uchar 2048 starts view ulong 16 lens view 
  w0 = gb_write_all cfd lp_ok_line 3
 end
 
-fn lp_init_args cfg edit ulong 2 to bool
- if lt argcnt 6
-  ret false
- end
- b = new uchar 256 0
- u0 = new ulong 1 0
- n1 = argread 1 b 0 64
- if or le n1 0 not gb_parse_ipv4 b ulong n1 u0
-  ret false
- end
- put cfg 0 get u0 0
- n2 = argread 2 b 0 32
- if or le n2 0 not gb_parse_u64 b 0 ulong n2 u0
-  ret false
- end
- put cfg 1 get u0 0
- n3 = argread 3 b 0 256
- if le n3 0
-  ret false
- end
- put lp_plen 0 ulong n3
- for i ulong ulong n3 bound 256
-  put lp_path i get b i
- end
+fn lp_init_keys to bool
+ b = new uchar 128 0
  n4 = argread 4 b 0 128
  if ne n4 64
   ret false
@@ -603,14 +604,40 @@ fn lp_init_args cfg edit ulong 2 to bool
  if ne n5 64
   ret false
  end
- op = new uchar 32 0
- if not gb_hex_dec b 0 32 op
+ if not gb_hex_dec b 0 32 pk
   ret false
  end
  for i ulong 32
-  put lp_owner_pub i get op i
+  put lp_owner_pub i get pk i
  end
  ret true
+end
+
+fn lp_init_args cfg edit ulong 2 to bool
+ if lt argcnt 6
+  ret false
+ end
+ b = new uchar 256 0
+ u0 = new ulong 1 0
+ n1 = argread 1 b 0 64
+ if or le n1 0 not gb_parse_ipv4 b ulong n1 u0
+  ret false
+ end
+ put cfg 0 get u0 0
+ n1 = argread 2 b 0 32
+ if or le n1 0 not gb_parse_u64 b 0 ulong n1 u0
+  ret false
+ end
+ put cfg 1 get u0 0
+ n1 = argread 3 b 0 256
+ if le n1 0
+  ret false
+ end
+ put lp_plen 0 ulong n1
+ for i ulong ulong n1 bound 256
+  put lp_path i get b i
+ end
+ ret lp_init_keys
 end
 
 fn lp_dispatch cfd int line view uchar 2048 n ulong to bool
@@ -621,7 +648,7 @@ fn lp_dispatch cfd int line view uchar 2048 n ulong to bool
   lp_handle_chal cfd line starts lens
   ret true
  end
- if and ge nt 12 gb_tok_eq line get starts 0 get lens 0 lp_cmd_com
+ if and ge nt 13 gb_tok_eq line get starts 0 get lens 0 lp_cmd_com
   lp_handle_commit cfd line starts lens
   ret true
  end

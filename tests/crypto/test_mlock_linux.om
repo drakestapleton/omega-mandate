@@ -1,0 +1,205 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note tests/crypto/test_mlock_linux.om: Live DGX Spark Linux AArch64 Kernel Non-Swappable Memory Test.
+note Exercises Pure-OM-2 handle-checked maplock (SYS_mlock=228 + SYS_madvise=233 MADV_DONTDUMP=16)
+note and mapunlk (SYS_munlock=229) engineered in tests/crypto/omc_mlock_6c562dd1.patch (self-compiled
+note with pinned omc 6c562dd1; zero C, zero gcc, zero Python).
+note Proves live via /proc/self/status VmLck and /proc/self/smaps VmFlags (lo + dd):
+note   1. VmLck == 0 kB before locking
+note   2. maplock on 64 KiB key/work buffer -> rc == 0, VmLck >= 64 kB, smaps has BOTH lo & dd
+note   3. maplock on 64 MiB Argon2id vault buffer -> rc == 0, VmLck >= 65536 kB
+note   4. wipe + cpufence + mapunlk + mapdrop -> rc == 0, VmLck == 0 kB
+
+text ml_p_smaps "/proc/self/smaps"
+text ml_t_vmf "VmFlags:"
+text ml_pass "PASS mlock-linux (kernel SYS_mlock=228 + MADV_DONTDUMP=16 + SYS_munlock=229: VmLck 0 -> >=64kB -> >=65536kB -> 0, smaps lo+dd=1)\n"
+text ml_fail "FAIL mlock-linux step="
+
+fn ml_fail_step s ulong to void
+ d = new uchar 2 0
+ put d 0 uchar add 48 rem s 10
+ put d 1 10
+ w1 = write 1 ml_fail 0 len ml_fail
+ w2 = write 1 d 0 2
+ if or lt w1 0 lt w2 0
+  exit 2
+ end
+ exit 1
+end
+
+fn ml_match_flag buf view uchar 16384 p ulong a uchar b uchar to bool
+ if ne get buf p 32
+  ret false
+ end
+ if ne get buf add p 1 a
+  ret false
+ end
+ ret eq get buf add p 2 b
+end
+
+note Scan one line [ls..ls+ln) in buf for "VmFlags:" containing both " lo" and " dd".
+fn ml_line_has_lo_dd buf view uchar 16384 ls ulong ln ulong to bool
+ if lt ln 14
+  ret false
+ end
+ for k ulong 8
+  if ne get buf add ls k get ml_t_vmf k
+   ret false
+  end
+ end
+ has_lo = false
+ has_dd = false
+ lim = sub ln 2
+ for i ulong lim bound 512
+  if ml_match_flag buf add ls i 108 111
+   has_lo = true
+  end
+  if ml_match_flag buf add ls i 100 100
+   has_dd = true
+  end
+ end
+ ret and has_lo has_dd
+end
+
+note Verify /proc/self/smaps contains a VMA with both lo (VM_LOCKED) and dd (VM_DONTDUMP).
+fn ml_check_smaps_lo_dd to bool
+ fd = fopen ml_p_smaps 0 len ml_p_smaps 0 0
+ if lt fd 0
+  ret false
+ end
+ buf = new uchar 16384 0
+ found = false
+ for blk ulong 128
+  n = read int fd buf 0 16384
+  if le n 0
+   break
+  end
+  ls = ulong 0
+  un = ulong n
+  for i ulong un bound 16384
+   if eq get buf i 10
+    if ml_line_has_lo_dd buf ls sub i ls
+     found = true
+    end
+    ls = add i 1
+   end
+  end
+  if found
+   break
+  end
+ end
+ cl = fclose int fd
+ if lt cl 0
+  ret false
+ end
+ ret found
+end
+
+fn ml_wipe_map mh long nbytes ulong to void
+ z = new uchar 4096 0
+ np = div nbytes 4096
+ for i ulong np bound 32768
+  w = mapwrite mh mul i 4096 z 0 4096
+  if ne w 4096
+   ml_fail_step 9
+  end
+ end
+ cpufence
+end
+
+fn ml_test_64k to void
+ mh_key = mapnew -1 0 65536 3 34
+ if lt mh_key 0
+  ml_fail_step 2
+ end
+ kb = new uchar 64 0
+ for i ulong 64
+  put kb i uchar add 65 i
+ end
+ if ne mapwrite mh_key 0 kb 0 64 64
+  ml_fail_step 2
+ end
+ if ne maplock mh_key 0
+  ml_fail_step 3
+ end
+ if lt a2_read_vmlck_kib 64
+  ml_fail_step 4
+ end
+ if not ml_check_smaps_lo_dd
+  ml_fail_step 5
+ end
+ a2_wipe_bytes kb 64
+ ml_wipe_map mh_key 65536
+ if ne mapunlk mh_key 0
+  ml_fail_step 8
+ end
+ if ne mapdrop mh_key 0
+  ml_fail_step 8
+ end
+end
+
+fn ml_test_64m_argon2id to void
+ prm = new ulong 8 0
+ inp = new uchar 65536 0
+ st = new ulong 16 0
+ dst = new uchar 1024 0
+ put prm 0 3
+ put prm 1 65536
+ put prm 2 1
+ put prm 3 32
+ put prm 4 16
+ put prm 5 16
+ for i ulong 16
+  put inp i uchar add 65 i
+  put inp add 16 i uchar add 97 i
+ end
+ if ne a2setup A2_TYPE_ID prm st A2_RC_OK
+  ml_fail_step 6
+ end
+ mp = get st 1
+ mh = mapnew -1 0 mul mp 1024 3 34
+ if lt mh 0
+  ml_fail_step 6
+ end
+ if ne maplock mh 0
+  ml_fail_step 6
+ end
+ if lt a2_read_vmlck_kib 65536
+  ml_fail_step 7
+ end
+ a2init_map mh st prm inp
+ a2fill_map mh st
+ a2fin_map mh st dst
+ a2wipe_map mh mp
+ if ne mapunlk mh 0
+  ml_fail_step 8
+ end
+ if ne mapdrop mh 0
+  ml_fail_step 8
+ end
+ a2_wipe_bytes inp 32
+ a2_wipe_bytes dst 1024
+end
+
+fn main to int
+ if lt a2_harden_process 0
+  ml_fail_step 0
+ end
+ if ne a2_read_vmlck_kib 0
+  ml_fail_step 1
+ end
+ ml_test_64k
+ if ne a2_read_vmlck_kib 0
+  ml_fail_step 9
+ end
+ ml_test_64m_argon2id
+ if ne a2_read_vmlck_kib 0
+  ml_fail_step 9
+ end
+ w = write 1 ml_pass 0 len ml_pass
+ if lt w 0
+  ret 2
+ end
+ ret 0
+end
