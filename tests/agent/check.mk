@@ -56,7 +56,7 @@ check-agent-coverage: agents
 	    sed '/^fn js_hg /,$$d' "$$base.om" >"$$base.leading.om"; \
 	    { head -n 1 "$$base.om"; grep -E '^(text|const|global) ' "$$base.om"; sed -n '/^fn ag_amount /,$$p' "$$base.om"; } >"$$base.trailing.om"; \
 	    for side in leading trailing; do \
-	      omega-inspector scan "$$base.$$side.om" --strict --json >"$$base.$$side.scan"; \
+	      $(INSPECTOR) scan "$$base.$$side.om" --strict --json >"$$base.$$side.scan"; \
 	      test "$$(grep -c '^fn ' "$$base.$$side.om")" = "$$(jq -r .functions "$$base.$$side.scan")"; \
 	    done; \
 	    grep '^fn ' "$$base.om" | LC_ALL=C sort >"$$base.functions"; \
@@ -118,7 +118,7 @@ check-agent-native: agents $(OUT)/owner
 	  slot=0; for role in $(AG_NAMES); do \
 	    exe="$$bin/droid-$$role"; echo 'OMDJ01 1' | timeout 15 "$$exe" "$$lab" >"$$role.state"; \
 	    grep -Eq '^OMDR01 01 1 [0-9a-f]{64} 0{64}$$' "$$role.state"; \
-	    timeout 12 /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$$bin/next-job" -f "$$profile" "$$bin/next-job" <"$$role.state" >"$$role.job"; \
+	    timeout 12 $(call ISOLATE_EXEC,$$bin/next-job,$$profile) <"$$role.state" >"$$role.job"; \
 	    grep -Eq '^OMDJ01 2 [0-9a-f]{64}$$' "$$role.job"; \
 	    timeout 25 "$$exe" "$$lab" <"$$role.job" >"$$role.done"; \
 	    grep -Eq '^OMDR01 07 0 [0-9a-f]{64} [0-9a-f]{64}$$' "$$role.done"; \
@@ -129,16 +129,16 @@ check-agent-native: agents $(OUT)/owner
 	    test "$$(wc -c <send-00$$slot.job)" -eq 64; \
 	    tip=$$(ls omega*.tip | tail -1); \
 	    { printf 'OMRCPT01'; tail -c 32 plan0001.cfg; printf "%02x00000000000000" "$$slot" | xxd -r -p; xxd -p -c32 "$$tip" | tr -d '\n'; } >material; \
-	    test "$$(wc -c <material)" -eq 112; test "$$(shasum -a 256 material | cut -c1-64)" = "$$(cut -d' ' -f5 "$$role.done")"; \
+	    test "$$(wc -c <material)" -eq 112; test "$$($(SHA256) material | cut -c1-64)" = "$$(cut -d' ' -f5 "$$role.done")"; \
 	    timeout 20 "$$bin/exceptions" "$$lab" >pending; test ! -s pending; slot=$$((slot+1)); \
 	  done; \
-	  shasum -a 256 omega* send* plan0001.cfg >before; \
+	  $(SHA256) omega* send* plan0001.cfg >before; \
 	  for role in $(AG_NAMES); do \
 	    timeout 25 "$$bin/droid-$$role" <"$$role.job" >after; cmp "$$role.done" after; \
 	    timeout 25 "$$bin/mandate-$$role" <"$(abspath tests/agent/data/check.in)" >tool; \
 	    test "$$(jq -er .result.structuredContent.receipt tool)" = "$$(cut -d' ' -f5 "$$role.done")"; \
 	  done; \
-	  shasum -a 256 omega* send* plan0001.cfg >again; cmp before again; \
+	  $(SHA256) omega* send* plan0001.cfg >again; cmp before again; \
 	  echo 'OM1 status' | timeout 20 "$$bin/owner" >audit; grep -Fx 'revision 20' audit; \
 	  grep -Fx 'committed_cents 3900' audit; grep -Fx 'held_cents 0' audit; \
 	  test "$$(cut -d' ' -f5 *.done | sort -u | wc -l)" -eq 4; \
@@ -231,7 +231,7 @@ check-agent-exceptions: agents $(OUT)/owner
 	    test "$$(wc -l <row.1)" -eq 1; test ! -e omega006.txn; \
 	    jq -e '.decision==5 and .payee=="Cedar Domains" and .droid=="Scout" and .site=="orbit.example" and .total_including_tax_and_fees_cents==3500 and .automatic_limit_cents==3000 and .scope=="this_occurrence_only"' row.1 >/dev/null; \
 	    req=$$(jq -er .request row.1); printf 'OMDX01 1 %s\n' "$$req" >yes; printf 'OMDX01 2 %s\n' "$$req" >no; \
-	    { printf 'OMASK001'; tail -c 32 plan0001.cfg; cat omega005.tip; } >material; test "$$req" = "$$(shasum -a 256 material | cut -c1-64)"; \
+	    { printf 'OMASK001'; tail -c 32 plan0001.cfg; cat omega005.tip; } >material; test "$$req" = "$$($(SHA256) material | cut -c1-64)"; \
 	    if timeout 15 "$$bin/droid-scout" <yes >bad; then exit 1; else test "$$?" = 21; fi; \
 	    if printf 'OMDX01 1 %s\n' "$$(cut -d' ' -f3 scout)" | timeout 15 "$$bin/agent-reply"; then exit 1; else test "$$?" = 23; fi; \
 	    test ! -e omega006.txn; \
@@ -326,10 +326,10 @@ check-agent-loop: agents
 
 check-agent-proof: | $(OUT)
 	@! grep -nE '(^|[^A-Za-z0-9_])(axiom|sorry|admit|native_decide|unsafe|opaque)([^A-Za-z0-9_]|$$)' proofs/Agent.lean proofs/AgentReject.lean
-	@timeout 60 lean -DwarningAsError=true proofs/Agent.lean >"$(OUT)/Agent.lean.log"
+	@timeout 60 "$(LEAN)" -DwarningAsError=true proofs/Agent.lean >"$(OUT)/Agent.lean.log"
 	@test "$$(grep -c "^'Agent\\." "$(OUT)/Agent.lean.log")" = "$$(grep -c '^theorem ' proofs/Agent.lean)"
 	@! grep "^'Agent\\." "$(OUT)/Agent.lean.log" | grep -Ev '(does not depend on any axioms|depends on axioms: \[(propext|Quot.sound|Classical.choice)(, (propext|Quot.sound|Classical.choice))*\])$$'
-	@if timeout 60 lean -DwarningAsError=true proofs/AgentReject.lean >"$(OUT)/AgentReject.lean.log" 2>&1; then exit 1; else test "$$?" = 1; fi
+	@if timeout 60 "$(LEAN)" -DwarningAsError=true proofs/AgentReject.lean >"$(OUT)/AgentReject.lean.log" 2>&1; then exit 1; else test "$$?" = 1; fi
 	@test "$$(grep -c 'is false' "$(OUT)/AgentReject.lean.log")" = 3
 	@test "$$(grep -c 'error:' "$(OUT)/AgentReject.lean.log")" = 3
 	@echo "OK agent proof, axiom reports and three rejected false claims"
@@ -339,16 +339,15 @@ AG_DEFECTS := $(sort $(wildcard tests/agent/defects/*.patch))
 check-agents: check-agent-controls
 check-agent-controls: check-agent-units
 	@test "$(words $(AG_DEFECTS))" = 9
-	@cd "$(OUT)" && shasum -a 256 -c "$(abspath tests/agent/defects/base.sha256)"
+	@cd "$(OUT)" && $(SHA256) -c "$(abspath tests/agent/defects/base.sha256)"
 	@mkdir -p "$(OUT)/defects"
 	@set -eu; for change in $(AG_DEFECTS); do \
 	  name=$$(basename "$$change" .patch); unit=$$(printf '%s' "$$name" | cut -d- -f1); \
 	  alt="$(abspath $(OUT))/defects/$$name"; \
 	  patch -sf -o "$$alt.om.new" "$(OUT)/agent-$$unit.om" < "$$change"; mv "$$alt.om.new" "$$alt.om"; \
-	  omega-inspector scan "$$alt.om" --strict --json > "$$alt.scan"; \
+	  $(INSPECTOR) scan "$$alt.om" --strict --json > "$$alt.scan"; \
 	  test "$$(grep -c '^fn ' "$$alt.om")" = "$$(jq -r .functions "$$alt.scan")"; \
-	  { printf 'target a64macos\n'; cat "$$alt.om"; } | timeout 40 "$(OMC)" > "$$alt"; \
-	  chmod 700 "$$alt"; codesign --force --sign - "$$alt"; codesign --verify --strict "$$alt"; \
+	  $(call COMPILE_OM,$$alt.om,$$alt); \
 	  dir=$$(mktemp -d "$(abspath $(OUT))/omission.XXXXXXXX"); \
 	  if (cd "$$dir" && timeout 35 "$$alt") >"$$alt.txt"; then echo "survived $$name"; exit 1; else code=$$?; fi; \
 	  test "$$code" = 81; grep -Eq '^First failed assertion  [0-9]+$$' "$$alt.txt"; \

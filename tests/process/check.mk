@@ -57,7 +57,7 @@ check-oracle: check-sessions
 	    grep -q 'Signature Verification Failure' "$$2.modified"; \
 	    echo "OK $$2  verified original, rejected altered message"; \
 	  done; \
-	  shasum -a 256 *.msg *.sig *.der > "$$bin/oracle.sha256"
+	  $(SHA256) *.msg *.sig *.der > "$$bin/oracle.sha256"
 
 check-damage: check-sessions
 	@set -eu; bin="$(abspath $(OUT))"; lab=$$(cat "$$bin/sessions.dir"); \
@@ -79,12 +79,12 @@ check-damage: check-sessions
 	      short-tip) head -c 31 omega011.tip >short; mv short omega011.tip;; \
 	      orphan) cp omega011.txn omega015.txn; cp omega011.tip omega015.tip;; \
 	    esac; \
-	    shasum -a 256 omega* >before; \
+	    $(SHA256) omega* >before; \
 	    for line in 'OM1 status' 'OM1 resume 11 0 0 0' 'OM1 setup'; do \
 	      if echo "$$line" | timeout 15 "$$bin/owner" >result; then exit 1; else test "$$?" = 36; fi; \
 	      grep -Fxq 'denied 36' result; \
 	    done; \
-	    shasum -a 256 omega* >after; cmp before after; \
+	    $(SHA256) omega* >after; cmp before after; \
 	    echo "OK $$name   read, change and initialize refused   files unchanged"; \
 	  done
 

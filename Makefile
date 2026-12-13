@@ -1,10 +1,31 @@
 # Build orchestration only. The program, command decoding and fixture checks are Omega.
+HOST_OS := $(shell uname -s)
 OUT ?= build
-OMC ?= $(HOME)/.local/bin/omc
-MV ?= $(HOME)/workspace/omega-mv
 HARNESS ?= $(HOME)/workspace/omega-harness
 SEED_MAC := 31e72871859828e19493d7395b9c70ff52e6f318bf1a8739863536d1897e2a72
+SEED_LINUX := 34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3
 SEED_REV := 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8
+ifeq ($(HOST_OS),Linux)
+MV ?= $(if $(wildcard $(HOME)/omega-mv/.git),$(HOME)/omega-mv,$(HOME)/workspace/omega-mv)
+OMC ?= $(OUT)/omc-linux
+SHA256 := sha256sum
+INSPECTOR ?= $(if $(wildcard $(HOME)/.local/bin/omega-inspector),$(HOME)/.local/bin/omega-inspector,omega-inspector)
+LEAN ?= $(if $(wildcard $(HOME)/.elan/bin/lean),$(HOME)/.elan/bin/lean,lean)
+SEED_HASH := $(SEED_LINUX)
+OMC_DEP := $(if $(filter $(OUT)/omc-linux,$(OMC)),$(OUT)/omc-linux)
+COMPILE_OM = timeout 40 "$(OMC)" < "$(1)" > "$(2)" && chmod 700 "$(2)"
+ISOLATE_EXEC = bwrap --unshare-all --die-with-parent --clearenv --ro-bind "$(1)" /app --tmpfs /empty --remount-ro /empty --chdir /empty /app
+else
+MV ?= $(HOME)/workspace/omega-mv
+OMC ?= $(HOME)/.local/bin/omc
+SHA256 := shasum -a 256
+INSPECTOR ?= omega-inspector
+LEAN ?= lean
+SEED_HASH := $(SEED_MAC)
+OMC_DEP :=
+COMPILE_OM = { printf 'target a64macos\n'; cat "$(1)"; } | timeout 40 "$(OMC)" > "$(2)" && chmod 700 "$(2)" && codesign --force --sign - "$(2)" && codesign --verify --strict "$(2)"
+ISOLATE_EXEC = /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$(1)" -f "$(2)" "$(1)"
+endif
 CHECK_TEXT := baseline/src/check-text.om
 ASSERT := baseline/src/assert.om
 TERMS := src/schema.om baseline/src/action.om src/terms.om
@@ -26,11 +47,17 @@ include tests/agent/check.mk
 .PHONY: all check pins inspect
 all: $(addprefix $(OUT)/,$(PROGRAMS))
 
-pins:
+$(OUT)/omc-linux: | $(OUT)
+	@git -C "$(MV)" show "$(SEED_REV):seed/out/omc" > "$@.new"
+	@test "$$($(SHA256) "$@.new" | cut -d ' ' -f1)" = "$(SEED_LINUX)"
+	@chmod 700 "$@.new"
+	@mv "$@.new" "$@"
+
+pins: $(OMC_DEP)
 	@cmp PIN "$(HARNESS)/PIN"
-	@test "$$(shasum -a 256 "$(OMC)" | cut -d ' ' -f1)" = "$(SEED_MAC)"
-	@shasum -a 256 -c tests/frozen/baseline.sha256
-	@shasum -a 256 -c tests/frozen/omega-libraries.sha256
+	@test "$$($(SHA256) "$(OMC)" | cut -d ' ' -f1)" = "$(SEED_HASH)"
+	@$(SHA256) -c tests/frozen/baseline.sha256
+	@$(SHA256) -c tests/frozen/omega-libraries.sha256
 
 $(OUT):
 	@mkdir -p "$@"
@@ -61,11 +88,8 @@ $(addprefix $(OUT)/,$(addsuffix .om,$(PROGRAMS))): Makefile | $(OUT)
 	@mv "$@.new" "$@"
 
 $(addprefix $(OUT)/,$(PROGRAMS)): $(OUT)/%: $(OUT)/%.om | pins
-	@omega-inspector scan "$<" --strict --json > "$@.scan"
-	@{ printf 'target a64macos\n'; cat "$<"; } | timeout 40 "$(OMC)" > "$@.new"
-	@chmod 700 "$@.new"
-	@codesign --force --sign - "$@.new"
-	@codesign --verify --strict "$@.new"
+	@$(INSPECTOR) scan "$<" --strict --json > "$@.scan"
+	@$(call COMPILE_OM,$<,$@.new)
 	@mv "$@.new" "$@"
 
 check: $(addprefix $(OUT)/,$(CHECKS)) $(OUT)/examples $(OUT)/vectors
@@ -170,16 +194,16 @@ check-isolation: $(addprefix $(OUT)/,owner keeper scout ask-scout boundary)
 	  echo 'OM1 setup' | timeout 15 "$$bin/owner"; \
 	  echo 'OM1 allow 0 0 3000 0' | timeout 15 "$$bin/owner"; \
 	  echo 'sample' | timeout 15 "$$bin/keeper"; \
-	  if timeout 15 /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$$bin/boundary" -f "$$profile" "$$bin/boundary" >isolated; then exit 1; else test "$$?" = 20; fi; \
+	  if timeout 15 $(call ISOLATE_EXEC,$$bin/boundary,$$profile) >isolated; then exit 1; else test "$$?" = 20; fi; \
 	  grep -Fx 'four reads and one create unavailable' isolated; test ! -e probe-created; \
 	  timeout 15 "$$bin/boundary" >ordinary; \
 	  grep -Fx 'control saw all four fixtures and created one marker' ordinary; test -f probe-created; \
-	  echo 'ASK1 1 2400' | timeout 15 /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$$bin/ask-scout" -f "$$profile" "$$bin/ask-scout" >offer; \
+	  echo 'ASK1 1 2400' | timeout 15 $(call ISOLATE_EXEC,$$bin/ask-scout,$$profile) >offer; \
 	  printf 'OM1 propose 1 0 2400 0\n' >expected; cmp expected offer; \
 	  timeout 15 "$$bin/scout" <offer >decision; grep -Fx 'request recorded' decision; \
 	  if timeout 15 "$$bin/scout" <offer >repeat; then exit 1; else test "$$?" = 20; fi; \
 	  grep -Fx 'request refused' repeat; \
-	  if echo 'OM1 approve 2 0 2400 1' | timeout 15 /usr/bin/env -i /usr/bin/sandbox-exec -D "PROGRAM=$$bin/ask-scout" -f "$$profile" "$$bin/ask-scout" >rejected; then exit 1; else test "$$?" = 20; fi; \
+	  if echo 'OM1 approve 2 0 2400 1' | timeout 15 $(call ISOLATE_EXEC,$$bin/ask-scout,$$profile) >rejected; then exit 1; else test "$$?" = 20; fi; \
 	  test ! -s rejected; echo 'OM1 status' | timeout 15 "$$bin/owner" >state; \
 	  grep -Fx 'revision 2' state; grep -Fx 'held_cents 2400' state; grep -Fx 'committed_cents 0' state; \
 	  echo 'OK isolated proposal, read and write probes, duplicate and forged approval'
@@ -187,10 +211,10 @@ check-isolation: $(addprefix $(OUT)/,owner keeper scout ask-scout boundary)
 .PHONY: check-proof
 check-proof: | $(OUT)
 	@! grep -nE '(^|[^A-Za-z0-9_])(axiom|sorry|admit|native_decide|unsafe|opaque)([^A-Za-z0-9_]|$$)' proofs/Ledger.lean
-	@timeout 60 lean -DwarningAsError=true proofs/Ledger.lean > "$(OUT)/Ledger.lean.log"
+	@timeout 60 "$(LEAN)" -DwarningAsError=true proofs/Ledger.lean > "$(OUT)/Ledger.lean.log"
 	@test "$$(grep -c "^'Pilot\\." "$(OUT)/Ledger.lean.log")" = "$$(grep -c '^theorem ' proofs/Ledger.lean)"
 	@! grep "^'Pilot\\." "$(OUT)/Ledger.lean.log" | grep -Ev '(does not depend on any axioms|depends on axioms: \[(propext|Quot.sound|Classical.choice)(, (propext|Quot.sound|Classical.choice))*\])$$'
-	@if timeout 60 lean -DwarningAsError=true proofs/Reject.lean > "$(OUT)/Reject.lean.log" 2>&1; then exit 1; else test "$$?" = 1; fi
+	@if timeout 60 "$(LEAN)" -DwarningAsError=true proofs/Reject.lean > "$(OUT)/Reject.lean.log" 2>&1; then exit 1; else test "$$?" = 1; fi
 	@test "$$(grep -c 'is false' "$(OUT)/Reject.lean.log")" = 2
 	@test "$$(grep -c 'error:' "$(OUT)/Reject.lean.log")" = 2
 	@echo "OK proof, axiom reports and two rejected false claims"
@@ -199,16 +223,15 @@ CONTROL_FILES := $(sort $(wildcard tests/controls/*.patch))
 .PHONY: check-controls
 check-controls: check
 	@test "$(words $(CONTROL_FILES))" = 15
-	@cd "$(OUT)" && shasum -a 256 -c "$(abspath tests/controls/base.sha256)"
+	@cd "$(OUT)" && $(SHA256) -c "$(abspath tests/controls/base.sha256)"
 	@mkdir -p "$(OUT)/controls"
 	@set -eu; for change in $(CONTROL_FILES); do \
 	  name=$$(basename "$$change" .patch); unit=$$(printf '%s' "$$name" | cut -d- -f1); \
 	  mutant="$(abspath $(OUT))/controls/$$name"; \
 	  patch -sf -o "$$mutant.om.new" "$(OUT)/$$unit.om" < "$$change"; \
 	  mv "$$mutant.om.new" "$$mutant.om"; \
-	  omega-inspector scan "$$mutant.om" --strict --json > "$$mutant.scan"; \
-	  { printf 'target a64macos\n'; cat "$$mutant.om"; } | timeout 40 "$(OMC)" > "$$mutant"; \
-	  chmod 700 "$$mutant"; codesign --force --sign - "$$mutant"; codesign --verify --strict "$$mutant"; \
+	  $(INSPECTOR) scan "$$mutant.om" --strict --json > "$$mutant.scan"; \
+	  $(call COMPILE_OM,$$mutant.om,$$mutant); \
 	  dir=$$(mktemp -d "$(abspath $(OUT))/defect.XXXXXXXX"); \
 	  if (cd "$$dir" && timeout 35 "$$mutant") > "$$mutant.txt"; then echo "survived $$name"; exit 1; else code=$$?; fi; \
 	  test "$$code" = 81; grep -Eq '^First failed assertion  [0-9]+$$' "$$mutant.txt"; \
@@ -274,6 +297,42 @@ check-coverage: $(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE)))
 	  fi; \
 	done
 
-.PHONY: verify
+.PHONY: check-restart-linux verify-linux verify
+check-restart-linux: $(addprefix $(OUT)/,owner scout broker provider audit)
+	@set -eu; dir=$$(mktemp -d "$(abspath $(OUT))/restart-linux.XXXXXXXX"); bin="$(abspath $(OUT))"; \
+	  cd "$$dir"; mkdir original; \
+	  (cd original && echo 'OM1 setup' | timeout 15 "$$bin/owner" >/dev/null && \
+	    echo 'OM1 allow 0 0 3000 0' | timeout 15 "$$bin/owner" >/dev/null && \
+	    echo 'OM1 propose 1 0 2400 0' | timeout 15 "$$bin/scout" >/dev/null); \
+	  (cd original && timeout 10 "$$bin/audit" </dev/null) >prior; \
+	  test "$$(wc -c <prior)" -eq 73; \
+	  for copy in healthy tail fork missing corrupt; do cp -R original "$$copy"; done; \
+	  (cd healthy && echo 'OM1 accept 2 0 2400 0' | timeout 15 "$$bin/provider" >/dev/null && \
+	    echo 'OM1 lost 3 0 2400 0' | timeout 15 "$$bin/broker" >/dev/null && \
+	    echo 'OM1 status' | timeout 15 "$$bin/owner" >held && \
+	    grep -Fxq 'held_cents 2400' held && grep -Fxq 'committed_cents 0' held && \
+	    echo 'OM1 pause 4 0 0 0' | timeout 15 "$$bin/owner" >/dev/null && \
+	    echo 'OM1 observe 5 0 2400 0' | timeout 15 "$$bin/broker" >/dev/null && \
+	    echo 'OM1 status' | timeout 15 "$$bin/owner" >resolved && \
+	    grep -Fxq 'held_cents 0' resolved && grep -Fxq 'committed_cents 2400' resolved && \
+	    timeout 10 "$$bin/audit" <../prior >ok && grep -Fxq 'verified recorded revision' ok); \
+	  mv tail/omega002.txn tail/removed.txn; mv tail/omega002.tip tail/removed.tip; \
+	  mv fork/omega002.txn fork/removed.txn; mv fork/omega002.tip fork/removed.tip; \
+	  (cd fork && echo 'OM1 propose 1 0 1500 0' | timeout 15 "$$bin/scout" >/dev/null); \
+	  for copy in tail fork; do \
+	    if (cd "$$copy" && timeout 10 "$$bin/audit" <../prior) >mismatch; then exit 1; else test "$$?" = 30; fi; \
+	    echo "$$copy refused  exit 30"; \
+	  done; \
+	  mv missing/omega001.tip missing/removed.tip; \
+	  printf 'X' >>corrupt/omega002.txn; \
+	  for copy in missing corrupt; do \
+	    if (cd "$$copy" && timeout 10 "$$bin/audit" <../prior) >bad; then exit 1; else test "$$?" = 36; fi; \
+	    echo "$$copy refused  exit 36"; \
+	  done; \
+	  echo "OK Linux portable restart, reply-loss, pause reconciliation and external witness rollback/fork checks"
+
+verify-linux: all check check-controls check-proof check-isolation check-restart-linux check-races check-damage check-oracle check-agents
+	@echo "OK private pilot portable Linux suite (macOS AppKit/Cocoa targets remain macOS-only)"
+
 verify: all check-native check-controls check-proof check-isolation check-restart check-races check-damage check-oracle check-agents
 	@echo "OK private pilot suite"
