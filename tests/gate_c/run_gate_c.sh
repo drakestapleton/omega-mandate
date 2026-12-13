@@ -5,7 +5,7 @@
 # Gate C Live Dual-Host Drill (M10 Encrypted Local Vault & Native Sign-In +
 # M11 Second-Device Recovery, Lost-Device Revocation & Hold Preservation):
 #   Device 1 = Mac (macOS arm64, target a64macos + codesign)
-#   Device 2 = Spark (Linux aarch64, pinned omc-linux 34d611ca...)
+#   Device 2 = Spark (Linux aarch64, pinned omc-linux 6ac2b1e7...)
 #   ZERO personal data, ZERO real vaults, ZERO droids running.
 
 set -euo pipefail
@@ -14,7 +14,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$ROOT"
 
 OMC="${OMC:-$ROOT/build/linux-recheck/omc-linux}"
-PIN_SHA="34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3"
+PIN_SHA="6ac2b1e7bd9b37f8800a0199960f9cb8170707d9fc58f51f3f00125a2d070173"
 INSP="${INSPECTOR:-$HOME/.local/bin/omega-inspector}"
 MAC_HOST="${MAC_HOST:-mac}"
 

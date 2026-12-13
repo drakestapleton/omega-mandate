@@ -3,8 +3,8 @@ note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note
 note tests/crypto/test_mlock_linux.om: Live DGX Spark Linux AArch64 Kernel Non-Swappable Memory Test.
 note Exercises Pure-OM-2 handle-checked maplock (SYS_mlock=228 + SYS_madvise=233 MADV_DONTDUMP=16)
-note and mapunlk (SYS_munlock=229) engineered in tests/crypto/omc_mlock_6c562dd1.patch (self-compiled
-note with pinned omc 6c562dd1; zero C, zero gcc, zero Python).
+note and mapunlk (SYS_munlock=229) engineered in tests/crypto/omc_mlock_67a26bb1.patch (self-compiled
+note with pinned omc 67a26bb1b / 6ac2b1e7; zero C, zero gcc, zero Python).
 note Proves live via /proc/self/status VmLck and /proc/self/smaps VmFlags (lo + dd):
 note   1. VmLck == 0 kB before locking
 note   2. maplock on 64 KiB key/work buffer -> rc == 0, VmLck >= 64 kB, smaps has BOTH lo & dd

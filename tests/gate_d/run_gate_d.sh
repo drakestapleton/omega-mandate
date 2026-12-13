@@ -27,7 +27,7 @@ done
 
 # Pin exact Spark omc-linux SHA-256
 OMC_SHA="$(sha256sum "$OMC_LINUX" | awk '{print $1}')"
-[ "$OMC_SHA" = "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3" ] || {
+[ "$OMC_SHA" = "6ac2b1e7bd9b37f8800a0199960f9cb8170707d9fc58f51f3f00125a2d070173" ] || {
   echo "FAIL: unexpected Spark omc-linux SHA-256: $OMC_SHA" >&2; exit 1;
 }
 

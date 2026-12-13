@@ -9,9 +9,10 @@ omega-droids 1e8238ce80a946fba4784942311d3770e72a240b
 59cb9c3dfdcd9193bc4a272deda4fcd256a0d7693f3bcb58bc4e30ed78faab2b  seed/authority/action.om
 501c3c8a760724ae56d836dbbe650205b55a4b9371d18609caccdb0c312cc981  seed/authority/delegate.om
 68c7073007ff9225bda89051f307fa1d844d79c2225869ffeec33b081343a308  seed/authority/reserve.om
-omega-mv 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8
-omc-sha256 34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3
-Mac compiler
+Active Linux (Spark) compiler pin (synced 2026-12-13)
+omega-mv 67a26bb1be47f8f3af0eb03d22da56092f8408cf
+omc-sha256 6ac2b1e7bd9b37f8800a0199960f9cb8170707d9fc58f51f3f00125a2d070173
+Mac compiler (retained Mac host PIN; mac/ng.units 5-unit manifest from NG_REV 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8)
 ProductName:		macOS
 ProductVersion:		26.6.2
 BuildVersion:		25G83
@@ -27,7 +28,7 @@ a6db0d0863f0c96453a98b15ecfcc1dd5539d695d8ae41c3a9e9d314ccc03d4d  build/desktop.
 59cb9c3dfdcd9193bc4a272deda4fcd256a0d7693f3bcb58bc4e30ed78faab2b  src/action.om
 6d5bc2ae7374b3ec9f0fe1b3fd9996af8c761973af0f106f5ad5d7e7aadd8f1f  src/delegate.om
 68c7073007ff9225bda89051f307fa1d844d79c2225869ffeec33b081343a308  src/reserve.om
-Mac harness pin used in this build
+Prior Mac/Linux unified harness pin (historical Mac NG_REV baseline)
 omega-mv 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8
 omc-sha256 34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3
 Native compiler and source manifest

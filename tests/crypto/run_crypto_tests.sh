@@ -4,7 +4,7 @@
 #
 # Self-contained verification gate for Pure-OM-2 Crypto, Custody & Vault Primitives
 # (M10, M11, M14, M15):
-#   1. Verifies pinned Linux omc SHA-256 (6c562dd1: 34d611ca...)
+#   1. Verifies pinned Linux omc SHA-256 (67a26bb1b: 6ac2b1e7...)
 #   2. Runs omega-inspector scan --strict --json on all 8 library .om files + 5 assembled tests
 #   3. Compiles and runs all 5 Pure-OM-2 test binaries (Argon2id >=64 MiB, PBKDF2, Shamir,
 #      SHA-1 + HOTP/TOTP, WebAuthn/FIDO2 Passkey)
@@ -18,7 +18,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$ROOT"
 
 OMC="${OMC:-$ROOT/build/linux-recheck/omc-linux}"
-PIN_SHA="34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3"
+PIN_SHA="6ac2b1e7bd9b37f8800a0199960f9cb8170707d9fc58f51f3f00125a2d070173"
 INSP="${INSPECTOR:-$HOME/.local/bin/omega-inspector}"
 LEAN="${LEAN:-$HOME/.elan/bin/lean}"
 
@@ -148,8 +148,8 @@ MV_REPO="${MV:-$HOME/omega-mv}"
 if [ ! -d "$MV_REPO/.git" ] && [ -d "$HOME/workspace/omega-mv/.git" ]; then
   MV_REPO="$HOME/workspace/omega-mv"
 fi
-git -C "$MV_REPO" show 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8:seed/omc/omc.om > "$WORK/omc.om"
-patch -s "$WORK/omc.om" < tests/crypto/omc_mlock_6c562dd1.patch
+git -C "$MV_REPO" show 67a26bb1be47f8f3af0eb03d22da56092f8408cf:seed/omc/omc.om > "$WORK/omc.om"
+patch -s "$WORK/omc.om" < tests/crypto/omc_mlock_67a26bb1.patch
 timeout 60 "$OMC" < "$WORK/omc.om" > "$WORK/omc-mlock"
 chmod 700 "$WORK/omc-mlock"
 {

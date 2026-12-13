@@ -8,14 +8,14 @@ OUT="${1:-build/gate-a}"
 ROOT="$(pwd)"
 OMC="${OMC:-$ROOT/build/linux-recheck/omc-linux}"
 INSP="${INSPECTOR:-$HOME/.local/bin/omega-inspector}"
-PIN_LINUX_SHA="34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3"
+PIN_LINUX_SHA="6ac2b1e7bd9b37f8800a0199960f9cb8170707d9fc58f51f3f00125a2d070173"
 
 mkdir -p "$OUT"
 BIN="$(cd "$OUT" && pwd)"
 
 if [ "$(uname -s)" = "Linux" ]; then
   if [ ! -x "$OMC" ]; then
-    git -C "$HOME/omega-mv" show 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8:seed/out/omc > "$BIN/omc-linux"
+    git -C "$HOME/omega-mv" show 67a26bb1be47f8f3af0eb03d22da56092f8408cf:seed/out/omc > "$BIN/omc-linux"
     chmod 700 "$BIN/omc-linux"
     OMC="$BIN/omc-linux"
   fi

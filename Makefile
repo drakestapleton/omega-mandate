@@ -3,8 +3,11 @@ HOST_OS := $(shell uname -s)
 OUT ?= build
 HARNESS ?= $(HOME)/workspace/omega-harness
 SEED_MAC := 31e72871859828e19493d7395b9c70ff52e6f318bf1a8739863536d1897e2a72
-SEED_LINUX := 34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3
-SEED_REV := 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8
+SEED_LINUX := 6ac2b1e7bd9b37f8800a0199960f9cb8170707d9fc58f51f3f00125a2d070173
+SEED_REV := 67a26bb1be47f8f3af0eb03d22da56092f8408cf
+# Linux omc-linux tracks SEED_REV (67a26bb1b -> 6ac2b1e7); Mac arm64 host omc remains pinned at
+# SEED_MAC (31e72871) with the 5-unit mac/ng.units manifest from NG_REV (6c562dd1).
+NG_REV := 6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8
 ifeq ($(HOST_OS),Linux)
 MV ?= $(if $(wildcard $(HOME)/omega-mv/.git),$(HOME)/omega-mv,$(HOME)/workspace/omega-mv)
 OMC ?= $(OUT)/omc-linux
@@ -47,7 +50,7 @@ include tests/agent/check.mk
 .PHONY: all check pins inspect
 all: $(addprefix $(OUT)/,$(PROGRAMS))
 
-$(OUT)/omc-linux: | $(OUT)
+$(OUT)/omc-linux: PIN Makefile | $(OUT)
 	@git -C "$(MV)" show "$(SEED_REV):seed/out/omc" > "$@.new"
 	@test "$$($(SHA256) "$@.new" | cut -d ' ' -f1)" = "$(SEED_LINUX)"
 	@chmod 700 "$@.new"
@@ -115,10 +118,10 @@ BUNDLE = $(abspath $(OUT))/Omega Mandate Pilot.app
 
 .PHONY: pilot check-native verify-app
 $(OUT)/ng: mac/ng.units Makefile | pins $(OUT)
-	@git -C "$(MV)" show "$(SEED_REV):seed/ng/ng.units" > "$(OUT)/ng.units"
+	@git -C "$(MV)" show "$(NG_REV):seed/ng/ng.units" > "$(OUT)/ng.units"
 	@cmp "$<" "$(OUT)/ng.units"
 	@set -eu; { printf 'target a64macos\n'; while read -r digest part; do \
-	  git -C "$(MV)" show "$(SEED_REV):$$part" > "$(OUT)/compiler-part.om"; \
+	  git -C "$(MV)" show "$(NG_REV):$$part" > "$(OUT)/compiler-part.om"; \
 	  test "$$digest" = "$$(shasum -a 256 "$(OUT)/compiler-part.om" | cut -d ' ' -f1)"; \
 	  cat "$(OUT)/compiler-part.om"; done < "$<"; } > "$(OUT)/compiler.om"
 	@test "$$(shasum -a 256 "$(OUT)/compiler.om" | cut -d ' ' -f1)" = "$(NG_SRC)"
