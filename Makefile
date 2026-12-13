@@ -297,7 +297,7 @@ check-coverage: $(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE)))
 	  fi; \
 	done
 
-.PHONY: check-restart-linux check-gate-b check-gate-b-proof verify-linux verify
+.PHONY: check-restart-linux check-gate-b check-gate-b-proof check-all-proofs check-crypto check-gate-c check-gate-d check-gate-e check-gate-fg check-gate-a verify-linux verify-all verify
 GB_CRYPTO := vendor/halo/sha256.om vendor/halo/sha512.om vendor/halo/ed25519.om vendor/halo/ed_sign.om
 GB_PORTABLE := gate-b-unit mandate-mac-client
 GB_LINUX_ONLY := mandate-witness mandate-budget mandate-provider mandate-tcp-cli
@@ -379,8 +379,68 @@ check-restart-linux: $(addprefix $(OUT)/,owner scout broker provider audit)
 	  done; \
 	  echo "OK Linux portable restart, reply-loss, pause reconciliation and external witness rollback/fork checks"
 
+check-all-proofs: | $(OUT)
+	@set -eu; \
+	  for f in proofs/Ledger.lean proofs/Reject.lean proofs/Agent.lean proofs/AgentReject.lean \
+	    proofs/Distributed.lean proofs/DistributedReject.lean proofs/Recovery.lean proofs/RecoveryReject.lean \
+	    proofs/HaloMandate.lean proofs/HaloMandateReject.lean proofs/Household.lean proofs/HouseholdReject.lean; do \
+	    if sed 's/--.*//' "$$f" | grep -nE '(^|[^A-Za-z0-9_])(axiom|sorry|admit|native_decide|unsafe|opaque)([^A-Za-z0-9_]|$$)'; then \
+	      echo "FAIL: banned Lean token in $$f"; exit 1; \
+	    fi; \
+	  done; \
+	  for spec in \
+	    "Ledger:Pilot:26" \
+	    "Agent:Agent:15" \
+	    "Distributed:Distributed:17" \
+	    "Recovery:Recovery:22" \
+	    "HaloMandate:HaloMandate:21" \
+	    "Household:Household:17"; do \
+	    file="$${spec%%:*}"; rest="$${spec#*:}"; ns="$${rest%%:*}"; want="$${rest#*:}"; \
+	    timeout 60 "$(LEAN)" -DwarningAsError=true "proofs/$$file.lean" > "$(OUT)/$$file.all.log"; \
+	    got=$$(grep -c "^'$$ns\\." "$(OUT)/$$file.all.log"); \
+	    test "$$got" = "$$want"; \
+	    test "$$got" = "$$(grep -c '^theorem ' "proofs/$$file.lean")"; \
+	    ! grep "^'$$ns\\." "$(OUT)/$$file.all.log" | grep -Ev '(does not depend on any axioms|depends on axioms: \[(propext|Quot.sound|Classical.choice)(, (propext|Quot.sound|Classical.choice))*\])$$'; \
+	  done; \
+	  for spec in \
+	    "Reject:2" \
+	    "AgentReject:3" \
+	    "DistributedReject:5" \
+	    "RecoveryReject:6" \
+	    "HaloMandateReject:6" \
+	    "HouseholdReject:6"; do \
+	    file="$${spec%%:*}"; want="$${spec#*:}"; \
+	    if timeout 60 "$(LEAN)" -DwarningAsError=true "proofs/$$file.lean" > "$(OUT)/$$file.all.log" 2>&1; then \
+	      echo "FAIL: $$file unexpectedly compiled"; exit 1; \
+	    else test "$$?" = 1; fi; \
+	    test "$$(grep -c 'is false' "$(OUT)/$$file.all.log")" = "$$want"; \
+	    test "$$(grep -c 'error:' "$(OUT)/$$file.all.log")" = "$$want"; \
+	  done; \
+	  echo "OK Lean 4 all 12 files: 118/118 theorems + 28/28 broken controls refuted (0 sorry, 0 native_decide, core axioms only)"
+
+check-crypto: pins
+	@OMC="$(abspath $(OMC))" timeout 120 bash tests/crypto/run_crypto_tests.sh
+
+check-gate-c: pins
+	@OMC="$(abspath $(OMC))" timeout 120 bash tests/gate_c/run_gate_c.sh
+
+check-gate-d: pins
+	@timeout 120 bash tests/gate_d/run_gate_d.sh
+
+check-gate-e: pins
+	@OMC="$(abspath $(OMC))" timeout 120 bash tests/gate_e/run_gate_e.sh
+
+check-gate-fg: pins
+	@timeout 120 bash tests/gate_fg/run_gate_fg.sh "$(OUT)/gate-fg"
+
+check-gate-a: pins
+	@timeout 120 bash tests/gate_a/run_gate_a.sh "$(OUT)/gate-a"
+
 verify-linux: all check check-controls check-proof check-isolation check-restart-linux check-races check-damage check-oracle check-agents
 	@echo "OK private pilot portable Linux suite (macOS AppKit/Cocoa targets remain macOS-only)"
+
+verify-all: verify-linux check-all-proofs check-crypto check-gate-b check-gate-c check-gate-d check-gate-e check-gate-fg check-gate-a
+	@echo "OK unified private pilot Spark+Mac verification suite (Milestones 0-7, 12/12 Lean 4 files, Gates A-G)"
 
 verify: all check-native check-controls check-proof check-isolation check-restart check-races check-damage check-oracle check-agents
 	@echo "OK private pilot suite"

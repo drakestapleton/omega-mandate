@@ -1,0 +1,53 @@
+# Omega Mandate — Unified Milestones 0-7 Verification Receipt
+
+- Repository: `/home/drakestapleton/workspace/omega-mandate` (STRICTLY PRIVATE `0700`; mirror `/home/drakestapleton/.private-git/omega-mandate.git` `0700`; zero public Interplane/GitHub remotes; zero presence in `~/git/` or `catalog.tsv`).
+- Pinned Compiler (`PIN`): `omega-mv` `6c562dd1f7ab01fd9a2638e74a7330ec4c941ad8`
+  - Linux AArch64 `omc` SHA-256: `34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3`
+  - macOS ARM64 `omc` SHA-256: `31e72871859828e19493d7395b9c70ff52e6f318bf1a8739863536d1897e2a72`
+  - macOS ARM64 `ng` SHA-256: `c986c0fc64d193ac08a466d7cde9d4f6705776d725308fadfae504cc356d9fd4`
+- Pinned `omega-halo` closed-realm companion commit: `9859e1b` (`/home/drakestapleton/workspace/omega-halo/bin/`).
+
+## Implementation Register Rollup (24 Work Items)
+
+- **20/24 `EXERCISED`:** `M01, M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M12, M14, M15, M17, M18, M19, M21, M22, M24`
+  - Note on `M19`: Live Spark USD (840) sandbox <-> Mac client exercised end-to-end; external payment processor API seam requires external sandbox credentials.
+  - Note on `M24`: Private `OMREL01`/`OMWDR01` provenance, clean-dir 5/5 restore, and fail-closed withdrawal verified on Spark + Mac; `baseline/src/action.om` (`AGPL-3.0-only`) vs `vendor/` (`Apache-2.0 WITH LLVM-exception`) license boundary must be resolved before any public distribution.
+- **4/24 Honestly Human / External-Gated (100% of automated technical prerequisites verified):**
+  - `M13`: `CLOSED_REALM_EXERCISED / BLOCKED_ON_OWNER_DECISION` (`docs/Gate-D-Decision-Record.md`)
+  - `M16`: `SYNTHETIC_CANARY_EXERCISED / BLOCKED_ON_OWNER_CONSENT` (`docs/Gate-E-Pilot-Criteria.md`)
+  - `M20`: `SANDBOX_SUSPENSION_EXERCISED / BLOCKED_ON_EXTERNAL_PROVIDER_AND_OWNER_CONSENT` (`docs/Gate-F-Payments-Pilot.md`)
+  - `M23`: `AUTOMATED_A11Y_EXERCISED / READY_FOR_HUMAN_TRIAL` (`docs/Accessibility-and-comprehension.md`, zero fabricated human trials)
+
+## Milestone Verification Commands & Results
+
+| Milestone / Gate | Command | Scope & Key Verified Outcomes |
+| --- | --- | --- |
+| M0 (Linux/Mac Baseline) | `make OUT=build/final-all verify-linux` | 75/75 bit-exact portable binary parity, 15/15 mutation controls, `bwrap` isolation, races, damage, oracle, agents PASS. |
+| Crypto Primitives | `make OUT=build/final-all check-crypto` | Pure-OM-2 Argon2id (64 MiB t=3), PBKDF2-HMAC-SHA256/512 (OpenSSL 3.0.13 parity), Shamir GF(256), HOTP/TOTP, WebAuthn ES256/EdDSA PASS. |
+| M2 — Gate B (`M02, M05-M09`) | `make OUT=build/final-all check-gate-b` | Live Spark <-> Mac identity, external monotonic witness, overflow-safe atomic budget, durable 5160 B `OMLP01` live provider + `REVOKE`, `omega-inspector CLEAN`. |
+| M3 — Gate C (`M10-M11`) | `make OUT=build/final-all check-gate-c` | Live Mac Device 1 <-> Spark Device 2 `OMDK01`/`OMVT01` vault, 2-of-3 `OMSS01` recovery preserving 2400-cent holds, droid-recovery refusal (`rc=20`), `OMDR02` revocation, lockout contingency. |
+| M4 — Gate D (`M12-M13`) | `make OUT=build/final-all check-gate-d` | Live Spark `omega-halo` (`9859e1b`) <-> Mac Relay closed-realm Base `OMEN01`/`OMTN01` (`HTTP 200`), 176 B `OMCR01`, cases `a..g`, verifier-only `reconcile3` + 4/4 1B tamper neg controls. |
+| M5 — Gate E (`M14-M16`) | `make OUT=build/final-all check-gate-e` | Full M14 owner parity (droids OFF) on Spark + Mac, live Mac -> Spark `OMVS01` sync & `OMSH01` X25519 share, M15 zero-disk CXF/1PUX lossless migration, M16 synthetic canary + rollback. |
+| M6 — Gate F/G (`M17-M22`) | `make OUT=build/final-all check-gate-fg` | M17 conformance (+6 mocks), M18 live unlinkable membership proofs (`audit-no-leak`), M19 live USD sandbox + `SUSPEND`, M21 household 2-of-n/recurrence (+10 neg), M22 8/8 operator drills. |
+| M7 — Gate A (`M03, M23-M24`) | `make OUT=build/final-all check-gate-a` | M03 22/22 sealed unseen suite (+1 neg), M23 12/12 WCAG AA contrast + 452 copy literals (+3 neg), M24 `OMREL01` + 5/5 clean-dir restore + `OMWDR01` withdrawal (`rc=41`) + 5/5 neg on Spark + Mac. |
+| Native macOS Pilot | `PATH=/opt/homebrew/bin:$PATH make -j2 OUT=build/mac-final-recheck verify` | Mac `a64macos`, `ng` Mach-O, `Omega Mandate Pilot.app`, `codesign --verify --deep --strict`, `sandbox-exec`, all native v0.3.0 suites PASS. |
+
+## Lean 4 Formal Verification Summary (All 12 Files, `make check-all-proofs`)
+
+- `sorry_count: 0`
+- `native_decide_count: 0`
+- `axioms: [propext, Classical.choice, Quot.sound]` (strictly standard core Lean 4 axioms or empty `[]`)
+- Positive theorem suites (**118/118** theorems verified with `lean -DwarningAsError=true`):
+  - `proofs/Ledger.lean`: 26/26
+  - `proofs/Agent.lean`: 15/15
+  - `proofs/Distributed.lean`: 17/17
+  - `proofs/Recovery.lean`: 22/22
+  - `proofs/HaloMandate.lean`: 21/21
+  - `proofs/Household.lean`: 17/17
+- `broken_model_controls: proofs/Reject.lean (2), proofs/AgentReject.lean (3), proofs/DistributedReject.lean (5), proofs/RecoveryReject.lean (6), proofs/HaloMandateReject.lean (6), proofs/HouseholdReject.lean (6)` (**28/28** intentionally broken claims refuted with `is false`, exit `1`).
+
+## Privacy, Safety & Zero-Scaffolding Compliance
+
+- Pure Seeded OM-2 (`omc`/`ng`) across all protocol, crypto, vault, scoring, accessibility, and provenance paths; zero C/gcc, zero Python/curl/nc on protocol paths.
+- Zero personal 1Password vaults, zero real credentials, zero real money, zero public Halo network calls, zero Mac `~/Documents` writes, zero Spark UEFI/SPI touches.
+- Private storage only (`0700` workspace + `0700` `/home/drakestapleton/.private-git/omega-mandate.git` + private `mac:/Users/drakestapleton/workspace/omega-mandate`).

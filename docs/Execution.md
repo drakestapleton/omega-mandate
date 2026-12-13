@@ -102,3 +102,13 @@ Compare the existing manual workflow with Mandate on matched synthetic tasks. In
 - **Evidence quality.** Keep first attempts separate from reruns. Record changes to fixtures and assumptions. Evaluate a release on independently withheld examples. A Mac replay, model proof and operator walkthrough are different forms of evidence.
 
 Prove a single independently verified, nonfinancial droid job alongside owner-only custody and independent recovery. Keep real accounts with their current manager until the applicable evidence is complete.
+
+## Private Pilot Milestone Rollup (Gates A-G)
+
+All automated Pure-OM-2 engineering gates (Milestones 0 through 7) have been exercised across Spark Linux (`omc` `34d611ca...`) and Mac arm64 (`omc` `31e72871...`) together with hardened closed-realm `omega-halo` (`9859e1b`):
+
+- **Gate A (`M03, M23, M24`):** 22/22 sealed unseen reference suite (`tests/unseen/corpus.sha256`), automated AppKit/WCAG/copy accessibility audit (`docs/Accessibility-and-comprehension.md`; blind human/VoiceOver trials `READY_FOR_HUMAN_TRIAL`), and Ed25519 `OMREL01`/`OMWDR01` provenance + clean-dir restore + withdrawal drills (`docs/Release-provenance-and-withdrawal.md`).
+- **Gate B (`M02, M05-M09`):** Live dual-host Spark <-> Mac identity, external monotonic witness, atomic shared budget, live provider, `bwrap`/`sandbox-exec` isolation, and Lean 4 `Distributed.lean` (`docs/Trust-boundaries.md`).
+- **Gate C & E (`M10-M11, M14-M16`):** Live dual-host `OMVT01` Argon2id 64 MiB vault, 2-of-3 `OMSS01` recovery + `OMDR02` revocation + Lean 4 `Recovery.lean`, M14 owner parity (droids OFF), M15 zero-disk CXF/1PUX migration, and synthetic canary (`docs/Vault-parity-and-migration.md`, `docs/Gate-E-Pilot-Criteria.md`; live real-vault canary `BLOCKED_ON_OWNER_CONSENT`).
+- **Gate D (`M12-M13`):** Live Spark `omega-halo` (`9859e1b`) <-> Mac Relay closed-realm Base `OMEN01`/`OMTN01` + `reconcile3` + Lean 4 `HaloMandate.lean` (`docs/Gate-D-Decision-Record.md`; public Halo network `BLOCKED_ON_OWNER_DECISION`).
+- **Gate F & G (`M17-M22`):** Provider conformance kit, live unlinkable membership proofs, USD single-payee sandbox + `SUSPEND` (live spending `BLOCKED_ON_EXTERNAL_PROVIDER_AND_OWNER_CONSENT`), household roles/recurrence + Lean 4 `Household.lean`, and 8/8 operational drills (`docs/Provider-conformance.md`, `docs/Gate-F-Payments-Pilot.md`, `docs/Operational-playbooks.md`).
