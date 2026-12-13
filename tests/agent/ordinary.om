@@ -1,0 +1,41 @@
+text ag_good "OK four completed jobs. No owner decision. Zero additional records on repeat.\n"
+fn ag_once slot ulong to void
+a = new ulong 8 0
+put a 1 slot
+given = new uchar 64 0
+access = new uchar 64 0
+receipt = new uchar 64 0
+saved = new uchar 64 0
+ag_drive AG_CHECK given a access receipt
+md_assert get a 3 AG_READY
+ag_copy given 0 access
+put given 1 xor get given 1 1
+ag_drive AG_RUN given a access receipt
+md_assert get a 3 AG_BADREF
+put given 1 xor get given 1 1
+ag_drive AG_RUN given a access receipt
+md_assert get a 3 AG_DONE
+ag_assert j_equal given access
+ag_assert ne get receipt 0 0
+ag_copy saved 0 receipt
+ag_drive AG_RUN given a access receipt
+md_assert get a 3 AG_DONE
+ag_assert j_equal saved receipt
+end
+fn main to int
+nonce = new uchar 16 11
+md_assert ag_provision AG_NORMAL nonce 0
+for i ulong 4
+ ag_once i
+end
+p = new ulong 272 0
+tip = new uchar 32 0
+md_assert j_load p tip 0
+md_assert get p 1 20
+md_assert p_total p false 3900
+md_assert p_total p true 0
+md_assert p_room p 1100
+md_print ag_good
+md_number get checked 0
+ret 0
+end

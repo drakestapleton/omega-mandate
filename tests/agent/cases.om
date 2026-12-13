@@ -1,0 +1,192 @@
+text ag_cases_ok "OK same decision on repeat, exact independent answer, safe denial, held reply and pause, closed channels, shared limits\n"
+fn ag_equal_state slot ulong want ulong op ulong given edit uchar 64 to void
+a = new ulong 8 0
+access = new uchar 64 0
+receipt = new uchar 64 0
+put a 1 slot
+ag_drive op given a access receipt
+md_assert get a 3 want
+if eq op AG_CHECK
+ ag_copy given 0 access
+end
+if or eq want AG_DONE or eq want AG_NO eq want AG_REJECT
+ ag_assert ne get receipt 0 0
+end
+end
+
+fn ag_verify rev ulong held ulong posted ulong to void
+p = new ulong 272 0
+tip = new uchar 32 0
+md_assert j_load p tip 0
+md_assert get p 1 rev
+md_assert p_total p true held
+md_assert p_total p false posted
+end
+
+fn ag_testcase opt ulong to void
+nonce = new uchar 16 37
+mode = opt
+if ge opt 9
+ mode = AG_REVIEW
+end
+if eq opt 11
+ mode = AG_NORMAL
+end
+if eq opt 15
+ mode = AG_LOST
+end
+md_assert ag_provision mode nonce 0
+given = new uchar 64 0
+other = new uchar 64 0
+p = new ulong 272 0
+tip = new uchar 32 0
+e = new ulong 40 0
+if or eq mode AG_HARD eq mode AG_CLOSED
+ ag_equal_state 0 AG_BLOCK AG_CHECK given
+ ag_equal_state 0 AG_BLOCK AG_RUN given
+ if eq mode AG_CLOSED
+  ag_verify 0 0 0
+ else
+  ag_verify 4 0 0
+ end
+ ret
+end
+if eq mode AG_REVIEW
+ ag_equal_state 0 AG_ASK AG_CHECK given
+ ag_equal_state 0 AG_ASK AG_WAKE given
+ for j ulong 4
+  ag_equal_state 0 AG_WAIT AG_RUN given
+ end
+ ag_equal_state 0 AG_WAIT AG_WAKE given
+ ag_verify 5 0 0
+ md_assert j_load p tip 0
+ p_bound p e 301 P_YES 0
+ md_assert j_submit e P_ROLE
+ p_bound p e P_OWNER P_YES 0
+ put e 6 4
+ md_assert j_submit e P_STALE
+ if eq opt 14
+  ag_equal_state 1 AG_READY AG_CHECK other
+  ag_equal_state 1 AG_DONE AG_RUN other
+  ag_equal_state 0 AG_WAIT AG_RUN given
+  ag_verify 10 0 1500
+  ret
+ end
+ if ge opt 12
+  if eq opt 12
+   p_header e p P_OWNER P_PAUSE 0 0
+  else
+   p_header e p P_OWNER P_STOP 0 0
+  end
+  md_assert j_submit e P_CHANGED
+  ag_equal_state 0 AG_BADREF AG_RUN given
+  ag_equal_state 0 AG_CLOSED_JOB AG_CHECK given
+  ag_equal_state 0 AG_CLOSED_JOB AG_RUN given
+  ag_verify 6 0 0
+  ret
+ end
+ if eq opt 9
+  p_bound p e P_OWNER P_NO 0
+  md_assert j_submit e P_CHANGED
+ else
+  p_bound p e P_OWNER P_YES 0
+  if eq opt 10
+   put e 21 3499
+   md_assert j_submit e P_INVALIDATED
+  else
+   md_assert j_submit e P_HELD
+   ag_equal_state 0 AG_DONE AG_WAKE given
+   ag_equal_state 0 AG_DONE AG_WAKE given
+   ag_verify 10 0 3500
+   ret
+  end
+ end
+ if eq opt 9
+  ag_equal_state 0 AG_NO AG_WAKE given
+  ag_equal_state 0 AG_NO AG_RUN given
+ else
+  ag_equal_state 0 AG_CLOSED_JOB AG_RUN given
+  ag_equal_state 0 AG_CLOSED_JOB AG_RUN given
+ end
+ ag_verify 6 0 0
+ ret
+end
+ag_equal_state 0 AG_READY AG_CHECK given
+ag_equal_state 0 AG_READY AG_WAKE given
+ag_equal_state 1 AG_BADREF AG_RUN given
+ag_verify 4 0 0
+if eq opt 11
+ md_assert j_load p tip 0
+ p_header e p P_OWNER P_STOP 0 0
+ md_assert j_submit e P_CHANGED
+ ag_equal_state 0 AG_BADREF AG_RUN given
+ ag_equal_state 0 AG_BLOCK AG_CHECK other
+ ag_verify 5 0 0
+ ret
+end
+if eq mode AG_LOST
+ ag_equal_state 0 AG_UNKNOWN AG_RUN given
+ ag_equal_state 1 AG_BLOCK AG_CHECK other
+ ag_equal_state 1 AG_BLOCK AG_RUN other
+ ag_verify 7 3500 0
+ if eq opt 15
+  ag_equal_state 0 AG_ACCEPTED AG_RUN given
+  ag_verify 8 0 3500
+  ag_equal_state 0 AG_DONE AG_RUN given
+  ag_verify 10 0 3500
+  ret
+ end
+ md_assert j_load p tip 0
+ p_header e p P_OWNER P_PAUSE 0 0
+ md_assert j_submit e P_CHANGED
+ ag_equal_state 0 AG_ACCEPTED AG_RUN given
+ ag_equal_state 0 AG_ACCEPTED AG_RUN given
+ ag_verify 9 0 3500
+ ret
+end
+if eq mode AG_REFUSE
+ ag_equal_state 0 AG_REJECT AG_RUN given
+ ag_equal_state 0 AG_REJECT AG_RUN given
+ ag_verify 7 0 0
+ ret
+end
+if eq mode AG_SILENT
+ ag_equal_state 0 AG_UNKNOWN AG_RUN given
+ ag_equal_state 0 AG_UNKNOWN AG_RUN given
+ ag_verify 6 2400 0
+ ret
+end
+if eq mode AG_CONTEST
+ ag_equal_state 1 AG_READY AG_CHECK other
+ ag_equal_state 0 AG_DONE AG_RUN given
+ ag_equal_state 1 AG_BLOCK AG_RUN other
+ ag_verify 9 0 3000
+ ret
+end
+ag_equal_state 0 AG_DONE AG_RUN given
+ag_verify 9 0 2400
+end
+text ag_dir "sample-00"
+text ag_backdir ".."
+fn main to int
+work = new uchar 9 0
+ag_copy work 0 ag_dir
+for i ulong 15
+ opt = add i 1
+ put work 7 uchar add 48 div opt 10
+ put work 8 uchar add 48 rem opt 10
+ if ne makedir work 0 9 448 0
+  ret 39
+ end
+ if ne chdir work 0 9 0
+  ret 39
+ end
+ ag_testcase opt
+ if ne chdir ag_backdir 0 2 0
+  ret 39
+ end
+end
+md_print ag_cases_ok
+md_number get checked 0
+ret 0
+end

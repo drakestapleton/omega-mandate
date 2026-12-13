@@ -1,0 +1,71 @@
+note TEST ORACLE ONLY. Simulate an external response to the pending ticket.
+note No agent binary links this entry point. No simulated identity is real.
+text ai_yes "OMDX01 1 "
+text ai_no "OMDX01 2 "
+note Emit only the original droid reference after the owner's event is
+note durable. A later read can recover after a dropped message.
+fn ai_signal plan view uchar 96 p view ulong 272 k ulong to void
+r = new uchar 32 0
+h = new uchar 64 0
+event = new uchar 74 0
+ag_ref plan k get p add p_offset k 35 r
+ag_hex32 r h
+ag_fill event 0 ag_wake
+ag_fill event 9 h
+put event 73 10
+md_print event
+end
+
+fn ai_answer plan view uchar 96 p view ulong 272 k ulong verb ulong to ulong
+e = new ulong 40 0
+p_bound p e P_OWNER verb k
+rc = j_submit e
+if ge rc P_DENY
+ ret rc
+end
+if or and eq verb P_YES eq rc P_HELD and eq verb P_NO eq rc P_CHANGED
+ ai_signal plan p k
+ ret 0
+end
+ret P_MISMATCH
+end
+
+fn ai_decide b view uchar 75 to ulong
+verb = ulong P_NO
+if ag_same part b 0 9 ai_yes
+ verb = P_YES
+else
+ if not ag_same part b 0 9 ai_no
+  ret P_INVALID
+ end
+end
+if or ne get b 73 10 not ag_ishex part b 9 64
+ ret P_INVALID
+end
+p = new ulong 272 0
+a = new ulong 8 0
+plan = new uchar 96 0
+ref = new uchar 64 0
+receipt = new uchar 64 0
+if not ag_read plan p a ref receipt
+ ret P_CORRUPT
+end
+s = new ulong 64 0
+for k ulong 2
+ p_load p k s
+ if ai_ticket plan s ref
+  if ag_same part b 9 64 ref
+   ret ai_answer plan p k verb
+  end
+ end
+end
+ret P_STALE
+end
+
+fn main to int
+b = new uchar 75 0
+if ne ag_frame b 74
+ ret 21
+end
+ret int ai_decide b
+end

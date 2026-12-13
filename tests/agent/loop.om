@@ -1,0 +1,9 @@
+note This test entry point is never linked into the runnable host.
+note Deterministic plan for an identical stdio exchange on both targets.
+fn main to int
+nonce = new uchar 16 42
+if ne ag_provision AG_NORMAL nonce 0
+ ret 39
+end
+ret am_serve
+end

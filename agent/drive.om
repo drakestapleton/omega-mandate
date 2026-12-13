@@ -1,0 +1,239 @@
+note The caller can inspect one channel or run its one named occurrence.
+note Compute the next admissible transition from durable facts each time.
+note A decision to submit the request never comes from a model or client.
+fn ag_outcome a edit ulong 8 state ulong step ulong to void
+put a 3 state
+put a 4 step
+end
+
+fn ag_new p view ulong 272 a edit ulong 8 to void
+if ne get a 5 0
+ if eq get a 5 2
+  ag_outcome a AG_NO 0
+ else
+  ag_outcome a AG_CLOSED_JOB 0
+ end
+ ret
+end
+e = new ulong 40 0
+copy = new ulong 272 0
+for i ulong 272
+ put copy i get p i
+end
+p_offer p e get a 1 get a 2
+v = p_step copy e
+if eq v P_HELD
+ ag_outcome a AG_READY P_OFFER
+ ret
+end
+if eq v P_REVIEW
+ ag_outcome a AG_ASK P_OFFER
+ ret
+end
+ag_outcome a AG_BLOCK 0
+end
+
+fn ag_inflight p view ulong 272 s view ulong 64 a edit ulong 8 to void
+mode = get a 0
+if ne get s 39 0
+ if and and eq mode AG_LOST eq get s 32 0 eq get s 38 P_PENDING
+  ag_outcome a AG_HELD P_LOST
+ else
+  ag_outcome a AG_UNKNOWN P_OBSERVE
+ end
+ ret
+end
+if or eq get s 38 P_UNKNOWN ne get a 6 0
+ ag_outcome a AG_UNKNOWN 0
+ ret
+end
+if or or ne get p 2 0 ne get p 3 0 or ne get s 33 1 ne get s 35 get s 4
+ ag_outcome a AG_HELD 0
+ ret
+end
+if and eq mode AG_REFUSE eq get s 32 0
+ ag_outcome a AG_HELD P_REJECT
+ ret
+end
+ag_outcome a AG_HELD P_ACCEPT
+end
+
+fn ag_finish p view ulong 272 s view ulong 64 a edit ulong 8 to void
+if ge get s 32 2
+ ag_outcome a AG_DONE 0
+ ret
+end
+if or ge get s 40 2 ne get s 44 0
+ ag_outcome a AG_CLOSED_JOB 0
+ ret
+end
+if eq get s 43 1
+ ag_outcome a AG_DONE 0
+ ret
+end
+note A verified prior acceptance remains observable after withdrawal. This
+note fixture will not initiate a later payment step with withdrawn authority.
+if or or ne get p 2 0 ne get p 3 0 or ne get s 33 1 ne get s 35 get s 4
+ ag_outcome a AG_ACCEPTED 0
+ ret
+end
+if eq get s 40 0
+ ag_outcome a AG_ACCEPTED P_CAPTURE
+else
+ ag_outcome a AG_ACCEPTED P_FULFILL
+end
+end
+
+fn ag_decide p view ulong 272 s view ulong 64 a edit ulong 8 to void
+stage = get s 38
+if or eq get a 0 AG_CLOSED ne get s 34 add 301 get a 1
+ ag_outcome a AG_BLOCK 0
+ ret
+end
+if eq stage P_EMPTY
+ ag_new p a
+ ret
+end
+if eq stage P_WAITING
+ if gt get s 13 p_room p
+  ag_outcome a AG_BLOCK 0
+  ret
+ end
+ put a 7 get s 37
+ ag_outcome a AG_WAIT 0
+ ret
+end
+if p_held stage
+ ag_inflight p s a
+ ret
+end
+if eq stage P_CONFIRMED
+ ag_finish p s a
+ ret
+end
+if eq stage P_CANCELLED
+ ag_outcome a AG_REJECT 0
+ ret
+end
+ag_outcome a AG_OFFLINE 0
+end
+
+fn ag_reset a edit ulong 8 access edit uchar 64 receipt edit uchar 64 to void
+for i ulong 8
+ if ne i 1
+  put a i 0
+ end
+end
+for i ulong 64
+ put access i 0
+ put receipt i 0
+end
+end
+
+fn ag_read plan edit uchar 96 p edit ulong 272 a edit ulong 8 access edit uchar 64 receipt edit uchar 64 to bool
+ag_reset a access receipt
+mode = ag_plan plan
+if or eq mode 0 ge get a 1 4
+ ret false
+end
+put a 0 mode
+put a 2 ag_amount mode get a 1
+tip = new uchar 32 0
+if ne j_load p tip 0
+ ret false
+end
+if not ag_trace plan p tip a receipt
+ ret false
+end
+if not ag_guard plan p a
+ ret false
+end
+s = new ulong 64 0
+p_load p get a 1 s
+ag_decide p s a
+r = new uchar 32 0
+ag_ref plan get a 1 ag_generation s r
+ag_hex32 r access
+ret true
+end
+
+note A separate fixed service routine owns the response. Only a successful
+note exclusive marker permits a first dispatch. A failed append or process
+note stop after the marker leaves the occurrence visibly unresolved.
+fn ag_apply plan view uchar 96 p view ulong 272 a view ulong 8 to ulong
+step = get a 4
+k = get a 1
+e = new ulong 40 0
+if eq step P_OFFER
+ p_offer p e k get a 2
+ ret j_submit e
+end
+s = new ulong 64 0
+if or eq step P_ACCEPT eq step P_REJECT
+ p_load p k s
+ if not ag_fence plan s
+  ret P_BUSY
+ end
+ if and eq get a 0 AG_SILENT eq k 0
+  p_bound p e P_BROKER P_LOST k
+  ret j_submit e
+ end
+end
+if or eq step P_OBSERVE eq step P_LOST
+ p_bound p e P_BROKER step k
+ ret j_submit e
+end
+if or or eq step P_ACCEPT eq step P_REJECT or eq step P_CAPTURE eq step P_FULFILL
+ p_bound p e add 601 k step k
+ ret j_submit e
+end
+ret P_INVALID
+end
+
+note At most one offer, one service response, one observation and two
+note settlement observations. A lost reply ends the pass. A later pass
+note may only observe that same service response. Errors never auto-rebase.
+fn ag_drive op ulong given view uchar 64 a edit ulong 8 access edit uchar 64 receipt edit uchar 64 to void
+plan = new uchar 96 0
+p = new ulong 272 0
+stop = false
+for passno ulong 6
+ if not ag_read plan p a access receipt
+  ag_reset a access receipt
+  ag_outcome a AG_OFFLINE 0
+  ret
+ end
+ if eq op AG_CHECK
+  ret
+ end
+ if or and ne op AG_WAKE ne op AG_RUN not j_equal given access
+  ag_reset a access receipt
+  ag_outcome a AG_BADREF 0
+  ret
+ end
+ note A wake is a hint. Only an existing, independently approved hold can
+ note advance. It cannot originate an offer or answer a pending review.
+ if eq op AG_WAKE
+  if or eq get a 4 P_OFFER ne get p add p_offset get a 1 41 1
+   ret
+  end
+ end
+ if or stop eq get a 4 0
+  ret
+ end
+ if eq passno 5
+  break
+ end
+ v = ag_apply plan p a
+ if ge v P_DENY
+  ag_reset a access receipt
+  ag_outcome a AG_CHANGED 0
+  ret
+ end
+ note A separate reconciliation pass can only observe the prior response.
+ note Return the acceptance before the next authorized settlement call.
+ stop = or eq v P_UNCERTAIN and eq passno 0 eq get a 4 P_OBSERVE
+end
+ag_reset a access receipt
+ag_outcome a AG_OFFLINE 0
+end

@@ -1,0 +1,197 @@
+note Only compile-time labels, validated lowercase hex and unsigned cents
+note are composed here. Raw client text is never interpolated into a result.
+text am_scout "scout"
+text am_nova "nova"
+text am_pip "pip"
+text am_relay "relay"
+text am_orbit "orbit.renew"
+text am_meadow "meadow.renew"
+text am_reader "membership.entry"
+text am_base "halo.base"
+text am_ready "ready"
+text am_ask "exception_available"
+text am_wait "awaiting_decision"
+text am_held "reserved"
+text am_unknown "outcome_unknown"
+text am_accepted "accepted"
+text am_done "completed"
+text am_block "blocked"
+text am_no "declined"
+text am_reject "refused"
+text am_bad "reference_mismatch"
+text am_off "unavailable"
+text am_closed "closed"
+text am_changed "changed"
+text am_stop "stop"
+text am_go "execute"
+text am_queue "request_decision"
+text am_rest "wait_for_decision"
+text am_look "observe"
+text am_hold "hold"
+text am_again "check"
+text am_intro "{\"exercise\":true,\"droid\":\""
+text am_job "\",\"job\":\""
+text am_state "\",\"state\":\""
+text am_next "\",\"next\":\""
+text am_ref ",\"reference\":\""
+text am_receipt ",\"receipt\":\""
+text am_usd ",\"currency\":\"USD\",\"totalCents\":"
+text am_quote "\""
+text am_end "}"
+
+fn am_add b edit uchar 512 i ulong word view uchar * to ulong
+ag_copy b i word
+ret add i len word
+end
+
+fn am_role b edit uchar 512 i ulong k ulong to ulong
+if eq k 0
+ ret am_add b i am_scout
+end
+if eq k 1
+ ret am_add b i am_nova
+end
+if eq k 2
+ ret am_add b i am_pip
+end
+ret am_add b i am_relay
+end
+
+fn am_task b edit uchar 512 i ulong k ulong to ulong
+if eq k 0
+ ret am_add b i am_orbit
+end
+if eq k 1
+ ret am_add b i am_meadow
+end
+if eq k 2
+ ret am_add b i am_reader
+end
+ret am_add b i am_base
+end
+
+fn am_status b edit uchar 512 i ulong s ulong to ulong
+if eq s AG_READY
+ ret am_add b i am_ready
+end
+if eq s AG_ASK
+ ret am_add b i am_ask
+end
+if eq s AG_WAIT
+ ret am_add b i am_wait
+end
+if eq s AG_HELD
+ ret am_add b i am_held
+end
+if eq s AG_UNKNOWN
+ ret am_add b i am_unknown
+end
+if eq s AG_ACCEPTED
+ ret am_add b i am_accepted
+end
+if eq s AG_DONE
+ ret am_add b i am_done
+end
+if eq s AG_BLOCK
+ ret am_add b i am_block
+end
+if eq s AG_NO
+ ret am_add b i am_no
+end
+if eq s AG_REJECT
+ ret am_add b i am_reject
+end
+if eq s AG_BADREF
+ ret am_add b i am_bad
+end
+if eq s AG_CLOSED_JOB
+ ret am_add b i am_closed
+end
+if eq s AG_CHANGED
+ ret am_add b i am_changed
+end
+ret am_add b i am_off
+end
+
+fn am_action b edit uchar 512 i ulong how ulong to ulong
+if eq how 0
+ ret am_add b i am_stop
+end
+if eq how 1
+ ret am_add b i am_go
+end
+if eq how 2
+ ret am_add b i am_queue
+end
+if eq how 3
+ ret am_add b i am_rest
+end
+if eq how 4
+ ret am_add b i am_look
+end
+if eq how 5
+ ret am_add b i am_hold
+end
+if eq how 6
+ ret am_add b i am_again
+end
+ret am_add b i am_off
+end
+
+fn am_cents b edit uchar 512 i ulong amount ulong to ulong
+digits = new uchar 20 0
+j = ulong 20
+v = amount
+while true bound 20
+ j = sub j 1
+ put digits j uchar add 48 rem v 10
+ v = div v 10
+ if eq v 0
+  break
+ end
+end
+offset = am_add b i am_usd
+ret am_add b offset part digits j sub 20 j
+end
+
+fn am_build b edit uchar 512 a view ulong 8 ref view uchar 64 receipt view uchar 64 to ulong
+s = get a 3
+i = am_add b 0 am_intro
+i = am_role b i get a 1
+i = am_add b i am_job
+i = am_task b i get a 1
+i = am_add b i am_state
+i = am_status b i s
+i = am_add b i am_next
+i = am_action b i ag_next a
+i = am_add b i am_quote
+if and ag_visible s ag_ishex ref
+ i = am_add b i am_ref
+ i = am_add b i ref
+ i = am_add b i am_quote
+ if and lt get a 1 2 ne get a 2 0
+  i = am_cents b i get a 2
+ end
+ if and ag_proven s ag_ishex receipt
+  i = am_add b i am_receipt
+  i = am_add b i receipt
+  i = am_add b i am_quote
+ end
+end
+ret am_add b i am_end
+end
+
+fn am_escaped b view uchar * to void
+outbuf = new uchar 1024 0
+n = ulong 0
+for i ulong len b bound 512
+ c = get b i
+ if or eq c 34 eq c 92
+  put outbuf n 92
+  n = add n 1
+ end
+ put outbuf n c
+ n = add n 1
+end
+md_print part outbuf 0 n
+end

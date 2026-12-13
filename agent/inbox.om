@@ -1,0 +1,67 @@
+note This read-only exception snapshot belongs to the owner side. Every
+note field comes from the checked catalog and ledger, never from the caller.
+text ai_prefix "{\"exercise\":true,\"request\":\""
+text ai_scout "\",\"droid\":\"Scout\",\"site\":\"orbit.example\""
+text ai_nova "\",\"droid\":\"Nova\",\"site\":\"meadow.example\""
+text ai_total ",\"payee\":\"Cedar Domains\",\"operation\":\"renew_once\",\"currency\":\"USD\",\"total_including_tax_and_fees_cents\":"
+text ai_limit ",\"automatic_limit_cents\":"
+text ai_review ",\"decision\":"
+text ai_suffix ",\"scope\":\"this_occurrence_only\"}\n"
+fn ai_number amount ulong to void
+digits = new uchar 20 0
+i = ulong 20
+v = amount
+while true bound 20
+ i = sub i 1
+ put digits i uchar add 48 rem v 10
+ v = div v 10
+ if eq v 0
+  break
+ end
+end
+md_print part digits i sub 20 i
+end
+
+fn ai_row s view ulong 64 ref view uchar 64 to void
+md_print ai_prefix
+md_print ref
+if eq get s 32 0
+ md_print ai_scout
+else
+ md_print ai_nova
+end
+md_print ai_total
+ai_number get s 13
+md_print ai_limit
+ai_number get s 36
+md_print ai_review
+ai_number get s 37
+md_print ai_suffix
+end
+
+fn main to int
+if not ag_enter
+ ret 39
+end
+p = new ulong 272 0
+a = new ulong 8 0
+plan = new uchar 96 0
+ref = new uchar 64 0
+receipt = new uchar 64 0
+if not ag_read plan p a ref receipt
+ ret 36
+end
+s = new ulong 64 0
+for k ulong 2
+ p_load p k s
+ if and eq get s 38 P_WAITING le get s 13 p_room p
+  if eq get s 34 add 301 k
+   if not ai_ticket plan s ref
+    ret 36
+   end
+   ai_row s ref
+  end
+ end
+end
+ret 0
+end

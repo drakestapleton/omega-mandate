@@ -1,0 +1,31 @@
+note Separate owner-side correlation. A request follows the exact review
+note record across unrelated activity. Possession proves no identity.
+text ai_domain "OMASK001"
+fn ai_ticket plan view uchar 96 s view ulong 64 ticket edit uchar 64 to bool
+if or ne get s 38 P_WAITING ne get s 34 add 301 get s 32
+ ret false
+end
+rev = get s 37
+if or eq rev 0 gt rev P_MAX_EVENTS
+ ret false
+end
+b = new uchar 432 0
+tip = new uchar 32 0
+if ne j_pair rev b tip 0
+ ret false
+end
+if or ne j_readword b 8 P_REVIEW ne j_readword b 72 get s 32
+ ret false
+end
+if or ne j_readword b 64 P_OFFER ne j_readword b 216 get s 13
+ ret false
+end
+data = new uchar 72 0
+ag_copy data 0 ai_domain
+ag_copy data 8 part plan 64 32
+ag_copy data 40 tip
+h = new uchar 32 0
+ag_sha data h
+ag_hex32 h ticket
+ret true
+end

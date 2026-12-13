@@ -1,0 +1,18 @@
+text am_nl "\n"
+fn main to int
+b = new uchar 512 0
+a = new ulong 8 0
+r = new uchar 64 97
+receipt = new uchar 64 98
+for i ulong 14
+ put a 3 add i 1
+ put a 1 rem i 4
+ put a 2 3500
+ n = am_build b a r receipt
+ md_print part b 0 n
+ md_print am_nl
+ am_escaped part b 0 n
+ md_print am_nl
+end
+ret 0
+end

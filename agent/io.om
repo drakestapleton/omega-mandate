@@ -1,0 +1,68 @@
+note Only the process host can set a working directory. No agent request
+note contains a path. An omitted argument selects the current directory.
+fn ag_enter to bool
+if eq argcnt 1
+ ret true
+end
+if ne argcnt 2
+ ret false
+end
+path = new uchar 1024 0
+n = argread 1 path 0 1024
+if or le n 0 ge n 1024
+ ret false
+end
+if ne get path 0 47
+ ret false
+end
+ret eq chdir path 0 ulong n 0
+end
+
+note 0 stop, 1 execute, 2 queue, 3 owner pending, 4 observe only,
+note 5 held without a safe step, 6 check again, 7 unavailable.
+fn ag_next a view ulong 8 to ulong
+state = get a 3
+step = get a 4
+if eq state AG_ASK
+ ret 2
+end
+if eq state AG_WAIT
+ ret 3
+end
+if eq state AG_UNKNOWN
+ if eq step P_OBSERVE
+  ret 4
+ end
+ ret 5
+end
+if or eq state AG_HELD eq state AG_ACCEPTED
+ if eq step 0
+  ret 5
+ end
+ ret 1
+end
+if eq state AG_READY
+ ret 1
+end
+if or eq state AG_CHANGED eq state AG_BADREF
+ ret 6
+end
+if eq state AG_OFFLINE
+ ret 7
+end
+ret 0
+end
+
+fn ag_visible state ulong to bool
+if or eq state AG_BLOCK eq state AG_BADREF
+ ret false
+end
+ret and ne state AG_CHANGED ne state AG_OFFLINE
+end
+
+fn ag_proven state ulong to bool
+if or or eq state AG_DONE eq state AG_NO eq state AG_ACCEPTED
+ ret true
+end
+ret or eq state AG_REJECT eq state AG_CLOSED_JOB
+end

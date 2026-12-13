@@ -1,0 +1,78 @@
+fn ag_expected mode ulong p edit ulong 272 to void
+p_start p
+if eq mode AG_CLOSED
+ ret
+end
+e = new ulong 40 0
+for k ulong 4
+ p_header e p P_OWNER P_ALLOW k ag_cap mode k
+ if ne p_step p e P_CHANGED
+  exit 90
+ end
+end
+end
+
+note Host-operated test setup, excluded from all agent-facing targets.
+note Each sample has an unrelated public run identifier. It is not a key.
+fn ag_provision mode ulong nonce view uchar 16 to ulong
+if or lt mode AG_NORMAL gt mode AG_CONTEST
+ ret P_INVALID
+end
+plan = new uchar 96 0
+name = new uchar 12 0
+ag_copy name 0 ag_file
+if ne j_read name plan P_MISSING
+ ret P_BUSY
+end
+marker = new uchar 64 0
+for k ulong 4
+ ag_copy name 0 ag_claim
+ put name 7 uchar add 48 k
+ if ne j_read name marker P_MISSING
+  ret P_BUSY
+ end
+end
+if ne j_init 0
+ ret P_BUSY
+end
+p = new ulong 272 0
+e = new ulong 40 0
+tip = new uchar 32 0
+if ne mode AG_CLOSED
+ for k ulong 4
+  if ne j_load p tip 0
+   ret P_CORRUPT
+  end
+  p_header e p P_OWNER P_ALLOW k ag_cap mode k
+  if ne j_submit e P_CHANGED
+   ret P_BUSY
+  end
+ end
+end
+if ne j_load p tip 0
+ ret P_CORRUPT
+end
+expected = new ulong 272 0
+ag_expected mode expected
+for i ulong 272
+ if ne get p i get expected i
+  ret P_CORRUPT
+ end
+end
+ag_copy plan 0 ag_magic
+j_word plan 8 mode
+ag_copy plan 16 nonce
+ag_copy plan 32 tip
+checksum = new uchar 32 0
+ag_sha part plan 0 64 checksum
+ag_copy plan 64 checksum
+ag_copy name 0 ag_file
+if ne j_create name plan 0
+ ret P_IO
+end
+again = new uchar 96 0
+if or ne ag_plan again mode not j_equal plan again
+ ret P_CORRUPT
+end
+ret 0
+end

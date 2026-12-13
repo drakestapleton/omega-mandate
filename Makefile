@@ -20,6 +20,8 @@ CHECKS := terms flow journal anchor admission profiles capsule capacity request 
 DROID = scout nova pip relay successor
 REQUESTS = $(addprefix ask-,$(DROID))
 PROGRAMS = $(ACTORS) $(REQUESTS) boundary audit examples keeper vectors $(CHECKS)
+.DEFAULT_GOAL := all
+include tests/agent/check.mk
 
 .PHONY: all check pins inspect
 all: $(addprefix $(OUT)/,$(PROGRAMS))
@@ -273,5 +275,5 @@ check-coverage: $(addprefix $(OUT)/,$(addsuffix .om,$(NATIVE)))
 	done
 
 .PHONY: verify
-verify: all check-native check-controls check-proof check-isolation check-restart check-races check-damage check-oracle
+verify: all check-native check-controls check-proof check-isolation check-restart check-races check-damage check-oracle check-agents
 	@echo "OK private pilot suite"

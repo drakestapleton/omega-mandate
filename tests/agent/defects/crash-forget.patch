@@ -1,0 +1,7 @@
+--- agent-crash.om
++++ agent-crash.om
+@@ -3875,3 +3875,3 @@
+ end
+-if or eq get s 38 P_UNKNOWN ne get a 6 0
++if eq get s 38 P_UNKNOWN
+  ag_outcome a AG_UNKNOWN 0

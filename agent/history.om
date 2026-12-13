@@ -1,0 +1,181 @@
+note One public occurrence per channel. A marker is a conservative dispatch
+note fence. If it exists, that occurrence may never send another request.
+note Fields 0 mode, 1 slot, 2 quote, 3 state, 4 next step, 5 offer history (1 seen, 2 declined, 3 scanning decline),
+note 6 dispatch record present, 7 owner review number. Only 2 and 3 are public.
+text ag_receipt_domain "OMRCPT01"
+const AG_READY ulong 1
+const AG_ASK ulong 2
+const AG_WAIT ulong 3
+const AG_HELD ulong 4
+const AG_UNKNOWN ulong 5
+const AG_ACCEPTED ulong 6
+const AG_DONE ulong 7
+const AG_BLOCK ulong 8
+const AG_NO ulong 9
+const AG_REJECT ulong 10
+const AG_BADREF ulong 11
+const AG_OFFLINE ulong 12
+const AG_CLOSED_JOB ulong 13
+const AG_CHANGED ulong 14
+const AG_CHECK ulong 1
+const AG_RUN ulong 2
+const AG_WAKE ulong 3
+
+fn ag_markname slot ulong name edit uchar 12 to void
+ag_copy name 0 ag_claim
+put name 7 uchar add 48 slot
+end
+
+fn ag_generation s view ulong 64 to ulong
+if eq get s 38 P_EMPTY
+ ret get s 35
+end
+ret get s 4
+end
+
+fn ag_marker plan view uchar 96 s view ulong 64 marker edit uchar 64 to bool
+rev = get s 42
+if or eq rev 0 gt rev P_MAX_EVENTS
+ ret false
+end
+b = new uchar 432 0
+tip = new uchar 32 0
+if ne j_pair rev b tip 0
+ ret false
+end
+if or ne j_readword b 8 P_HELD ne j_readword b 72 get s 32
+ ret false
+end
+r = new uchar 32 0
+ag_ref plan get s 32 ag_generation s r
+ag_copy marker 0 r
+ag_copy marker 32 tip
+ret true
+end
+
+fn ag_guard plan view uchar 96 p view ulong 272 a edit ulong 8 to bool
+name = new uchar 12 0
+s = new ulong 64 0
+found = new uchar 64 0
+expect = new uchar 64 0
+for i ulong 4
+ p_load p i s
+ ag_markname i name
+ rc = j_read name found
+ if eq rc P_MISSING
+  if or ne get s 39 0 ge get s 38 P_UNKNOWN
+   ret false
+  end
+ else
+  if or ne rc 0 not ag_marker plan s expect
+   ret false
+  end
+  if not j_equal expect found
+   ret false
+  end
+  if eq i get a 1
+   put a 6 1
+  end
+ end
+end
+ret true
+end
+
+fn ag_back i ulong prior edit uchar 32 a edit ulong 8 receipt edit uchar 64 to bool
+b = new uchar 432 0
+observed = new uchar 32 0
+if ne j_pair i b observed 0
+ ret false
+end
+if not j_equal prior observed
+ ret false
+end
+v = j_readword b 64
+k = j_readword b 72
+if and and eq k get a 1 eq v P_NO eq j_readword b 8 P_CHANGED
+ if ne get a 5 0
+  ret false
+ end
+ put a 5 3
+end
+if eq v P_OFFER
+ if ne j_readword b 216 ag_amount get a 0 k
+  ret false
+ end
+ if eq k get a 1
+  if eq get a 5 3
+   put a 5 2
+  else
+   if ne get a 5 0
+    ret false
+   end
+   put a 5 1
+  end
+ end
+end
+if and eq k get a 1 eq get receipt 0 0
+ if or or eq v P_NO eq v P_YES or eq v P_OBSERVE ge v P_CAPTURE
+  ag_hex32 observed receipt
+ end
+end
+ag_copy prior 0 part b 16 32
+ret true
+end
+
+note The same public scenario can yield identical journal tips on different
+note runs. Bind the public handle to the exercise, slot and last outcome.
+fn ag_receipt plan view uchar 96 slot ulong receipt edit uchar 64 to void
+if eq get receipt 0 0
+ ret
+end
+b = new uchar 112 0
+ag_copy b 0 ag_receipt_domain
+ag_copy b 8 part plan 64 32
+j_word b 40 slot
+ag_copy b 48 receipt
+h = new uchar 32 0
+ag_sha b h
+ag_hex32 h receipt
+end
+
+note Independently walk from the observed tip back to the provisioned prefix.
+note Keep the last receipt for this slot. Never expose neighboring jobs.
+fn ag_trace plan view uchar 96 p view ulong 272 tip view uchar 32 a edit ulong 8 receipt edit uchar 64 to bool
+prior = new uchar 32 0
+ag_copy prior 0 tip
+n = get p 1
+start = ulong 4
+if eq get a 0 AG_CLOSED
+ start = 0
+end
+if lt n start
+ ret false
+end
+for j ulong sub n start bound 256
+ if not ag_back sub n j prior a receipt
+  ret false
+ end
+end
+if or eq get a 5 3 not j_equal prior part plan 32 32
+ ret false
+end
+ag_receipt plan get a 1 receipt
+ret true
+end
+
+fn ag_fence plan view uchar 96 s view ulong 64 to bool
+name = new uchar 12 0
+marker = new uchar 64 0
+back = new uchar 64 0
+if not ag_marker plan s marker
+ ret false
+end
+ag_markname get s 32 name
+if ne j_create name marker 0
+ ret false
+end
+if ne j_read name back 0
+ ret false
+end
+ret j_equal marker back
+end

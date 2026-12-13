@@ -1,0 +1,35 @@
+note Newline-framed stdio only. Any oversized line closes this process
+note before its suffix can be interpreted as another command. An unfinished
+note line at EOF is never evaluated. Host restarts do not reset job state.
+fn am_serve to int
+g = new ulong 6 0
+buf = new uchar 8192 0
+block = new uchar 4096 0
+used = ulong 0
+while true bound 9223372036854775807
+ n = read 0 block 0 4096
+ if lt n 0
+  ret 39
+ end
+ if eq n 0
+  if ne used 0
+   ret 21
+  end
+  ret 0
+ end
+ for i ulong ulong n bound 4096
+  c = get block i
+  if eq c 10
+   am_one part buf 0 used g
+   used = 0
+  else
+   if eq used 8192
+    ret 21
+   end
+   put buf used c
+   used = add used 1
+  end
+ end
+end
+ret 39
+end

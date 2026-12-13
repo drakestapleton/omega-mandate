@@ -1,0 +1,61 @@
+fn ag_parse b view uchar * given edit uchar 64 to ulong
+if ag_same b ag_ping
+ ret AG_CHECK
+end
+if ne len b 74
+ ret 0
+end
+if ne get b 73 10
+ ret 0
+end
+if not ag_ishex part b 9 64
+ ret 0
+end
+ag_fill given 0 part b 9 64
+if ag_same part b 0 9 ag_wake
+ ret AG_WAKE
+end
+if ag_same part b 0 9 ag_do
+ ret AG_RUN
+end
+ret 0
+end
+
+fn ag_output a view ulong 8 ref view uchar 64 receipt view uchar 64 to void
+b = new uchar 142 48
+ag_fill b 0 ag_reply
+put b 7 uchar add 48 div get a 3 10
+put b 8 uchar add 48 rem get a 3 10
+put b 9 32
+put b 10 uchar add 48 ag_next a
+put b 11 32
+if and ag_visible get a 3 ag_ishex ref
+ ag_fill b 12 ref
+end
+put b 76 32
+if and ag_proven get a 3 ag_ishex receipt
+ ag_fill b 77 receipt
+end
+put b 141 10
+md_print b
+end
+
+fn main to int
+if not ag_enter
+ ret 39
+end
+b = new uchar 75 0
+n = ag_frame b
+given = new uchar 64 0
+op = ag_parse part b 0 n given
+if eq op 0
+ ret 21
+end
+a = new ulong 8 0
+put a 1 sub EXAMPLE_ID 301
+ref = new uchar 64 0
+receipt = new uchar 64 0
+ag_drive op given a ref receipt
+ag_output a ref receipt
+ret 0
+end

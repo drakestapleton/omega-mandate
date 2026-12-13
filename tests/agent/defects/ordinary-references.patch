@@ -1,0 +1,7 @@
+--- agent-ordinary.om
++++ agent-ordinary.om
+@@ -4038,3 +4038,3 @@
+  end
+- if or and ne op AG_WAKE ne op AG_RUN not j_equal given access
++ if and ne op AG_WAKE ne op AG_RUN
+   ag_reset a access receipt

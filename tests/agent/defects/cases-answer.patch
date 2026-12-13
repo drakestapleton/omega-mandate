@@ -1,0 +1,7 @@
+--- agent-cases.om
++++ agent-cases.om
+@@ -3192,3 +3192,3 @@
+ if or eq verb P_YES eq verb P_NO
+- if ne who P_OWNER
++ if eq who P_BACKUP
+   ret P_ROLE

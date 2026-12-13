@@ -1,0 +1,38 @@
+text ac_ok "OK process stopped after exclusive dispatch marker. Repeated attempts remain unresolved.\n"
+fn main to int
+nonce = new uchar 16 18
+md_assert ag_provision AG_NORMAL nonce 0
+plan = new uchar 96 0
+md_assert ag_plan plan AG_NORMAL
+p = new ulong 272 0
+tip = new uchar 32 0
+s = new ulong 64 0
+e = new ulong 40 0
+a = new ulong 8 0
+given = new uchar 64 0
+access = new uchar 64 0
+receipt = new uchar 64 0
+ag_drive AG_CHECK given a access receipt
+md_assert get a 3 AG_READY
+ag_copy given 0 access
+md_assert j_load p tip 0
+p_offer p e 0 2400
+md_assert j_submit e P_HELD
+md_assert j_load p tip 0
+p_load p 0 s
+ag_assert ag_fence plan s
+for i ulong 4
+ ag_drive AG_RUN given a access receipt
+ md_assert get a 3 AG_UNKNOWN
+ md_assert get a 4 0
+ md_assert ulong get receipt 0 0
+end
+md_assert j_load p tip 0
+md_assert get p 1 5
+md_assert get p add p_offset 0 39 0
+md_assert p_total p true 2400
+md_assert p_total p false 0
+md_print ac_ok
+md_number get checked 0
+ret 0
+end

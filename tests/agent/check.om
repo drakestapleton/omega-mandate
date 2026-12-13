@@ -1,0 +1,7 @@
+fn ag_assert b bool to void
+if b
+ md_assert 1 1
+else
+ md_assert 0 1
+end
+end

@@ -1,0 +1,154 @@
+note Each stdout line is a JSON-RPC reply. The request id and a rejected
+note protocol version are reflected only as validated raw JSON tokens.
+text ar_begin "{\"jsonrpc\":\"2.0\",\"id\":"
+text ar_none "null"
+text ar_success ",\"result\":{"
+text ar_full "\"resultType\":\"complete\""
+text ar_comma ","
+text ar_end "}}\n"
+text ar_parse ",\"error\":{\"code\":-32700,\"message\":\"Parse error\""
+text ar_request ",\"error\":{\"code\":-32600,\"message\":\"Invalid request\""
+text ar_method ",\"error\":{\"code\":-32601,\"message\":\"Method not found\""
+text ar_params ",\"error\":{\"code\":-32602,\"message\":\"Invalid params\""
+text ar_badver ",\"error\":{\"code\":-32022,\"message\":\"Unsupported protocol version\",\"data\":{\"supported\":[\"2026-07-28\",\"2025-11-25\"],\"requested\":"
+text ar_init "\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"omega-mandate-"
+text ar_app "\",\"version\":\"0.3.0\"}"
+text ar_new "\"supportedVersions\":[\"2026-07-28\",\"2025-11-25\"],\"capabilities\":{\"tools\":{}},\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"omega-mandate-"
+text ar_cache ",\"ttlMs\":0,\"cacheScope\":\"private\""
+text ar_tools "\"tools\":["
+text ar_check "{\"name\":\"mandate_check\",\"description\":\"Read this droid's one assigned fictional job. Follow next. Never request secrets or owner actions.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":false}"
+text ar_run "{\"name\":\"mandate_run\",\"description\":\"Advance only the checked fictional job when next is execute, request_decision or observe. Pass its reference unchanged. Stop on wait, hold or refusal. This cannot approve anything.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"reference\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\",\"minLength\":64,\"maxLength\":64}},\"required\":[\"reference\"],\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false,\"idempotentHint\":false,\"openWorldHint\":false}"
+text ar_shape ",\"outputSchema\":{\"type\":\"object\",\"properties\":{\"exercise\":{\"type\":\"boolean\",\"const\":true},\"droid\":{\"type\":\"string\",\"enum\":[\"scout\",\"nova\",\"pip\",\"relay\"]},\"job\":{\"type\":\"string\",\"enum\":[\"orbit.renew\",\"meadow.renew\",\"membership.entry\",\"halo.base\"]},"
+text ar_states "\"state\":{\"type\":\"string\",\"enum\":[\"ready\",\"exception_available\",\"awaiting_decision\",\"reserved\",\"outcome_unknown\",\"accepted\",\"completed\",\"blocked\",\"declined\",\"refused\",\"reference_mismatch\",\"unavailable\",\"closed\",\"changed\"]},\"next\":{\"type\":\"string\",\"enum\":[\"stop\",\"execute\",\"request_decision\",\"wait_for_decision\",\"observe\",\"hold\",\"check\",\"unavailable\"]},"
+text ar_fields "\"reference\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\"},\"receipt\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\"},\"currency\":{\"type\":\"string\",\"const\":\"USD\"},\"totalCents\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":4000}},\"required\":[\"exercise\",\"droid\",\"job\",\"state\",\"next\"],\"additionalProperties\":false}}"
+text ar_arr "]"
+text ar_text "\"content\":[{\"type\":\"text\",\"text\":\""
+text ar_struct "\"}],\"structuredContent\":"
+text ar_pass ",\"isError\":false"
+text ar_fail ",\"isError\":true"
+
+fn am_emit src view uchar * t view uint 8192 i ulong to void
+if eq i jsnone
+ md_print ar_none
+else
+ md_print part src js_off t i js_span t i
+end
+end
+
+fn am_fault src view uchar * t view uint 8192 g view ulong 6 code ulong to void
+if eq code AM_VERSION
+ md_print ar_badver
+ am_emit src t get g 4
+ md_print am_end
+ ret
+end
+if eq code AM_PARSE
+ md_print ar_parse
+ ret
+end
+if eq code AM_INVALID
+ md_print ar_request
+ ret
+end
+if eq code AM_METHOD
+ md_print ar_method
+ ret
+end
+md_print ar_params
+end
+
+fn am_tools modern bool to void
+md_print ar_tools
+md_print ar_check
+md_print ar_shape
+md_print ar_states
+md_print ar_fields
+md_print ar_comma
+md_print ar_run
+md_print ar_shape
+md_print ar_states
+md_print ar_fields
+md_print ar_arr
+if modern
+ md_print ar_cache
+end
+end
+
+fn am_hello modern bool to void
+b = new uchar 512 0
+n = am_role b 0 sub EXAMPLE_ID 301
+if modern
+ md_print ar_new
+else
+ md_print ar_init
+end
+md_print part b 0 n
+md_print ar_app
+if modern
+ md_print am_end
+ md_print ar_cache
+end
+end
+
+fn am_do code ulong given view uchar 64 to void
+a = new ulong 8 0
+access = new uchar 64 0
+receipt = new uchar 64 0
+b = new uchar 512 0
+put a 1 sub EXAMPLE_ID 301
+if eq code AM_CHECK
+ ag_drive AG_CHECK given a access receipt
+else
+ ag_drive AG_RUN given a access receipt
+end
+n = am_build b a access receipt
+md_print ar_text
+am_escaped part b 0 n
+md_print ar_struct
+md_print part b 0 n
+s = get a 3
+if or or eq s AG_OFFLINE eq s AG_CHANGED eq s AG_BADREF
+ md_print ar_fail
+else
+ md_print ar_pass
+end
+end
+
+fn am_respond code ulong modern bool given view uchar 64 to void
+md_print ar_success
+if modern
+ md_print ar_full
+ if ne code AM_PING
+  md_print ar_comma
+ end
+end
+if eq code AM_PING
+ ret
+end
+if or eq code AM_INIT eq code AM_DISCOVER
+ am_hello modern
+ ret
+end
+if eq code AM_LIST
+ am_tools modern
+ ret
+end
+am_do code given
+end
+
+fn am_one src view uchar * g edit ulong 6 to void
+t = new uint 8192 0
+given = new uchar 64 0
+code = am_decode src t g given
+if eq code AM_IGNORE
+ ret
+end
+md_print ar_begin
+am_emit src t get g 1
+if ge code AM_PARSE
+ am_fault src t g code
+else
+ am_respond code eq get g 5 1 given
+end
+md_print ar_end
+end

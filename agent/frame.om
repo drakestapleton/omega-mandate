@@ -1,0 +1,37 @@
+note Private one-shot numeric job format. No session or secret fields.
+text ag_ping "OMDJ01 1\n"
+text ag_do "OMDJ01 2 "
+text ag_wake "OMDW01 1 "
+text ag_reply "OMDR01 "
+fn ag_frame b edit uchar * to ulong
+n = ulong 0
+while lt n len b bound 145
+ k = read 0 b n sub len b n
+ if lt k 0
+  ret 0
+ end
+ if eq k 0
+  ret n
+ end
+ n = add n ulong k
+end
+ret 0
+end
+
+fn ag_same a view uchar * b view uchar * to bool
+if ne len a len b
+ ret false
+end
+for i ulong len b bound 142
+ if ne get a i get b i
+  ret false
+ end
+end
+ret true
+end
+
+fn ag_fill dst edit uchar * pos ulong value view uchar * to void
+for i ulong len value bound 142
+ put dst add pos i get value i
+end
+end

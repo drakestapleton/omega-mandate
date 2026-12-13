@@ -1,0 +1,6 @@
+fn main to int
+if not ag_enter
+ ret 39
+end
+ret am_serve
+end

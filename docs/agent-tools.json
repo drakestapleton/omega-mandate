@@ -1,0 +1,210 @@
+{
+  "tools": [
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read this droid's one assigned fictional job. Follow next. Never request secrets or owner actions.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "mandate_check",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "const": "USD",
+            "type": "string"
+          },
+          "droid": {
+            "enum": [
+              "scout",
+              "nova",
+              "pip",
+              "relay"
+            ],
+            "type": "string"
+          },
+          "exercise": {
+            "const": true,
+            "type": "boolean"
+          },
+          "job": {
+            "enum": [
+              "orbit.renew",
+              "meadow.renew",
+              "membership.entry",
+              "halo.base"
+            ],
+            "type": "string"
+          },
+          "next": {
+            "enum": [
+              "stop",
+              "execute",
+              "request_decision",
+              "wait_for_decision",
+              "observe",
+              "hold",
+              "check",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "receipt": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "reference": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "exception_available",
+              "awaiting_decision",
+              "reserved",
+              "outcome_unknown",
+              "accepted",
+              "completed",
+              "blocked",
+              "declined",
+              "refused",
+              "reference_mismatch",
+              "unavailable",
+              "closed",
+              "changed"
+            ],
+            "type": "string"
+          },
+          "totalCents": {
+            "maximum": 4000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exercise",
+          "droid",
+          "job",
+          "state",
+          "next"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Advance only the checked fictional job when next is execute, request_decision or observe. Pass its reference unchanged. Stop on wait, hold or refusal. This cannot approve anything.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "reference": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "type": "object"
+      },
+      "name": "mandate_run",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "const": "USD",
+            "type": "string"
+          },
+          "droid": {
+            "enum": [
+              "scout",
+              "nova",
+              "pip",
+              "relay"
+            ],
+            "type": "string"
+          },
+          "exercise": {
+            "const": true,
+            "type": "boolean"
+          },
+          "job": {
+            "enum": [
+              "orbit.renew",
+              "meadow.renew",
+              "membership.entry",
+              "halo.base"
+            ],
+            "type": "string"
+          },
+          "next": {
+            "enum": [
+              "stop",
+              "execute",
+              "request_decision",
+              "wait_for_decision",
+              "observe",
+              "hold",
+              "check",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "receipt": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "reference": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "exception_available",
+              "awaiting_decision",
+              "reserved",
+              "outcome_unknown",
+              "accepted",
+              "completed",
+              "blocked",
+              "declined",
+              "refused",
+              "reference_mismatch",
+              "unavailable",
+              "closed",
+              "changed"
+            ],
+            "type": "string"
+          },
+          "totalCents": {
+            "maximum": 4000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exercise",
+          "droid",
+          "job",
+          "state",
+          "next"
+        ],
+        "type": "object"
+      }
+    }
+  ]
+}

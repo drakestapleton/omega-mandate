@@ -1,0 +1,49 @@
+text ah_good "OK pre-granted scope, closed profile anchor, immutable dispatch and distinct job references\n"
+fn main to int
+nonce = new uchar 16 5
+md_assert ag_provision AG_NORMAL nonce 0
+md_assert ag_provision AG_REVIEW nonce P_BUSY
+plan = new uchar 96 0
+md_assert ag_plan plan AG_NORMAL
+p = new ulong 272 0
+tip = new uchar 32 0
+a = new ulong 8 0
+receipt = new uchar 64 0
+put a 0 AG_NORMAL
+md_assert j_load p tip 0
+ag_assert ag_trace plan p tip a receipt
+r = new uchar 32 0
+r2 = new uchar 32 0
+ag_ref plan 0 2 r
+ag_ref plan 1 2 r2
+ag_assert not j_equal r r2
+ag_ref plan 0 3 r2
+ag_assert not j_equal r r2
+ag_assert ag_guard plan p a
+e = new ulong 40 0
+p_offer p e 0 2400
+md_assert j_submit e P_HELD
+md_assert j_load p tip 0
+ag_assert ag_trace plan p tip a receipt
+md_assert get a 5 1
+s = new ulong 64 0
+p_load p 0 s
+ag_assert ag_fence plan s
+ag_assert not ag_fence plan s
+ag_assert ag_guard plan p a
+md_assert get a 6 1
+p_start p
+ag_assert not ag_guard plan p a
+x = new uchar 64 97
+y = new uchar 64 97
+z = new uchar 64 97
+ag_receipt plan 0 x
+ag_receipt plan 1 y
+ag_assert not j_equal x y
+put plan 68 xor get plan 68 1
+ag_receipt plan 0 z
+ag_assert not j_equal x z
+md_print ah_good
+md_number get checked 0
+ret 0
+end

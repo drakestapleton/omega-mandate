@@ -1,0 +1,17 @@
+fn main to int
+b = new uchar 8192 0
+t = new uint 8192 0
+g = new ulong 6 0
+given = new uchar 64 0
+used = ulong 0
+while lt used 8192 bound 8193
+ n = read 0 b used sub 8192 used
+ if le n 0
+  break
+ end
+ used = add used ulong n
+end
+code = am_decode part b 0 used t g given
+md_number code
+ret 0
+end

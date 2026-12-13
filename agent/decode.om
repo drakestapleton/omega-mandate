@@ -1,0 +1,309 @@
+note One JSON object per line. The transport provides no evidence of
+note delegation. All client metadata is untrusted protocol information.
+const AM_IGNORE ulong 0
+const AM_INIT ulong 1
+const AM_DISCOVER ulong 2
+const AM_PING ulong 3
+const AM_LIST ulong 4
+const AM_CHECK ulong 5
+const AM_RUN ulong 6
+const AM_PARSE ulong 7
+const AM_INVALID ulong 8
+const AM_METHOD ulong 9
+const AM_PARAMS ulong 10
+const AM_VERSION ulong 11
+text ap_rpc "jsonrpc"
+text ap_v2 "2.0"
+text ap_id "id"
+text ap_method "method"
+text ap_params "params"
+text ap_init "initialize"
+text ap_ack "notifications/initialized"
+text ap_find "server/discover"
+text ap_ping "ping"
+text ap_list "tools/list"
+text ap_call "tools/call"
+text ap_meta "_meta"
+text ap_version "io.modelcontextprotocol/protocolVersion"
+text ap_caps "io.modelcontextprotocol/clientCapabilities"
+text ap_info "io.modelcontextprotocol/clientInfo"
+text ap_current "2026-07-28"
+text ap_old "protocolVersion"
+text ap_which "capabilities"
+text ap_who "clientInfo"
+text ap_ver "version"
+text ap_name "name"
+text ap_args "arguments"
+text ap_check "mandate_check"
+text ap_run "mandate_run"
+text ap_ref "reference"
+
+fn am_keyok src view uchar * t view uint 8192 k ulong tail ulong to bool
+key = new uchar 128 0
+size = js_sget src js_off t k key
+if lt size 0
+ ret false
+end
+other = js_mnext t k
+for j ulong tail bound 32
+ if js_streq src js_off t other part key 0 ulong size
+  ret false
+ end
+ other = js_mnext t other
+end
+ret true
+end
+
+fn am_unique src view uchar * t view uint 8192 obj ulong to bool
+n = js_nkids t obj
+if gt n 32
+ ret false
+end
+k = js_first t obj
+for i ulong n bound 32
+ if not am_keyok src t k sub sub n i 1
+  ret false
+ end
+ k = js_mnext t k
+end
+ret true
+end
+
+fn am_unambiguous src view uchar * t view uint 8192 to bool
+total = js_ntok t
+if or gt total 2044 ne js_type t 0 jsobj
+ ret false
+end
+for i ulong total bound 2044
+ if eq js_type t i jsobj
+  if not am_unique src t i
+   ret false
+  end
+ end
+end
+ret true
+end
+
+fn am_get src view uchar * t view uint 8192 obj ulong name view uchar * to ulong
+if ne js_type t obj jsobj
+ ret jsnone
+end
+k = js_first t obj
+for i ulong js_nkids t obj bound 32
+ if js_streq src js_off t k name
+  ret add k 1
+ end
+ k = js_mnext t k
+end
+ret jsnone
+end
+
+fn am_is src view uchar * t view uint 8192 i ulong val view uchar * to bool
+if ne js_type t i jsstr
+ ret false
+end
+ret js_streq src js_off t i val
+end
+
+fn am_idok t view uint 8192 idx ulong to bool
+if gt js_span t idx 258
+ ret false
+end
+if eq js_type t idx jsstr
+ ret true
+end
+ret and eq js_type t idx jsnum le js_nflags t idx 1
+end
+
+fn am_info src view uchar * t view uint 8192 i ulong to bool
+if ne js_type t i jsobj
+ ret false
+end
+if ne js_type t am_get src t i ap_name jsstr
+ ret false
+end
+ret eq js_type t am_get src t i ap_ver jsstr
+end
+
+fn am_init_ok src view uchar * t view uint 8192 p ulong meta ulong to bool
+want = ulong 3
+if ne meta jsnone
+ want = 4
+end
+if ne js_nkids t p want
+ ret false
+end
+if ne js_type t am_get src t p ap_old jsstr
+ ret false
+end
+if ne js_type t am_get src t p ap_which jsobj
+ ret false
+end
+ret am_info src t am_get src t p ap_who
+end
+
+note Session words 0 legacy phase, 1 id, 2 method, 3 params, 4 offered
+note version, 5 modern framing. Only phase spans lines.
+fn am_envelope src view uchar * t view uint 8192 g edit ulong 6 to ulong
+if not am_unambiguous src t
+ ret AM_INVALID
+end
+id = am_get src t 0 ap_id
+if ne id jsnone
+ if not am_idok t id
+  ret AM_INVALID
+ end
+ put g 1 id
+end
+if not am_is src t am_get src t 0 ap_rpc ap_v2
+ ret AM_INVALID
+end
+method = am_get src t 0 ap_method
+if ne js_type t method jsstr
+ ret AM_INVALID
+end
+p = am_get src t 0 ap_params
+want = ulong 2
+if ne p jsnone
+ want = 3
+end
+if eq id jsnone
+ if and eq js_nkids t 0 want eq get g 0 1
+  if or eq p jsnone eq js_type t p jsobj
+   if am_is src t method ap_ack
+    put g 0 2
+   end
+  end
+ end
+ ret AM_IGNORE
+end
+if ne js_nkids t 0 add want 1
+ ret AM_INVALID
+end
+if and ne p jsnone ne js_type t p jsobj
+ ret AM_PARAMS
+end
+put g 2 method
+put g 3 p
+ret AM_CHECK
+end
+
+fn am_call src view uchar * t view uint 8192 p ulong extra ulong given edit uchar 64 to ulong
+tool = am_get src t p ap_name
+args = am_get src t p ap_args
+want = add extra 1
+if ne args jsnone
+ if ne js_type t args jsobj
+  ret AM_PARAMS
+ end
+ want = add want 1
+end
+if ne js_nkids t p want
+ ret AM_PARAMS
+end
+if am_is src t tool ap_check
+ if ne js_nkids t args 0
+  ret AM_PARAMS
+ end
+ ret AM_CHECK
+end
+if or not am_is src t tool ap_run ne js_nkids t args 1
+ ret AM_PARAMS
+end
+r = am_get src t args ap_ref
+if ne js_type t r jsstr
+ ret AM_PARAMS
+end
+if ne js_sget src js_off t r given 64
+ ret AM_PARAMS
+end
+if not ag_ishex given
+ ret AM_PARAMS
+end
+ret AM_RUN
+end
+
+fn am_route src view uchar * t view uint 8192 g edit ulong 6 given edit uchar 64 to ulong
+p = get g 3
+method = get g 2
+meta = am_get src t p ap_meta
+extra = ulong 0
+if ne meta jsnone
+ if ne js_type t meta jsobj
+  ret AM_PARAMS
+ end
+ extra = 1
+end
+v = am_get src t meta ap_version
+if am_is src t method ap_init
+ if or ne get g 0 0 ne v jsnone
+  ret AM_INVALID
+ end
+ if not am_init_ok src t p meta
+  ret AM_PARAMS
+ end
+ put g 0 1
+ ret AM_INIT
+end
+if ne v jsnone
+ if or ne js_type t v jsstr gt js_span t v 128
+  ret AM_PARAMS
+ end
+ if not am_is src t v ap_current
+  put g 4 v
+  ret AM_VERSION
+ end
+ if ne js_type t am_get src t meta ap_caps jsobj
+  ret AM_PARAMS
+ end
+ info = am_get src t meta ap_info
+ if ne info jsnone
+  if not am_info src t info
+   ret AM_PARAMS
+  end
+ end
+ put g 5 1
+else
+ if eq get g 0 0
+  ret AM_PARAMS
+ end
+ if and ne get g 0 2 not am_is src t method ap_ping
+  ret AM_INVALID
+ end
+end
+if am_is src t method ap_call
+ ret am_call src t p extra given
+end
+if ne js_nkids t p extra
+ ret AM_PARAMS
+end
+if and eq get g 5 1 am_is src t method ap_find
+ ret AM_DISCOVER
+end
+if am_is src t method ap_ping
+ ret AM_PING
+end
+if am_is src t method ap_list
+ ret AM_LIST
+end
+ret AM_METHOD
+end
+
+fn am_decode src view uchar * t edit uint 8192 g edit ulong 6 given edit uchar 64 to ulong
+put g 1 jsnone
+put g 2 jsnone
+put g 3 jsnone
+put g 4 jsnone
+put g 5 0
+if ne js_init t 8192 16 0
+ ret AM_PARSE
+end
+if le js_parse src t len src 0
+ ret AM_PARSE
+end
+v = am_envelope src t g
+if ne v AM_CHECK
+ ret v
+end
+ret am_route src t g given
+end

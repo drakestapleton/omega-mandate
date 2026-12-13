@@ -1,0 +1,100 @@
+note Only fixtures. Neither the droid nor its model supplies the source price,
+note chooses a profile, identifies a principal, or chooses a privileged verb.
+text ag_file "plan0001.cfg"
+text ag_magic "OMPLAN01"
+text ag_domain "OMJOB001"
+text ag_claim "send-000.job"
+text ag_hex "0123456789abcdef"
+const AG_NORMAL ulong 1
+const AG_REVIEW ulong 2
+const AG_LOST ulong 3
+const AG_REFUSE ulong 4
+const AG_HARD ulong 5
+const AG_CLOSED ulong 6
+const AG_SILENT ulong 7
+const AG_CONTEST ulong 8
+fn ag_amount mode ulong slot ulong to ulong
+if ge slot 2
+ ret 0
+end
+if eq mode AG_CONTEST
+ ret 3000
+end
+if eq slot 1
+ if eq mode AG_LOST
+  ret 2400
+ end
+ ret 1500
+end
+if or eq mode AG_REVIEW eq mode AG_LOST
+ ret 3500
+end
+if eq mode AG_HARD
+ ret 4001
+end
+ret 2400
+end
+
+fn ag_cap mode ulong slot ulong to ulong
+if ge slot 2
+ ret 0
+end
+if and eq slot 0 eq mode AG_LOST
+ ret 3500
+end
+ret 3000
+end
+
+fn ag_copy dst edit uchar * offset ulong src view uchar * to void
+for i ulong len src bound 4096
+ put dst add offset i get src i
+end
+end
+
+fn ag_sha b view uchar * digest edit uchar 32 to void
+for i ulong len b bound 432
+ put sh_dat i get b i
+end
+sh_all len b
+for i ulong 32
+ put digest i get sh_dig i
+end
+end
+
+fn ag_hex32 b view uchar 32 h edit uchar 64 to void
+for i ulong 32
+ v = get b i
+ put h mul i 2 get ag_hex shr ulong v 4
+ put h add mul i 2 1 get ag_hex and ulong v 15
+end
+end
+
+fn ag_ref plan view uchar 96 slot ulong generation ulong ref edit uchar 32 to void
+b = new uchar 56 0
+ag_copy b 0 ag_domain
+ag_copy b 8 part plan 64 32
+j_word b 40 slot
+j_word b 48 generation
+ag_sha b ref
+end
+
+fn ag_plan plan edit uchar 96 to ulong
+name = new uchar 12 0
+ag_copy name 0 ag_file
+if ne j_read name plan 0
+ ret 0
+end
+if not j_equal part plan 0 8 ag_magic
+ ret 0
+end
+mode = j_readword plan 8
+if or lt mode AG_NORMAL gt mode AG_CONTEST
+ ret 0
+end
+digest = new uchar 32 0
+ag_sha part plan 0 64 digest
+if not j_equal digest part plan 64 32
+ ret 0
+end
+ret mode
+end

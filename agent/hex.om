@@ -1,0 +1,12 @@
+fn ag_ishex s view uchar * to bool
+if ne len s 64
+ ret false
+end
+for i ulong 64
+ c = get s i
+ if or or lt c 48 gt c 102 and gt c 57 lt c 97
+  ret false
+ end
+end
+ret true
+end

@@ -1,0 +1,54 @@
+note Stdin and stdout only. No directory, credentials or owner operations.
+note An agent host routes this single frame back to the same fixed channel.
+text ag_zero "0000000000000000000000000000000000000000000000000000000000000000"
+fn ag_peer b view uchar 143 to int
+if not ag_same part b 0 7 ag_reply
+ ret 21
+end
+if or or ne get b 9 32 ne get b 11 32 or ne get b 76 32 ne get b 141 10
+ ret 21
+end
+if or not ag_ishex part b 12 64 not ag_ishex part b 77 64
+ ret 21
+end
+tens = get b 7
+ones = get b 8
+how = get b 10
+if or or lt tens 48 gt tens 49 or lt ones 48 gt ones 57
+ ret 21
+end
+state = add mul 10 sub ulong tens 48 sub ulong ones 48
+if or or eq state 0 gt state 14 or lt how 48 gt how 55
+ ret 21
+end
+if and and ne how 49 ne how 50 ne how 52
+ ret 0
+end
+if eq how 49
+ if and and ne state 1 ne state 4 ne state 6
+  ret 21
+ end
+else
+ if or and eq how 50 ne state 2 and eq how 52 ne state 5
+  ret 21
+ end
+end
+if ag_same part b 12 64 ag_zero
+ ret 21
+end
+request = new uchar 74 0
+ag_fill request 0 ag_do
+ag_fill request 9 part b 12 64
+put request 73 10
+md_print request
+ret 0
+end
+
+fn main to int
+b = new uchar 143 0
+n = ag_frame b
+if ne n 142
+ ret 21
+end
+ret ag_peer b
+end
