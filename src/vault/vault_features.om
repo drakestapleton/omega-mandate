@@ -1,0 +1,769 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/vault/vault_features.om: Pure Seeded OM-2 Gate E (M14) Owner Vault Feature Parity Engine
+note (100% owner-standalone, zero droids):
+note   - OMAT01 Encrypted Document/Attachment Chunks (ChaCha20-Poly1305 AEAD + SHA-256 digest)
+note   - In-Memory Case-Insensitive Local Indexed Search (zero disk plaintext)
+note   - OMVS01 Encrypted & Owner-Ed25519-Signed Monotonic Delta Sync (Mac <-> Spark)
+note   - OMSH01 X25519 + HKDF-SHA256 + ChaCha20-Poly1305 + Ed25519 Scoped Sharing Envelopes
+note   - Exact-Origin Autofill Matcher & Dev Credential (SSH / API Token) Validation
+note Composes after: src/crypto/sha2_hmac.om, vendor/omega/chacha.om, src/vault/x25519.om,
+note                 vendor/halo/{sha512,ed25519,ed_sign}.om.
+note Library unit: no om2 header, no main, no mutable globals. Prefix: vf_*.
+
+const VF_RC_OK ulong 0
+const VF_RC_BAD_PARAM ulong 1
+const VF_RC_BAD_MAGIC ulong 2
+const VF_RC_BAD_AUTH ulong 3
+const VF_RC_BAD_SIG ulong 4
+const VF_RC_REPLAY ulong 5
+const VF_RC_EXPIRED ulong 6
+const VF_RC_BAD_DIGEST ulong 7
+const VF_RC_WRONG_RECIP ulong 8
+const VF_RC_RNG_FAIL ulong 9
+
+const VF_AT_HDR ulong 74
+const VF_VS_HDR ulong 56
+const VF_SH_HDR ulong 96
+const VF_SIG_TRL ulong 96
+const VF_MAX_PT ulong 1024
+
+const VF_SCOPE_READONLY ulong 1
+const VF_SCOPE_NOEXPORT ulong 2
+const VF_OP_UPSERT ulong 1
+const VF_OP_DELETE ulong 2
+
+text vf_m_at "OMAT01"
+text vf_m_vs "OMVS01"
+text vf_m_sh "OMSH01"
+text vf_i_at "OMAT01-CHUNK-V1"
+text vf_i_vs "OMVS01-SYNC-V1"
+text vf_i_sh "OMSH01-SHARE-V1"
+text vf_d_vs "OMVS01-SIG-V1"
+text vf_d_sh "OMSH01-SIG-V1"
+
+fn vf_wipe buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn vf_ct_eq a view uchar * b view uchar * n ulong to bool
+  d = ulong 0
+  for i ulong n
+    d = or d xor ulong get a i ulong get b i
+  end
+  ret eq d 0
+end
+
+fn vf_put_u32 dst edit uchar * pos ulong v ulong to void
+  for i ulong 4
+    put dst add pos i uchar and shr v mul i 8 255
+  end
+end
+
+fn vf_get_u32 src view uchar * pos ulong to ulong
+  v = ulong 0
+  for i ulong 4
+    v = or v shl ulong get src add pos i mul i 8
+  end
+  ret v
+end
+
+fn vf_put_u64 dst edit uchar * pos ulong v ulong to void
+  for i ulong 8
+    put dst add pos i uchar and shr v mul i 8 255
+  end
+end
+
+fn vf_get_u64 src view uchar * pos ulong to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get src add pos i mul i 8
+  end
+  ret v
+end
+
+fn vf_rand dst edit uchar * n ulong to bool
+  got = ulong 0
+  while lt got n bound 64
+    r = random dst got sub n got 0
+    if le r 0
+      ret false
+    end
+    got = add got ulong r
+  end
+  ret true
+end
+
+fn vf_hkdf_ext salt view uchar * ikm view uchar 32 prk edit uchar 32 to void
+  si = new uchar 128 0
+  sl = len salt
+  if gt add sl 32 128
+    trap 3
+  end
+  for i ulong sl
+    put si i get salt i
+  end
+  for i ulong 32
+    put si add sl i get ikm i
+  end
+  dl = hkdf_extract 256 part si 0 add sl 32 sl prk
+  vf_wipe si 128
+  if ne dl 32
+    trap 1
+  end
+end
+
+fn vf_hkdf_key salt view uchar * ikm view uchar 32 info view uchar * key_out edit uchar 32 to void
+  prk = new uchar 32 0
+  pi = new uchar 64 0
+  vf_hkdf_ext salt ikm prk
+  il = len info
+  if gt add 32 il 64
+    trap 3
+  end
+  for i ulong 32
+    put pi i get prk i
+  end
+  for i ulong il
+    put pi add 32 i get info i
+  end
+  rc = hkdf_expand 256 part pi 0 add 32 il 32 key_out
+  vf_wipe prk 32
+  vf_wipe pi 64
+  if ne rc 0
+    trap 1
+  end
+end
+
+fn vf_build_kn key view uchar 32 nonce view uchar 12 kn edit uchar 44 to void
+  for i ulong 32
+    put kn i get key i
+  end
+  for i ulong 12
+    put kn add 32 i get nonce i
+  end
+end
+
+note ---- 1. Exact-Origin Matcher & Case-Insensitive In-Memory Search ----
+
+fn vf_origin_exact_match a view uchar * b view uchar * to bool
+  if or eq len a 0 ne len a len b
+    ret false
+  end
+  ret vf_ct_eq a b len a
+end
+
+fn vf_lower_ch c uchar to uchar
+  if and ge c 65 le c 90
+    ret add c 32
+  end
+  ret c
+end
+
+fn vf_ci_contains hay view uchar * needle view uchar * to bool
+  nl = len needle
+  hl = len hay
+  if eq nl 0
+    ret true
+  end
+  if gt nl hl
+    ret false
+  end
+  lim = add sub hl nl 1
+  for i ulong lim
+    ok = true
+    for j ulong nl
+      if ne vf_lower_ch get hay add i j vf_lower_ch get needle j
+        ok = false
+        break
+      end
+    end
+    if ok
+      ret true
+    end
+  end
+  ret false
+end
+
+note ---- 2. OMAT01 Encrypted Document / Attachment Chunks ----
+
+fn vf_at_build_hdr meta view uchar 20 pt view uchar * hdr edit uchar 74 to bool
+  dig = new uchar 32 0
+  if not vf_rand part hdr 62 12 12
+    ret false
+  end
+  dl = sha2_digest 256 pt dig
+  if ne dl 32
+    trap 1
+  end
+  for i ulong 6
+    put hdr i get vf_m_at i
+  end
+  put hdr 6 1
+  put hdr 7 0
+  for i ulong 16
+    put hdr add 8 i get meta i
+  end
+  for i ulong 4
+    put hdr add 24 i get meta add 16 i
+  end
+  vf_put_u32 hdr 28 len pt
+  for i ulong 32
+    put hdr add 32 i get dig i
+  end
+  ret true
+end
+
+fn vf_at_aead_seal key view uchar 32 hdr view uchar 74 pt view uchar * ct_out edit uchar * to ulong
+  nonce = new uchar 12 0
+  kn = new uchar 44 0
+  buf = new uchar 1040 0
+  for i ulong 12
+    put nonce i get hdr add 62 i
+  end
+  vf_build_kn key nonce kn
+  pl = len pt
+  for i ulong pl
+    put buf i get pt i
+  end
+  sr = aead_chacha_seal kn hdr part buf 0 add pl 16
+  for i ulong add pl 16
+    put ct_out i get buf i
+  end
+  vf_wipe kn 44
+  vf_wipe buf 1040
+  ret sr
+end
+
+note Seal OMAT01 chunk. meta(20) = doc_id[0..16) || chunk_idx_le4[16..20).
+fn vf_attach_seal vmk view uchar 32 meta view uchar 20 pt view uchar * dst edit uchar * to ulong
+  pl = len pt
+  if or gt pl VF_MAX_PT lt len dst add pl 90
+    ret VF_RC_BAD_PARAM
+  end
+  hdr = new uchar 74 0
+  ak = new uchar 32 0
+  if not vf_at_build_hdr meta pt hdr
+    ret VF_RC_RNG_FAIL
+  end
+  vf_hkdf_key part meta 0 16 vmk vf_i_at ak
+  for i ulong VF_AT_HDR
+    put dst i get hdr i
+  end
+  sr = vf_at_aead_seal ak hdr pt part dst VF_AT_HDR add pl 16
+  vf_wipe ak 32
+  if ne sr 0
+    ret VF_RC_BAD_AUTH
+  end
+  ret VF_RC_OK
+end
+
+fn vf_at_aead_open key view uchar 32 hdr view uchar 74 ct view uchar * pt_out edit uchar * to ulong
+  nonce = new uchar 12 0
+  kn = new uchar 44 0
+  buf = new uchar 1040 0
+  for i ulong 12
+    put nonce i get hdr add 62 i
+  end
+  vf_build_kn key nonce kn
+  cl = len ct
+  for i ulong cl
+    put buf i get ct i
+  end
+  rc = aead_chacha_open kn hdr part buf 0 cl
+  if eq rc 0
+    for i ulong sub cl 16
+      put pt_out i get buf i
+    end
+  end
+  vf_wipe kn 44
+  vf_wipe buf 1040
+  ret rc
+end
+
+fn vf_attach_open vmk view uchar 32 pkt view uchar * pt_out edit uchar * pt_len_out edit ulong 1 to ulong
+  if lt len pkt 90
+    ret VF_RC_BAD_MAGIC
+  end
+  if or not vf_ct_eq pkt vf_m_at 6 ne get pkt 6 1
+    ret VF_RC_BAD_MAGIC
+  end
+  pl = vf_get_u32 pkt 28
+  if or gt pl VF_MAX_PT or ne len pkt add pl 90 lt len pt_out pl
+    ret VF_RC_BAD_PARAM
+  end
+  hdr = new uchar 74 0
+  ak = new uchar 32 0
+  for i ulong VF_AT_HDR
+    put hdr i get pkt i
+  end
+  vf_hkdf_key part hdr 8 16 vmk vf_i_at ak
+  rc = vf_at_aead_open ak hdr part pkt VF_AT_HDR add pl 16 pt_out
+  vf_wipe ak 32
+  if ne rc 0
+    vf_wipe pt_out pl
+    ret VF_RC_BAD_AUTH
+  end
+  dig = new uchar 32 0
+  dl = sha2_digest 256 part pt_out 0 pl dig
+  if ne dl 32
+    trap 1
+  end
+  if not vf_ct_eq dig part hdr 32 32 32
+    vf_wipe pt_out pl
+    ret VF_RC_BAD_DIGEST
+  end
+  put pt_len_out 0 pl
+  ret VF_RC_OK
+end
+
+note ---- 3. Shared Ed25519 Envelope Sign / Verify ----
+
+fn vf_sign_envelope dom view uchar * body view uchar * owner_seed view uchar 32 trl edit uchar 96 to void
+  pk = new uchar 32 0
+  sig = new uchar 64 0
+  msg = new uchar 65536 0
+  ues_pubkey owner_seed pk
+  dl = len dom
+  bl = len body
+  for i ulong dl
+    put msg i get dom i
+  end
+  for i ulong bl
+    put msg add dl i get body i
+  end
+  ues_sign owner_seed msg add dl bl sig
+  for i ulong 32
+    put trl i get pk i
+  end
+  for i ulong 64
+    put trl add 32 i get sig i
+  end
+  vf_wipe msg add dl bl
+  vf_wipe sig 64
+end
+
+fn vf_vrfy_envelope dom view uchar * body view uchar * trl view uchar 96 owner_pub view uchar 32 to bool
+  if not vf_ct_eq part trl 0 32 owner_pub 32
+    ret false
+  end
+  sig = new uchar 64 0
+  msg = new uchar 65536 0
+  dl = len dom
+  bl = len body
+  for i ulong dl
+    put msg i get dom i
+  end
+  for i ulong bl
+    put msg add dl i get body i
+  end
+  for i ulong 64
+    put sig i get trl add 32 i
+  end
+  ret eq edverify owner_pub msg add dl bl sig 0 1
+end
+
+fn vf_append_trl dst edit uchar * off ulong trl view uchar 96 to void
+  for i ulong VF_SIG_TRL
+    put dst add off i get trl i
+  end
+end
+
+fn vf_sign_and_append kind ulong dst edit uchar * body_len ulong keys view uchar 64 to void
+  seed = new uchar 32 0
+  trl = new uchar 96 0
+  k_off = ulong 0
+  if eq kind 1
+    k_off = 32
+  end
+  for i ulong 32
+    put seed i get keys add k_off i
+  end
+  if eq kind 1
+    vf_sign_envelope vf_d_vs part dst 0 body_len seed trl
+  else
+    vf_sign_envelope vf_d_sh part dst 0 body_len seed trl
+  end
+  vf_wipe seed 32
+  vf_append_trl dst body_len trl
+end
+
+note ---- 4. OMVS01 Encrypted & Ed25519-Signed Monotonic Delta Sync ----
+
+fn vf_vs_build_hdr meta_id view uchar 40 pl ulong hdr edit uchar 56 to bool
+  if not vf_rand part hdr 40 12 12
+    ret false
+  end
+  for i ulong 6
+    put hdr i get vf_m_vs i
+  end
+  put hdr 6 1
+  put hdr 7 get meta_id 0
+  for i ulong 32
+    put hdr add 8 i get meta_id add 8 i
+  end
+  vf_put_u32 hdr 52 pl
+  ret true
+end
+
+fn vf_vs_aead_seal vmk view uchar 32 hdr view uchar 56 pt view uchar * ct_out edit uchar * to ulong
+  sk = new uchar 32 0
+  nonce = new uchar 12 0
+  kn = new uchar 44 0
+  buf = new uchar 1040 0
+  vf_hkdf_key part hdr 24 16 vmk vf_i_vs sk
+  for i ulong 12
+    put nonce i get hdr add 40 i
+  end
+  vf_build_kn sk nonce kn
+  pl = len pt
+  for i ulong pl
+    put buf i get pt i
+  end
+  sr = aead_chacha_seal kn hdr part buf 0 add pl 16
+  for i ulong add pl 16
+    put ct_out i get buf i
+  end
+  vf_wipe sk 32
+  vf_wipe kn 44
+  vf_wipe buf 1040
+  ret sr
+end
+
+note Seal OMVS01 sync delta.
+note meta_id(40): op(1) || rsv(7) || seq_le8(8) || epoch_le8(8) || rec_id(16).
+note keys(64): vmk[0..32) || owner_ed_seed[32..64). Returns pkt len > 0 or 0.
+fn vf_sync_seal meta_id view uchar 40 keys view uchar 64 pt view uchar * dst edit uchar * to ulong
+  pl = len pt
+  tot = add pl 168
+  if or gt pl VF_MAX_PT lt len dst tot
+    ret 0
+  end
+  hdr = new uchar 56 0
+  if not vf_vs_build_hdr meta_id pl hdr
+    ret 0
+  end
+  for i ulong VF_VS_HDR
+    put dst i get hdr i
+  end
+  vmk = new uchar 32 0
+  for i ulong 32
+    put vmk i get keys i
+  end
+  sr = vf_vs_aead_seal vmk hdr pt part dst VF_VS_HDR add pl 16
+  vf_wipe vmk 32
+  if ne sr 0
+    ret 0
+  end
+  vf_sign_and_append 1 dst add VF_VS_HDR add pl 16 keys
+  ret tot
+end
+
+fn vf_vs_aead_open vmk view uchar 32 hdr view uchar 56 ct view uchar * pt_out edit uchar * to ulong
+  sk = new uchar 32 0
+  nonce = new uchar 12 0
+  kn = new uchar 44 0
+  buf = new uchar 1040 0
+  vf_hkdf_key part hdr 24 16 vmk vf_i_vs sk
+  for i ulong 12
+    put nonce i get hdr add 40 i
+  end
+  vf_build_kn sk nonce kn
+  cl = len ct
+  for i ulong cl
+    put buf i get ct i
+  end
+  rc = aead_chacha_open kn hdr part buf 0 cl
+  if eq rc 0
+    for i ulong sub cl 16
+      put pt_out i get buf i
+    end
+  end
+  vf_wipe sk 32
+  vf_wipe kn 44
+  vf_wipe buf 1040
+  ret rc
+end
+
+fn vf_vs_check_sig pkt view uchar * body_len ulong keys view uchar 64 to bool
+  trl = new uchar 96 0
+  opub = new uchar 32 0
+  for i ulong VF_SIG_TRL
+    put trl i get pkt add body_len i
+  end
+  for i ulong 32
+    put opub i get keys add 32 i
+  end
+  ret vf_vrfy_envelope vf_d_vs part pkt 0 body_len trl opub
+end
+
+fn vf_vs_open_body pkt view uchar * pl ulong keys view uchar 64 pt_out edit uchar * to ulong
+  hdr = new uchar 56 0
+  vmk = new uchar 32 0
+  for i ulong VF_VS_HDR
+    put hdr i get pkt i
+  end
+  for i ulong 32
+    put vmk i get keys i
+  end
+  rc = vf_vs_aead_open vmk hdr part pkt VF_VS_HDR add pl 16 pt_out
+  vf_wipe vmk 32
+  if ne rc 0
+    vf_wipe pt_out pl
+    ret VF_RC_BAD_AUTH
+  end
+  ret VF_RC_OK
+end
+
+note Open & verify OMVS01 sync delta.
+note keys(64) = vmk[0..32) || owner_ed_pub[32..64). state = [last_seq, min_epoch, out_seq, out_pt_len].
+fn vf_sync_open pkt view uchar * keys view uchar 64 state edit ulong 4 pt_out edit uchar * to ulong
+  if lt len pkt 168
+    ret VF_RC_BAD_MAGIC
+  end
+  if or not vf_ct_eq pkt vf_m_vs 6 ne get pkt 6 1
+    ret VF_RC_BAD_MAGIC
+  end
+  pl = vf_get_u32 pkt 52
+  if or gt pl VF_MAX_PT or ne len pkt add pl 168 lt len pt_out pl
+    ret VF_RC_BAD_PARAM
+  end
+  if not vf_vs_check_sig pkt add VF_VS_HDR add pl 16 keys
+    ret VF_RC_BAD_SIG
+  end
+  seq = vf_get_u64 pkt 8
+  if or le seq get state 0 lt vf_get_u64 pkt 16 get state 1
+    ret VF_RC_REPLAY
+  end
+  rc = vf_vs_open_body pkt pl keys pt_out
+  if ne rc VF_RC_OK
+    ret rc
+  end
+  put state 2 seq
+  put state 3 pl
+  ret VF_RC_OK
+end
+
+note ---- 5. OMSH01 X25519 + HKDF + ChaCha20-Poly1305 + Ed25519 Scoped Sharing ----
+
+fn vf_sh_derive_sk eph_pub view uchar 32 recip_pub view uchar 32 ss view uchar 32 sk_out edit uchar 32 to void
+  salt = new uchar 64 0
+  for i ulong 32
+    put salt i get eph_pub i
+    put salt add 32 i get recip_pub i
+  end
+  vf_hkdf_key salt ss vf_i_sh sk_out
+end
+
+fn vf_sh_ecdh_seal rec_pk view uchar 32 eph_pk edit uchar 32 sk_out edit uchar 32 to bool
+  eph_sk = new uchar 32 0
+  ss = new uchar 32 0
+  if not vf_rand eph_sk 32
+    ret false
+  end
+  if ne x25519_base eph_pk eph_sk 0
+    vf_wipe eph_sk 32
+    ret false
+  end
+  if ne x25519_scalarmult ss eph_sk rec_pk 0
+    vf_wipe eph_sk 32
+    ret false
+  end
+  vf_wipe eph_sk 32
+  vf_sh_derive_sk eph_pk rec_pk ss sk_out
+  vf_wipe ss 32
+  ret true
+end
+
+fn vf_sh_build_hdr meta view ulong 2 eph_pk view uchar 32 rec_pk view uchar 32 pl ulong hdr edit uchar 96 to bool
+  if not vf_rand part hdr 80 12 12
+    ret false
+  end
+  for i ulong 6
+    put hdr i get vf_m_sh i
+  end
+  put hdr 6 1
+  put hdr 7 uchar get meta 0
+  vf_put_u64 hdr 8 get meta 1
+  for i ulong 32
+    put hdr add 16 i get eph_pk i
+    put hdr add 48 i get rec_pk i
+  end
+  vf_put_u32 hdr 92 pl
+  ret true
+end
+
+fn vf_sh_aead_seal sk view uchar 32 hdr view uchar 96 pt view uchar * ct_out edit uchar * to ulong
+  nonce = new uchar 12 0
+  kn = new uchar 44 0
+  buf = new uchar 1040 0
+  for i ulong 12
+    put nonce i get hdr add 80 i
+  end
+  vf_build_kn sk nonce kn
+  pl = len pt
+  for i ulong pl
+    put buf i get pt i
+  end
+  sr = aead_chacha_seal kn hdr part buf 0 add pl 16
+  for i ulong add pl 16
+    put ct_out i get buf i
+  end
+  vf_wipe kn 44
+  vf_wipe buf 1040
+  ret sr
+end
+
+fn vf_sh_prep meta view ulong 2 keys view uchar 64 pl ulong hdr edit uchar 96 sk edit uchar 32 to bool
+  rec_pk = new uchar 32 0
+  eph_pk = new uchar 32 0
+  for i ulong 32
+    put rec_pk i get keys add 32 i
+  end
+  if not vf_sh_ecdh_seal rec_pk eph_pk sk
+    ret false
+  end
+  if not vf_sh_build_hdr meta eph_pk rec_pk pl hdr
+    vf_wipe sk 32
+    ret false
+  end
+  ret true
+end
+
+note Seal OMSH01 scoped share envelope.
+note meta = [scope_flags, expires_s], keys(64) = owner_ed_seed[0..32) || recip_x25519_pub[32..64).
+fn vf_share_seal meta view ulong 2 keys view uchar 64 pt view uchar * dst edit uchar * to ulong
+  pl = len pt
+  tot = add pl 208
+  if or gt pl VF_MAX_PT lt len dst tot
+    ret 0
+  end
+  sk = new uchar 32 0
+  hdr = new uchar 96 0
+  if not vf_sh_prep meta keys pl hdr sk
+    ret 0
+  end
+  for i ulong VF_SH_HDR
+    put dst i get hdr i
+  end
+  sr = vf_sh_aead_seal sk hdr pt part dst VF_SH_HDR add pl 16
+  vf_wipe sk 32
+  if ne sr 0
+    ret 0
+  end
+  vf_sign_and_append 2 dst add VF_SH_HDR add pl 16 keys
+  ret tot
+end
+
+fn vf_sh_aead_open sk view uchar 32 hdr view uchar 96 ct view uchar * pt_out edit uchar * to ulong
+  nonce = new uchar 12 0
+  kn = new uchar 44 0
+  buf = new uchar 1040 0
+  for i ulong 12
+    put nonce i get hdr add 80 i
+  end
+  vf_build_kn sk nonce kn
+  cl = len ct
+  for i ulong cl
+    put buf i get ct i
+  end
+  rc = aead_chacha_open kn hdr part buf 0 cl
+  if eq rc 0
+    for i ulong sub cl 16
+      put pt_out i get buf i
+    end
+  end
+  vf_wipe kn 44
+  vf_wipe buf 1040
+  ret rc
+end
+
+fn vf_sh_check_sig pkt view uchar * body_len ulong keys view uchar 64 to bool
+  trl = new uchar 96 0
+  opub = new uchar 32 0
+  for i ulong VF_SIG_TRL
+    put trl i get pkt add body_len i
+  end
+  for i ulong 32
+    put opub i get keys i
+  end
+  ret vf_vrfy_envelope vf_d_sh part pkt 0 body_len trl opub
+end
+
+fn vf_sh_ecdh_open hdr view uchar 96 keys view uchar 64 sk_out edit uchar 32 to ulong
+  rec_sk = new uchar 32 0
+  rec_pk = new uchar 32 0
+  eph_pk = new uchar 32 0
+  ss = new uchar 32 0
+  for i ulong 32
+    put rec_sk i get keys add 32 i
+    put eph_pk i get hdr add 16 i
+  end
+  if ne x25519_base rec_pk rec_sk 0
+    vf_wipe rec_sk 32
+    ret VF_RC_WRONG_RECIP
+  end
+  if not vf_ct_eq rec_pk part hdr 48 32 32
+    vf_wipe rec_sk 32
+    ret VF_RC_WRONG_RECIP
+  end
+  if ne x25519_scalarmult ss rec_sk eph_pk 0
+    vf_wipe rec_sk 32
+    ret VF_RC_BAD_AUTH
+  end
+  vf_wipe rec_sk 32
+  vf_sh_derive_sk eph_pk rec_pk ss sk_out
+  vf_wipe ss 32
+  ret VF_RC_OK
+end
+
+fn vf_sh_open_body pkt view uchar * pl ulong keys view uchar 64 pt_out edit uchar * to ulong
+  hdr = new uchar 96 0
+  sk = new uchar 32 0
+  for i ulong VF_SH_HDR
+    put hdr i get pkt i
+  end
+  rc = vf_sh_ecdh_open hdr keys sk
+  if ne rc VF_RC_OK
+    ret rc
+  end
+  arc = vf_sh_aead_open sk hdr part pkt VF_SH_HDR add pl 16 pt_out
+  vf_wipe sk 32
+  if ne arc 0
+    vf_wipe pt_out pl
+    ret VF_RC_BAD_AUTH
+  end
+  ret VF_RC_OK
+end
+
+note Open & verify OMSH01 scoped share envelope.
+note keys(64) = owner_ed_pub[0..32) || recip_x25519_priv[32..64). meta_io = [now_s, out_scope, out_pt_len].
+fn vf_share_open pkt view uchar * keys view uchar 64 meta_io edit ulong 3 pt_out edit uchar * to ulong
+  if lt len pkt 208
+    ret VF_RC_BAD_MAGIC
+  end
+  if or not vf_ct_eq pkt vf_m_sh 6 ne get pkt 6 1
+    ret VF_RC_BAD_MAGIC
+  end
+  pl = vf_get_u32 pkt 92
+  if or gt pl VF_MAX_PT or ne len pkt add pl 208 lt len pt_out pl
+    ret VF_RC_BAD_PARAM
+  end
+  if not vf_sh_check_sig pkt add VF_SH_HDR add pl 16 keys
+    ret VF_RC_BAD_SIG
+  end
+  if gt get meta_io 0 vf_get_u64 pkt 8
+    ret VF_RC_EXPIRED
+  end
+  rc = vf_sh_open_body pkt pl keys pt_out
+  if ne rc VF_RC_OK
+    ret rc
+  end
+  put meta_io 1 ulong get pkt 7
+  put meta_io 2 pl
+  ret VF_RC_OK
+end

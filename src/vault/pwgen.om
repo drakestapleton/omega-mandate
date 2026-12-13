@@ -1,0 +1,159 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/vault/pwgen.om: Pure Seeded OM-2 CSPRNG Unbiased Password & Passphrase Generator.
+note   - Uses OS CSPRNG (random syscall) on both Linux aarch64 and macOS arm64.
+note   - Zero modulo bias via strict rejection sampling (limit = 256 - (256 % N)).
+note   - Guaranteed 4-class password policy (upper, lower, digit, symbol) + unbiased Fisher-Yates shuffle.
+note   - Exact 256-word curated wordlist (8 bits/word exact entropy, zero bias).
+note Library unit: no om2 header, no main, no mutable globals. Prefix: pwg_*.
+
+const PWG_RC_OK ulong 0
+const PWG_RC_WEAK_LEN ulong 1
+const PWG_RC_BAD_BUF ulong 2
+const PWG_RC_RNG_FAIL ulong 3
+
+const PWG_MIN_PW_LEN ulong 16
+const PWG_MAX_PW_LEN ulong 64
+const PWG_MIN_WORDS ulong 6
+const PWG_MAX_WORDS ulong 16
+
+text pwg_upper "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+text pwg_lower "abcdefghijklmnopqrstuvwxyz"
+text pwg_digit "0123456789"
+text pwg_sym   "!@#$%^&*-_=+?:~"
+text pwg_all   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*-_=+?:~"
+
+note Exact 256 x 4 = 1024-byte table split into 4 x 256-byte chunks (64 words each = 256 words total).
+text pwg_tbl0 "ableacidagedalsoareaarmyawaybabybackballbandbankbasebathbearbeatbeenbellbeltbestbillbirdbiteblueboatbodyboilboldboltbonkbondbonebookboombootborebornbossbothbowlbragbranbredbrewbrimbulkburnburpbusybytecagecakecalmcampcanecapecardcarecartcasecashcastcavecell"
+text pwg_tbl1 "centchatchipchopcitecitycladclamclanclapclawclayclipclubcluecoalcoatcodecoilcoincoldcoltcomacomeconecookcoolcopecopycordcorecorkcorncostcozycrabcragcrewcribcropcrowcubecuffcultcurbcurdcurecurlcutedampdaredarkdarndartdashdatadawndeaddeafdealdeardebtdeckdeed"
+text pwg_tbl2 "deepdeerdeftdefydelidemodeskdialdicedietdimedinedirtdiscdishdiskdivedockdoerdogedoledomedonedoomdoordosedotedovedowndozedrabdragdramdrawdrewdripdropdrumdualduckductduelduetdukedulldumbdumpdunedungdunkduskdustdutydyedearleasyeaveechoedgeedgyetcheveneverevil"
+text pwg_tbl3 "examexitfacefactfadefailfairfakefallfamefangfarefarmfastfatefawnfearfeatfeedfeelfeltfendfernfilmfindfinefirefirmfishfistfiveflagflakflamflapflatflawflaxfleaflexflipflitflogflopflowflubfluefluxfoalfoamfogyfoilfoldfolkfondfontfoodfoolfootfordforeforkformfort"
+
+fn pwg_rand_byte dst edit uchar 1 to bool
+  r = random dst 0 1 0
+  ret eq r 1
+end
+
+note Unbiased uniform draw in [0, bound_n) for 1 <= bound_n <= 256 via rejection sampling.
+fn pwg_uniform bound_n ulong to long
+  if or eq bound_n 0 gt bound_n 256
+    ret -1
+  end
+  lim = sub 256 rem 256 bound_n
+  b = new uchar 1 0
+  tries = ulong 0
+  while lt tries 512 bound 512
+    if not pwg_rand_byte b
+      ret -1
+    end
+    v = ulong get b 0
+    if lt v lim
+      ret long rem v bound_n
+    end
+    tries = add tries 1
+  end
+  ret -1
+end
+
+note Verify minimum entropy policy: password len >= 16 (77-char alphabet -> >= 100 bits) or >= 6 words (48 bits).
+fn pwg_entropy_bits kind ulong count ulong to ulong
+  if eq kind 1
+    note 77-char alphabet: log2(77) = 6.2667 bits/char; floor 6 bits/char conservative lower bound
+    ret mul count 6
+  end
+  if eq kind 2
+    note 256-word exact dictionary: 8.0 bits/word exact
+    ret mul count 8
+  end
+  ret 0
+end
+
+note Generate unbiased CSPRNG password of exact length `plen` (16..64) guaranteeing upper, lower, digit, symbol.
+fn pwg_password plen ulong dst edit uchar * to ulong
+  if or lt plen PWG_MIN_PW_LEN gt plen PWG_MAX_PW_LEN
+    ret PWG_RC_WEAK_LEN
+  end
+  if lt len dst plen
+    ret PWG_RC_BAD_BUF
+  end
+  r0 = pwg_uniform len pwg_upper
+  r1 = pwg_uniform len pwg_lower
+  r2 = pwg_uniform len pwg_digit
+  r3 = pwg_uniform len pwg_sym
+  if or lt r0 0 or lt r1 0 or lt r2 0 lt r3 0
+    ret PWG_RC_RNG_FAIL
+  end
+  put dst 0 get pwg_upper ulong r0
+  put dst 1 get pwg_lower ulong r1
+  put dst 2 get pwg_digit ulong r2
+  put dst 3 get pwg_sym ulong r3
+  for i ulong sub plen 4
+    ri = pwg_uniform len pwg_all
+    if lt ri 0
+      ret PWG_RC_RNG_FAIL
+    end
+    put dst add 4 i get pwg_all ulong ri
+  end
+  note Unbiased Fisher-Yates shuffle over [0 .. plen-1]
+  k = sub plen 1
+  while gt k 0 bound 64
+    rj = pwg_uniform add k 1
+    if lt rj 0
+      ret PWG_RC_RNG_FAIL
+    end
+    j = ulong rj
+    tmp = get dst k
+    put dst k get dst j
+    put dst j tmp
+    k = sub k 1
+  end
+  ret PWG_RC_OK
+end
+
+fn pwg_copy_word idx ulong dst edit uchar * pos ulong to void
+  blk = shr idx 6
+  off = mul and idx 63 4
+  for j ulong 4
+    c = uchar 97
+    if eq blk 0
+      c = get pwg_tbl0 add off j
+    end
+    if eq blk 1
+      c = get pwg_tbl1 add off j
+    end
+    if eq blk 2
+      c = get pwg_tbl2 add off j
+    end
+    if eq blk 3
+      c = get pwg_tbl3 add off j
+    end
+    put dst add pos j c
+  end
+end
+
+note Generate unbiased CSPRNG passphrase of `words` (6..16) 4-char words separated by '-'.
+note Output length = words * 5 - 1 bytes. Returns written length > 0, or 0 on error.
+fn pwg_passphrase words ulong dst edit uchar * to ulong
+  if or lt words PWG_MIN_WORDS gt words PWG_MAX_WORDS
+    ret 0
+  end
+  need = sub mul words 5 1
+  if lt len dst need
+    ret 0
+  end
+  pos = ulong 0
+  for i ulong words
+    if gt i 0
+      put dst pos 45
+      pos = add pos 1
+    end
+    rw = pwg_uniform 256
+    if lt rw 0
+      ret 0
+    end
+    pwg_copy_word ulong rw dst pos
+    pos = add pos 4
+  end
+  ret pos
+end

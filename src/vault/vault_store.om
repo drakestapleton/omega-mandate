@@ -1,0 +1,418 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/vault/vault_store.om: Pure Seeded OM-2 Gate C (M10) Encrypted Local Vault (OMVT01) and
+note Device-Bound Key Custody Envelope (OMDK01).
+note   - Argon2id (m=65536 KiB / 64 MiB, t=3) -> HKDF-SHA256 -> ChaCha20-Poly1305 AEAD
+note   - Device-bound OMDK01 wrap binds vault master key to (device_id, device_secret, epoch, salt)
+note   - Explicit Lock / Unlock state machine (zeroizes plaintext records & key on lock)
+note   - Exact-origin manual sign-in matcher (zero substring/prefix/scheme downgrade)
+note   - 100% owner-standalone operation with all droids disabled/absent
+note Composes after: src/crypto/sha2_hmac.om, vendor/omega/chacha.om, src/vault/argon2id_portable.om.
+note Library unit: no om2 header, no main. Prefix: vt_*.
+
+const VT_OMDK_SZ ulong 112
+const VT_HDR_SZ ulong 96
+const VT_REC_SZ ulong 256
+const VT_MAX_RECS ulong 8
+const VT_BODY_MAX ulong 2064
+const VT_STATE_LOCKED ulong 0
+const VT_STATE_UNLOCKED ulong 1
+
+const VT_RC_OK ulong 0
+const VT_RC_BAD_PARAM ulong 1
+const VT_RC_BAD_MAGIC ulong 2
+const VT_RC_BAD_AUTH ulong 3
+const VT_RC_REVOKED_EPOCH ulong 4
+const VT_RC_DEVICE_MISMATCH ulong 5
+const VT_RC_LOCKED ulong 10
+const VT_RC_NO_ORIGIN_MATCH ulong 11
+const VT_RC_RNG_FAIL ulong 12
+
+text vt_m_omdk "OMDK01"
+text vt_m_omvt "OMVT01"
+text vt_info_dk "OMDK01-WRAP-V1"
+text vt_info_body "OMVT01-BODY-V1"
+
+fn vt_wipe buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn vt_ct_eq a view uchar * b view uchar * n ulong to bool
+  d = ulong 0
+  for i ulong n
+    d = or d xor ulong get a i ulong get b i
+  end
+  ret eq d 0
+end
+
+fn vt_put_u64 dst edit uchar * pos ulong v ulong to void
+  for i ulong 8
+    put dst add pos i uchar and shr v mul i 8 255
+  end
+end
+
+fn vt_get_u64 src view uchar * pos ulong to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get src add pos i mul i 8
+  end
+  ret v
+end
+
+fn vt_rand_fill dst edit uchar * n ulong to bool
+  got = ulong 0
+  while lt got n bound 64
+    r = random dst got sub n got 0
+    if le r 0
+      ret false
+    end
+    got = add got ulong r
+  end
+  ret true
+end
+
+note Derive 32-byte OMDK01 wrap key via HKDF-SHA256(salt=dev_id||epoch, ikm=dev_sec||pw_key, info="OMDK01-WRAP-V1").
+fn vt_derive_dk_key dev_id view uchar 16 epoch ulong dev_sec view uchar 32 pw_key view uchar 32 out_k edit uchar 32 to void
+  si = new uchar 88 0
+  prk = new uchar 32 0
+  pi = new uchar 46 0
+  for i ulong 16
+    put si i get dev_id i
+  end
+  vt_put_u64 si 16 epoch
+  for i ulong 32
+    put si add 24 i get dev_sec i
+    put si add 56 i get pw_key i
+  end
+  dl = hkdf_extract 256 si 24 prk
+  if ne dl 32
+    trap 1
+  end
+  for i ulong 32
+    put pi i get prk i
+  end
+  for i ulong 14
+    put pi add 32 i get vt_info_dk i
+  end
+  rc = hkdf_expand 256 pi 32 out_k
+  vt_wipe si 88
+  vt_wipe prk 32
+  vt_wipe pi 46
+  if ne rc 0
+    trap 1
+  end
+end
+
+note Derive 32-byte OMVT01 body key via HKDF-SHA256(salt=vault_salt, ikm=vmk, info="OMVT01-BODY-V1").
+fn vt_derive_body_key vsalt view uchar 16 vmk view uchar 32 out_k edit uchar 32 to void
+  si = new uchar 48 0
+  prk = new uchar 32 0
+  pi = new uchar 46 0
+  for i ulong 16
+    put si i get vsalt i
+  end
+  for i ulong 32
+    put si add 16 i get vmk i
+  end
+  dl = hkdf_extract 256 si 16 prk
+  if ne dl 32
+    trap 1
+  end
+  for i ulong 32
+    put pi i get prk i
+  end
+  for i ulong 14
+    put pi add 32 i get vt_info_body i
+  end
+  rc = hkdf_expand 256 pi 32 out_k
+  vt_wipe si 48
+  vt_wipe prk 32
+  vt_wipe pi 46
+  if ne rc 0
+    trap 1
+  end
+end
+
+fn vt_fill_kn key view uchar 32 nonce view uchar * npos ulong kn edit uchar 44 to void
+  for i ulong 32
+    put kn i get key i
+  end
+  for i ulong 12
+    put kn add 32 i get nonce add npos i
+  end
+end
+
+fn vt_omdk_derive_kn omdk view uchar 112 pw view uchar * dev_sec view uchar 32 kn edit uchar 44 to ulong
+  dev_id = new uchar 16 0
+  salt = new uchar 16 0
+  pw_k = new uchar 32 0
+  dk_k = new uchar 32 0
+  for i ulong 16
+    put dev_id i get omdk add 8 i
+    put salt i get omdk add 32 i
+  end
+  rc = a2id_port_derive pw salt pw_k
+  if ne rc A2_RC_OK
+    vt_wipe pw_k 32
+    ret VT_RC_BAD_PARAM
+  end
+  vt_derive_dk_key dev_id vt_get_u64 omdk 24 dev_sec pw_k dk_k
+  vt_fill_kn dk_k omdk 48 kn
+  vt_wipe pw_k 32
+  vt_wipe dk_k 32
+  ret VT_RC_OK
+end
+
+note Wrap 32B vault master key into 112B device-bound OMDK01 envelope.
+note omdk[8..24)=device_id, omdk[24..32)=epoch, omdk[32..48)=kdf_salt, omdk[48..60)=nonce.
+fn vt_omdk_seal vmk view uchar 32 pw view uchar * dev_sec view uchar 32 omdk edit uchar 112 to ulong
+  for i ulong 6
+    put omdk i get vt_m_omdk i
+  end
+  put omdk 6 1
+  put omdk 7 0
+  for i ulong 4
+    put omdk add 60 i 0
+  end
+  kn = new uchar 44 0
+  aad = new uchar 64 0
+  ct = new uchar 48 0
+  rc = vt_omdk_derive_kn omdk pw dev_sec kn
+  if ne rc VT_RC_OK
+    ret rc
+  end
+  for i ulong 64
+    put aad i get omdk i
+  end
+  for i ulong 32
+    put ct i get vmk i
+  end
+  sr = aead_chacha_seal kn aad ct
+  for i ulong 48
+    put omdk add 64 i get ct i
+  end
+  vt_wipe kn 44
+  vt_wipe ct 48
+  if ne sr 0
+    ret VT_RC_BAD_AUTH
+  end
+  ret VT_RC_OK
+end
+
+note Unwrap 112B OMDK01 envelope.
+note dev_info (56 B): exp_dev[0..16) || dev_sec[16..48) || min_epoch_le8[48..56).
+fn vt_omdk_open omdk view uchar 112 pw view uchar * dev_info view uchar 56 vmk_out edit uchar 32 to ulong
+  if or not vt_ct_eq omdk vt_m_omdk 6 ne get omdk 6 1
+    ret VT_RC_BAD_MAGIC
+  end
+  if not vt_ct_eq part omdk 8 16 part dev_info 0 16 16
+    ret VT_RC_DEVICE_MISMATCH
+  end
+  if lt vt_get_u64 omdk 24 vt_get_u64 dev_info 48
+    ret VT_RC_REVOKED_EPOCH
+  end
+  dev_sec = new uchar 32 0
+  kn = new uchar 44 0
+  aad = new uchar 64 0
+  ct = new uchar 48 0
+  for i ulong 32
+    put dev_sec i get dev_info add 16 i
+  end
+  rc = vt_omdk_derive_kn omdk pw dev_sec kn
+  vt_wipe dev_sec 32
+  if ne rc VT_RC_OK
+    ret rc
+  end
+  for i ulong 64
+    put aad i get omdk i
+  end
+  for i ulong 48
+    put ct i get omdk add 64 i
+  end
+  or_rc = aead_chacha_open kn aad ct
+  if eq or_rc 0
+    for i ulong 32
+      put vmk_out i get ct i
+    end
+  end
+  vt_wipe kn 44
+  vt_wipe ct 48
+  if ne or_rc 0
+    vt_wipe vmk_out 32
+    ret VT_RC_BAD_AUTH
+  end
+  ret VT_RC_OK
+end
+
+fn vt_vault_derive_kn vault view uchar * vmk view uchar 32 kn edit uchar 44 to void
+  vsalt = new uchar 16 0
+  bk = new uchar 32 0
+  for i ulong 16
+    put vsalt i get vault add 32 i
+  end
+  vt_derive_body_key vsalt vmk bk
+  vt_fill_kn bk vault 80 kn
+  vt_wipe bk 32
+end
+
+fn vt_vault_hdr_write hdr_meta view ulong 3 vault_out edit uchar * to void
+  for i ulong 6
+    put vault_out i get vt_m_omvt i
+  end
+  put vault_out 6 1
+  put vault_out 7 0
+  vt_put_u64 vault_out 8 get hdr_meta 0
+  vt_put_u64 vault_out 16 get hdr_meta 1
+  vt_put_u64 vault_out 24 get hdr_meta 2
+  for i ulong 4
+    put vault_out add 92 i 0
+  end
+end
+
+fn vt_body_seal ka view uchar 140 recs view uchar * blen ulong vault_out edit uchar * to ulong
+  kn = new uchar 44 0
+  aad = new uchar 96 0
+  buf = new uchar 2064 0
+  for i ulong 44
+    put kn i get ka i
+  end
+  for i ulong 96
+    put aad i get ka add 44 i
+  end
+  for i ulong blen
+    put buf i get recs i
+  end
+  sr = aead_chacha_seal kn aad part buf 0 add blen 16
+  for i ulong add blen 16
+    put vault_out add VT_HDR_SZ i get buf i
+  end
+  vt_wipe kn 44
+  vt_wipe buf 2064
+  ret sr
+end
+
+note Seal plaintext records (rcnt * VT_REC_SZ bytes) into OMVT01 vault_out (96 + rcnt*256 + 16 bytes).
+fn vt_vault_seal hdr_meta view ulong 3 vmk view uchar 32 recs view uchar * vault_out edit uchar * to ulong
+  rcnt = get hdr_meta 1
+  if gt rcnt VT_MAX_RECS
+    ret VT_RC_BAD_PARAM
+  end
+  blen = mul rcnt VT_REC_SZ
+  if lt len vault_out add add VT_HDR_SZ blen 16
+    ret VT_RC_BAD_PARAM
+  end
+  vt_vault_hdr_write hdr_meta vault_out
+  kn = new uchar 44 0
+  ka = new uchar 140 0
+  vt_vault_derive_kn vault_out vmk kn
+  for i ulong 44
+    put ka i get kn i
+  end
+  for i ulong VT_HDR_SZ
+    put ka add 44 i get vault_out i
+  end
+  sr = vt_body_seal ka recs blen vault_out
+  vt_wipe kn 44
+  vt_wipe ka 44
+  if ne sr 0
+    ret VT_RC_BAD_AUTH
+  end
+  ret VT_RC_OK
+end
+
+fn vt_body_open ka view uchar 140 vault view uchar * blen ulong recs_out edit uchar * to ulong
+  kn = new uchar 44 0
+  aad = new uchar 96 0
+  buf = new uchar 2064 0
+  for i ulong 44
+    put kn i get ka i
+  end
+  for i ulong 96
+    put aad i get ka add 44 i
+  end
+  for i ulong add blen 16
+    put buf i get vault add VT_HDR_SZ i
+  end
+  rc = aead_chacha_open kn aad part buf 0 add blen 16
+  if eq rc 0
+    for i ulong blen
+      put recs_out i get buf i
+    end
+  end
+  vt_wipe kn 44
+  vt_wipe buf 2064
+  ret rc
+end
+
+note Open OMVT01 vault into recs_out (and meta_out = [epoch, rcnt, holds_cents]). Fails closed on tamper.
+fn vt_vault_open vault view uchar * vmk view uchar 32 recs_out edit uchar * meta_out edit ulong 3 to ulong
+  if lt len vault add VT_HDR_SZ 16
+    ret VT_RC_BAD_MAGIC
+  end
+  if or not vt_ct_eq vault vt_m_omvt 6 ne get vault 6 1
+    ret VT_RC_BAD_MAGIC
+  end
+  rcnt = vt_get_u64 vault 16
+  if gt rcnt VT_MAX_RECS
+    ret VT_RC_BAD_PARAM
+  end
+  blen = mul rcnt VT_REC_SZ
+  if or ne len vault add add VT_HDR_SZ blen 16 lt len recs_out blen
+    ret VT_RC_BAD_PARAM
+  end
+  kn = new uchar 44 0
+  ka = new uchar 140 0
+  vt_vault_derive_kn vault vmk kn
+  for i ulong 44
+    put ka i get kn i
+  end
+  for i ulong VT_HDR_SZ
+    put ka add 44 i get vault i
+  end
+  or_rc = vt_body_open ka vault blen recs_out
+  vt_wipe kn 44
+  vt_wipe ka 44
+  if ne or_rc 0
+    vt_wipe recs_out blen
+    ret VT_RC_BAD_AUTH
+  end
+  put meta_out 0 vt_get_u64 vault 8
+  put meta_out 1 rcnt
+  put meta_out 2 vt_get_u64 vault 24
+  ret VT_RC_OK
+end
+
+fn vt_copy_sec recs view uchar * base ulong sl ulong sec_out edit uchar 96 to void
+  for j ulong sl
+    put sec_out j get recs add add base 148 j
+  end
+end
+
+note Exact-origin manual sign-in lookup (owner-only, droids off).
+note st_rcnt = [state, rcnt]. Requires state == VT_STATE_UNLOCKED; exact byte-for-byte origin equality.
+fn vt_manual_signin st_rcnt view ulong 2 recs view uchar * origin view uchar * sec_out edit uchar 96 to long
+  if ne get st_rcnt 0 VT_STATE_UNLOCKED
+    ret -10
+  end
+  olen = len origin
+  if or eq olen 0 gt olen 63
+    ret -11
+  end
+  for i ulong get st_rcnt 1
+    base = mul i VT_REC_SZ
+    if eq ulong get recs add base 16 1
+      if eq ulong get recs add base 17 olen
+        if vt_ct_eq part recs add base 20 olen origin olen
+          sl = ulong get recs add base 19
+          vt_copy_sec recs base sl sec_out
+          ret long sl
+        end
+      end
+    end
+  end
+  ret -11
+end

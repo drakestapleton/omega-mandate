@@ -1,0 +1,647 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note tests/gate_c/gate_c_cli.om: Portable Pure-OM-2 Gate C CLI (compiles identically on Linux a64
+note and macOS a64macos) exercising M10 (OMVT01 + OMDK01 + exact-origin sign-in, droids OFF)
+note and M11 (2-of-3 OMSS01 recovery + signed OMDR02 lost-device revocation + droid refusal +
+note active hold preservation + lockout contingency).
+
+text gc_c_enroll "enroll"
+text gc_c_signin "signin"
+text gc_c_recover "recover"
+text gc_c_lockout "lockout"
+text gc_a_owner "owner"
+text gc_a_droid "droid"
+
+text gc_f_omdk "/device.omdk"
+text gc_f_omvt "/vault.omvt"
+text gc_f_s1 "/share1.omss"
+text gc_f_s2 "/share2.omss"
+text gc_f_s3 "/share3.omss"
+text gc_f_seed "/owner.seed"
+text gc_f_pub "/owner.pub"
+text gc_f_rev "/revoke.omdr"
+
+text gc_rec1_id "syn-rec-bank-001"
+text gc_rec1_orig "https://bank.example"
+text gc_rec1_user "owner-syn@example.test"
+text gc_rec1_sec "SYN-BANK-PASS-9918"
+text gc_rec2_id "syn-rec-mail-002"
+text gc_rec2_orig "https://mail.example"
+text gc_rec2_user "owner-mail@example.test"
+text gc_rec2_sec "SYN-MAIL-PASS-4421"
+
+text gc_m_enr "ENROLL_OK epoch=1\n"
+text gc_m_sin "SIGNIN_OK\n"
+text gc_m_rec "RECOVER_OK new_epoch=2\n"
+text gc_m_lck "LOCKOUT_RECOVERY_OK\n"
+
+global gc_dir uchar 256
+global gc_dlen ulong 1
+global gc_in uchar 2048
+global gc_inlen ulong 1
+global gc_inpos ulong 1
+global gc_l1 uchar 256
+global gc_l2 uchar 256
+global gc_l3 uchar 256
+global gc_l4 uchar 256
+global gc_l5 uchar 256
+global gc_ln ulong 5
+
+fn gc_eq a view uchar * b view uchar * to bool
+  if ne len a len b
+    ret false
+  end
+  ret vt_ct_eq a b len a
+end
+
+fn gc_readline dst edit uchar 256 to ulong
+  p = get gc_inpos 0
+  n = get gc_inlen 0
+  w = ulong 0
+  while lt p n bound 2048
+    c = get gc_in p
+    p = add p 1
+    if eq c 10
+      put gc_inpos 0 p
+      ret w
+    end
+    if and ne c 13 lt w 256
+      put dst w c
+      w = add w 1
+    end
+  end
+  put gc_inpos 0 p
+  ret w
+end
+
+fn gc_read_stdin to void
+  tot = ulong 0
+  buf = new uchar 2048 0
+  while lt tot 2048 bound 32
+    r = read 0 buf tot sub 2048 tot
+    if le r 0
+      break
+    end
+    tot = add tot ulong r
+  end
+  for i ulong tot
+    put gc_in i get buf i
+  end
+  put gc_inlen 0 tot
+  put gc_inpos 0 0
+  tmp = new uchar 256 0
+  n1 = gc_readline tmp
+  for i ulong n1
+    put gc_l1 i get tmp i
+  end
+  put gc_ln 0 n1
+  n2 = gc_readline tmp
+  for i ulong n2
+    put gc_l2 i get tmp i
+  end
+  put gc_ln 1 n2
+  n3 = gc_readline tmp
+  for i ulong n3
+    put gc_l3 i get tmp i
+  end
+  put gc_ln 2 n3
+  n4 = gc_readline tmp
+  for i ulong n4
+    put gc_l4 i get tmp i
+  end
+  put gc_ln 3 n4
+  n5 = gc_readline tmp
+  for i ulong n5
+    put gc_l5 i get tmp i
+  end
+  put gc_ln 4 n5
+end
+
+fn gc_parse_u64 s view uchar * n ulong to ulong
+  v = ulong 0
+  for i ulong n
+    c = get s i
+    if or lt c 48 gt c 57
+      exit 2
+    end
+    v = add mul v 10 sub ulong c 48
+  end
+  ret v
+end
+
+fn gc_build_path suf view uchar * dst edit uchar 256 to ulong
+  dl = get gc_dlen 0
+  sl = len suf
+  if gt add dl sl 255
+    exit 2
+  end
+  for i ulong dl
+    put dst i get gc_dir i
+  end
+  for i ulong sl
+    put dst add dl i get suf i
+  end
+  ret add dl sl
+end
+
+fn gc_write_file suf view uchar * data view uchar * n ulong to void
+  path = new uchar 256 0
+  pl = gc_build_path suf path
+  fd = fopen path 0 pl 577 384
+  if lt fd 0
+    exit 3
+  end
+  pos = ulong 0
+  while lt pos n bound 64
+    w = write int fd data pos sub n pos
+    if le w 0
+      c = fclose int fd
+      if lt c 0
+        c = 0
+      end
+      exit 3
+    end
+    pos = add pos ulong w
+  end
+  c = fclose int fd
+  if lt c 0
+    exit 3
+  end
+end
+
+fn gc_read_file suf view uchar * dst edit uchar * cap ulong to long
+  path = new uchar 256 0
+  pl = gc_build_path suf path
+  fd = fopen path 0 pl 0 0
+  if lt fd 0
+    ret -1
+  end
+  pos = ulong 0
+  while lt pos cap bound 64
+    r = read int fd dst pos sub cap pos
+    if lt r 0
+      c = fclose int fd
+      if lt c 0
+        c = 0
+      end
+      ret -1
+    end
+    if eq r 0
+      break
+    end
+    pos = add pos ulong r
+  end
+  c = fclose int fd
+  if lt c 0
+    ret -1
+  end
+  ret long pos
+end
+
+fn gc_pack_rec recs edit uchar 512 idx ulong id view uchar * orig view uchar * to void
+  base = mul idx VT_REC_SZ
+  for i ulong 16
+    put recs add base i get id i
+  end
+  put recs add base 16 1
+  put recs add base 17 uchar len orig
+  for i ulong len orig
+    put recs add add base 20 i get orig i
+  end
+end
+
+fn gc_pack_user_sec recs edit uchar 512 idx ulong usr view uchar * sec view uchar * to void
+  base = mul idx VT_REC_SZ
+  put recs add base 18 uchar len usr
+  put recs add base 19 uchar len sec
+  for i ulong len usr
+    put recs add add base 84 i get usr i
+  end
+  for i ulong len sec
+    put recs add add base 148 i get sec i
+  end
+end
+
+fn gc_load_l1 dst edit uchar 256 to ulong
+  n = get gc_ln 0
+  for i ulong n
+    put dst i get gc_l1 i
+  end
+  ret n
+end
+
+fn gc_load_l2 dst edit uchar 256 to ulong
+  n = get gc_ln 1
+  for i ulong n
+    put dst i get gc_l2 i
+  end
+  ret n
+end
+
+fn gc_load_l3 dst edit uchar 256 to ulong
+  n = get gc_ln 2
+  for i ulong n
+    put dst i get gc_l3 i
+  end
+  ret n
+end
+
+fn gc_load_l4 dst edit uchar 256 to ulong
+  n = get gc_ln 3
+  for i ulong n
+    put dst i get gc_l4 i
+  end
+  ret n
+end
+
+fn gc_load_l5 dst edit uchar 256 to ulong
+  n = get gc_ln 4
+  for i ulong n
+    put dst i get gc_l5 i
+  end
+  ret n
+end
+
+fn gc_seal_and_write_omdk vmk view uchar 32 ep ulong dev_id view uchar 16 dev_sec view uchar 32 pw view uchar * to void
+  omdk = new uchar 112 0
+  for i ulong 16
+    put omdk add 8 i get dev_id i
+  end
+  vt_put_u64 omdk 24 ep
+  if not vt_rand_fill part omdk 32 16 16
+    exit 12
+  end
+  if not vt_rand_fill part omdk 48 12 12
+    exit 12
+  end
+  if ne vt_omdk_seal vmk pw dev_sec omdk VT_RC_OK
+    exit 4
+  end
+  gc_write_file gc_f_omdk omdk 112
+end
+
+fn gc_seal_and_write_vault meta view ulong 3 vmk view uchar 32 recs view uchar 512 pub view uchar 32 to void
+  vault = new uchar 624 0
+  if not vt_rand_fill part vault 32 16 16
+    exit 12
+  end
+  if not vt_rand_fill part vault 80 12 12
+    exit 12
+  end
+  for i ulong 32
+    put vault add 48 i get pub i
+  end
+  if ne vt_vault_seal meta vmk recs vault VT_RC_OK
+    exit 5
+  end
+  gc_write_file gc_f_omvt vault 624
+end
+
+fn gc_write_shares vmk view uchar 32 ep ulong to void
+  shares = new uchar 444 0
+  scfg = new ulong 3 0
+  put scfg 0 2
+  put scfg 1 3
+  put scfg 2 ep
+  if ne sss_split scfg vmk shares SSS_RC_OK
+    exit 6
+  end
+  gc_write_file gc_f_s1 part shares 0 148 148
+  gc_write_file gc_f_s2 part shares 148 148 148
+  gc_write_file gc_f_s3 part shares 296 148 148
+end
+
+fn gc_init_recs recs edit uchar 512 to void
+  gc_pack_rec recs 0 gc_rec1_id gc_rec1_orig
+  gc_pack_user_sec recs 0 gc_rec1_user gc_rec1_sec
+  gc_pack_rec recs 1 gc_rec2_id gc_rec2_orig
+  gc_pack_user_sec recs 1 gc_rec2_user gc_rec2_sec
+end
+
+fn gc_enroll_omdk vmk view uchar 32 to void
+  tmp = new uchar 256 0
+  dev_id = new uchar 16 0
+  dev_sec = new uchar 32 0
+  pw = new uchar 256 0
+  n1 = gc_load_l1 tmp
+  for i ulong 16
+    if lt i n1
+      put dev_id i get tmp i
+    end
+  end
+  n2 = gc_load_l2 tmp
+  for i ulong 32
+    if lt i n2
+      put dev_sec i get tmp i
+    end
+  end
+  n3 = gc_load_l3 pw
+  gc_seal_and_write_omdk vmk 1 dev_id dev_sec part pw 0 n3
+  vt_wipe dev_sec 32
+  vt_wipe pw 256
+end
+
+fn gc_do_enroll to void
+  tmp = new uchar 256 0
+  n4 = gc_load_l4 tmp
+  hold_c = gc_parse_u64 tmp n4
+
+  vmk = new uchar 32 0
+  seed = new uchar 32 0
+  pub = new uchar 32 0
+  if not vt_rand_fill vmk 32
+    exit 12
+  end
+  if not vt_rand_fill seed 32
+    exit 12
+  end
+  ues_pubkey seed pub
+  gc_enroll_omdk vmk
+
+  recs = new uchar 512 0
+  gc_init_recs recs
+  meta = new ulong 3 0
+  put meta 0 1
+  put meta 1 2
+  put meta 2 hold_c
+  gc_seal_and_write_vault meta vmk recs pub
+  gc_write_shares vmk 1
+  gc_write_file gc_f_seed seed 32
+  gc_write_file gc_f_pub pub 32
+  vt_wipe vmk 32
+  vt_wipe seed 32
+  vt_wipe recs 512
+  w = write 1 gc_m_enr 0 len gc_m_enr
+  if lt w 0
+    exit 2
+  end
+end
+
+fn gc_build_dev_info min_ep ulong dinfo edit uchar 56 to void
+  tmp = new uchar 256 0
+  n1 = gc_load_l1 tmp
+  for i ulong 16
+    if lt i n1
+      put dinfo i get tmp i
+    end
+  end
+  n2 = gc_load_l2 tmp
+  for i ulong 32
+    if lt i n2
+      put dinfo add 16 i get tmp i
+    end
+  end
+  vt_put_u64 dinfo 48 min_ep
+end
+
+fn gc_check_rev omdk view uchar 112 to void
+  pub = new uchar 32 0
+  rev = new uchar 144 0
+  if ne gc_read_file gc_f_pub pub 32 32
+    exit 3
+  end
+  rl = gc_read_file gc_f_rev rev 144
+  if eq rl 144
+    rc = dr_check_device_allowed omdk rev pub
+    if ne rc DR_RC_OK
+      exit int rc
+    end
+  end
+end
+
+fn gc_signin_unlock vmk edit uchar 32 to void
+  tmp = new uchar 256 0
+  pw = new uchar 256 0
+  n3 = gc_load_l3 pw
+  n5 = gc_load_l5 tmp
+  min_ep = gc_parse_u64 tmp n5
+  dinfo = new uchar 56 0
+  gc_build_dev_info min_ep dinfo
+  omdk = new uchar 112 0
+  if ne gc_read_file gc_f_omdk omdk 112 112
+    exit 3
+  end
+  gc_check_rev omdk
+  rc = vt_omdk_open omdk part pw 0 n3 dinfo vmk
+  vt_wipe pw 256
+  vt_wipe dinfo 56
+  if ne rc VT_RC_OK
+    exit int rc
+  end
+end
+
+fn gc_do_signin to void
+  vmk = new uchar 32 0
+  gc_signin_unlock vmk
+  vault = new uchar 624 0
+  if ne gc_read_file gc_f_omvt vault 624 624
+    vt_wipe vmk 32
+    exit 3
+  end
+  recs = new uchar 512 0
+  meta = new ulong 3 0
+  rc = vt_vault_open vault vmk recs meta
+  vt_wipe vmk 32
+  if ne rc VT_RC_OK
+    exit int rc
+  end
+  orig = new uchar 256 0
+  n4 = gc_load_l4 orig
+  sec = new uchar 96 0
+  sr = new ulong 2 0
+  put sr 0 VT_STATE_LOCKED
+  put sr 1 get meta 1
+  if ne vt_manual_signin sr recs part orig 0 n4 sec -10
+    exit 90
+  end
+  put sr 0 VT_STATE_UNLOCKED
+  sl = vt_manual_signin sr recs part orig 0 n4 sec
+  vt_wipe recs 512
+  vt_wipe sec 96
+  if lt sl 0
+    exit 11
+  end
+  w = write 1 gc_m_sin 0 len gc_m_sin
+  if lt w 0
+    exit 2
+  end
+end
+
+fn gc_recover_vmk vmk edit uchar 32 to void
+  tmp = new uchar 256 0
+  n1 = gc_load_l1 tmp
+  actor = ulong 0
+  if gc_eq part tmp 0 n1 gc_a_owner
+    actor = DR_ACTOR_OWNER
+  end
+  if gc_eq part tmp 0 n1 gc_a_droid
+    actor = DR_ACTOR_DROID
+  end
+  sub2 = new uchar 296 0
+  if ne gc_read_file gc_f_s1 part sub2 0 148 148 148
+    exit 3
+  end
+  if ne gc_read_file gc_f_s3 part sub2 148 148 148 148
+    exit 3
+  end
+  rc = dr_recover_master_key actor sub2 2 1 vmk
+  if ne rc DR_RC_OK
+    exit int rc
+  end
+end
+
+fn gc_mint_write_rev new_ep ulong hold_c ulong to void
+  seed = new uchar 32 0
+  old_dev = new uchar 16 0
+  tmp = new uchar 256 0
+  if ne gc_read_file gc_f_seed seed 32 32
+    exit 3
+  end
+  n5 = gc_load_l5 tmp
+  for i ulong 16
+    if lt i n5
+      put old_dev i get tmp i
+    end
+  end
+  cert = new uchar 144 0
+  rmeta = new ulong 3 0
+  put rmeta 0 new_ep
+  put rmeta 1 1797120000
+  put rmeta 2 hold_c
+  if ne dr_mint_revocation seed old_dev rmeta cert DR_RC_OK
+    exit 6
+  end
+  gc_write_file gc_f_rev cert 144
+  vt_wipe seed 32
+end
+
+fn gc_recover_omdk vmk view uchar 32 new_ep ulong to void
+  tmp = new uchar 256 0
+  new_dev = new uchar 16 0
+  new_sec = new uchar 32 0
+  pw = new uchar 256 0
+  n2 = gc_load_l2 tmp
+  for i ulong 16
+    if lt i n2
+      put new_dev i get tmp i
+    end
+  end
+  n3 = gc_load_l3 tmp
+  for i ulong 32
+    if lt i n3
+      put new_sec i get tmp i
+    end
+  end
+  n4 = gc_load_l4 pw
+  gc_seal_and_write_omdk vmk new_ep new_dev new_sec part pw 0 n4
+  vt_wipe new_sec 32
+  vt_wipe pw 256
+end
+
+fn gc_do_recover to void
+  vmk = new uchar 32 0
+  gc_recover_vmk vmk
+
+  vault = new uchar 624 0
+  pub = new uchar 32 0
+  if or ne gc_read_file gc_f_omvt vault 624 624 ne gc_read_file gc_f_pub pub 32 32
+    vt_wipe vmk 32
+    exit 3
+  end
+  recs = new uchar 512 0
+  meta = new ulong 3 0
+  rc = vt_vault_open vault vmk recs meta
+  if ne rc VT_RC_OK
+    vt_wipe vmk 32
+    exit int rc
+  end
+
+  new_ep = add get meta 0 1
+  gc_recover_omdk vmk new_ep
+  put meta 0 new_ep
+  gc_seal_and_write_vault meta vmk recs pub
+  gc_mint_write_rev new_ep get meta 2
+  vt_wipe vmk 32
+  vt_wipe recs 512
+  w = write 1 gc_m_rec 0 len gc_m_rec
+  if lt w 0
+    exit 2
+  end
+end
+
+fn gc_do_lockout to void
+  dinfo = new uchar 56 0
+  gc_build_dev_info 2 dinfo
+  omdk = new uchar 112 0
+  if ne gc_read_file gc_f_omdk omdk 112 112
+    exit 3
+  end
+  pw_bad = new uchar 256 0
+  pw_new = new uchar 256 0
+  n4 = gc_load_l4 pw_bad
+  n3 = gc_load_l3 pw_new
+  vmk = new uchar 32 0
+  if ne vt_omdk_open omdk part pw_bad 0 n4 dinfo vmk VT_RC_BAD_AUTH
+    exit 91
+  end
+  sub2 = new uchar 296 0
+  if ne gc_read_file gc_f_s2 part sub2 0 148 148 148
+    exit 3
+  end
+  if ne gc_read_file gc_f_s3 part sub2 148 148 148 148
+    exit 3
+  end
+  if ne dr_recover_master_key DR_ACTOR_OWNER sub2 2 1 vmk DR_RC_OK
+    exit 92
+  end
+  dev_id = new uchar 16 0
+  dev_sec = new uchar 32 0
+  for i ulong 16
+    put dev_id i get dinfo i
+  end
+  for i ulong 32
+    put dev_sec i get dinfo add 16 i
+  end
+  gc_seal_and_write_omdk vmk 2 dev_id dev_sec part pw_new 0 n3
+  vt_wipe vmk 32
+  vt_wipe dev_sec 32
+  w = write 1 gc_m_lck 0 len gc_m_lck
+  if lt w 0
+    exit 2
+  end
+end
+
+fn main to void
+  if lt argcnt 3
+    exit 2
+  end
+  cmd = new uchar 32 0
+  cl = argread 1 cmd 0 32
+  dbuf = new uchar 256 0
+  dl = argread 2 dbuf 0 256
+  if or le cl 0 le dl 0
+    exit 2
+  end
+  for i ulong ulong dl
+    put gc_dir i get dbuf i
+  end
+  put gc_dlen 0 ulong dl
+  gc_read_stdin
+  if gc_eq part cmd 0 ulong cl gc_c_enroll
+    gc_do_enroll
+    exit 0
+  end
+  if gc_eq part cmd 0 ulong cl gc_c_signin
+    gc_do_signin
+    exit 0
+  end
+  if gc_eq part cmd 0 ulong cl gc_c_recover
+    gc_do_recover
+    exit 0
+  end
+  if gc_eq part cmd 0 ulong cl gc_c_lockout
+    gc_do_lockout
+    exit 0
+  end
+  exit 2
+end

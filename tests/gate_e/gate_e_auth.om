@@ -1,0 +1,126 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note tests/gate_e/gate_e_auth.om: Portable Pure-OM-2 Gate E M14 TOTP/HOTP + WebAuthn Passkey
+note parity verifier (compiles identically on Spark Linux + Mac a64macos; droids OFF).
+
+text ga_ok "PASS gate_e_auth (TOTP/HOTP otpauth + ES256/EdDSA WebAuthn passkeys, droids OFF)\n"
+text ga_err "FAIL gate_e_auth step="
+text ga_uri "otpauth://totp/Mandate:owner@example.test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=SHA1&digits=8&period=30"
+text ga_rp "mandate.example"
+text ga_orig "https://mandate.example"
+text ga_orig_bad "https://mandate.example.evil"
+text ga_cid "gate-e-pk-01"
+text ga_cd_pre "{\"type\":\"webauthn.get\",\"challenge\":\""
+text ga_cd_mid "\",\"origin\":\""
+text ga_cd_end "\"}"
+
+fn ga_fail step ulong to void
+  w1 = write 1 ga_err 0 len ga_err
+  d = new uchar 2 0
+  put d 0 uchar add 48 rem step 10
+  put d 1 10
+  w2 = write 1 d 0 2
+  if or lt w1 0 lt w2 0
+    exit 2
+  end
+  exit 1
+end
+
+fn ga_append dst edit uchar 256 pos ulong src view uchar * to ulong
+  for i ulong len src
+    put dst add pos i get src i
+  end
+  ret add pos len src
+end
+
+fn ga_test_totp to void
+  sec = new uchar 64 0
+  meta = new ulong 6 0
+  if ne otp_parse_uri ga_uri sec meta OTP_RC_OK
+    ga_fail 1
+  end
+  cfg = new ulong 4 0
+  put cfg 0 get meta 1
+  put cfg 1 59
+  put cfg 2 get meta 3
+  put cfg 3 get meta 2
+  if ne otp_totp cfg part sec 0 get meta 4 94287082
+    ga_fail 1
+  end
+end
+
+fn ga_pk_keygen priv view uchar 32 dec_pub edit uchar 65 to void
+  pub65 = new uchar 65 0
+  cose = new uchar 128 0
+  alg = new ulong 1 0
+  if ne pk_p256_pubkey priv pub65 0
+    ga_fail 2
+  end
+  if ne pk_cose_encode_es256 pub65 cose 77
+    ga_fail 2
+  end
+  if ne pk_cose_decode part cose 0 77 dec_pub alg PK_RC_OK
+    ga_fail 2
+  end
+  if ne get alg 0 PK_ALG_ES256
+    ga_fail 2
+  end
+end
+
+fn ga_build_cd chal view uchar 32 cdj edit uchar 256 cdh edit uchar 32 to ulong
+  b64 = new uchar 64 0
+  bl = pk_b64url_encode chal b64
+  p = ga_append cdj 0 ga_cd_pre
+  p = ga_append cdj p part b64 0 bl
+  p = ga_append cdj p ga_cd_mid
+  p = ga_append cdj p ga_orig
+  p = ga_append cdj p ga_cd_end
+  dl = sha2_digest 256 part cdj 0 p cdh
+  if ne dl 32
+    ga_fail 2
+  end
+  ret p
+end
+
+fn ga_test_passkey to void
+  priv = new uchar 32 0
+  dec_pub = new uchar 65 0
+  chal = new uchar 32 0
+  cdj = new uchar 256 0
+  cdh = new uchar 32 0
+  aad = new uchar 37 0
+  sig = new uchar 64 0
+  sc = new ulong 1 0
+
+  for i ulong 32
+    put priv i uchar add 29 i
+    put chal i uchar add 61 i
+  end
+  ga_pk_keygen priv dec_pub
+  p = ga_build_cd chal cdj cdh
+  pk_build_assert_authdata ga_rp 5 1 aad
+  if ne pk_sign_es256 priv aad cdh sig PK_RC_OK
+    ga_fail 2
+  end
+  if ne pk_verify_client_data part cdj 0 p 2 chal ga_orig PK_RC_OK
+    ga_fail 3
+  end
+  if ne pk_verify_client_data part cdj 0 p 2 chal ga_orig_bad PK_RC_BAD_ORIGIN
+    ga_fail 3
+  end
+  if ne pk_check_auth_base aad ga_rp 5 sc PK_RC_OK
+    ga_fail 3
+  end
+  if ne pk_verify_assert_sig PK_ALG_ES256 dec_pub aad cdh sig PK_RC_OK
+    ga_fail 3
+  end
+end
+
+fn main to void
+  ga_test_totp
+  ga_test_passkey
+  w = write 1 ga_ok 0 len ga_ok
+  if lt w 0
+    exit 2
+  end
+end

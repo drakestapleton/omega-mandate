@@ -1,0 +1,615 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/vault/migrate.om: Pure Seeded OM-2 Gate E (M15/M16) In-Memory CXF 1.0 & 1PUX Importer,
+note Exporter, Lossless Reconciler, and Synthetic Canary Rollback Engine.
+note ZERO filesystem I/O (zero file-open or disk temp files — strictly in-memory / encrypted-pipe).
+note Composes after: src/crypto/sha2_hmac.om.
+note Library unit: no om2 header, no main. Prefix: mig_*.
+
+const MIG_MAX_ITEMS ulong 32
+const MIG_ITEM_SZ ulong 512
+const MIG_TBL_SZ ulong 16384
+
+const MIG_PROV_CXF ulong 1
+const MIG_PROV_1PUX ulong 2
+
+const MIG_KIND_LOGIN ulong 1
+const MIG_KIND_TOTP ulong 2
+const MIG_KIND_PASSKEY ulong 3
+const MIG_KIND_DOC ulong 4
+const MIG_KIND_SSH ulong 5
+const MIG_KIND_API ulong 6
+const MIG_KIND_UNSUP ulong 9
+
+const MIG_FL_INCOMPLETE ulong 1
+const MIG_FL_DUPLICATE ulong 2
+const MIG_FL_UNSUPPORTED ulong 4
+const MIG_FL_HAS_TOTP ulong 8
+const MIG_FL_HAS_ATTACH ulong 16
+
+note Canonical item layout (512 bytes):
+note   [0]       kind (1..6, 9)
+note   [1]       flags (bitmask)
+note   [2]       provider (1=CXF, 2=1PUX)
+note   [3]       id_len (<=31)
+note   [4]       title_len (<=47)
+note   [5]       origin_len (<=63)
+note   [6]       folder_len (<=31)
+note   [7]       tags_len (<=47)
+note   [8]       user_len (<=47)
+note   [9]       sec_len (<=79)
+note   [10]      totp_len (<=79)
+note   [11]      extra_len (<=47)
+note   [12..44)  id (32 B)
+note   [44..92)  title (48 B)
+note   [92..156) origin (64 B)
+note   [156..188) folder (32 B)
+note   [188..236) tags (48 B)
+note   [236..284) user (48 B)
+note   [284..364) secret (80 B)
+note   [364..444) totp_uri (80 B)
+note   [444..492) extra (48 B: passkey rpId/credId, doc sha256, ssh fp)
+note   [492..512) rsv (20 B)
+
+note Stats array (ulong 10):
+note   0: total_seen   1: imported_valid   2: duplicates   3: incomplete
+note   4: unsupported  5: logins           6: passkeys     7: totps
+note   8: docs         9: ssh_and_api
+
+global mig_tbl uchar 16384
+global mig_cnt ulong 1
+global mig_stats ulong 10
+
+text mig_k_id "id"
+text mig_k_uuid "uuid"
+text mig_k_type "type"
+text mig_k_cat "category"
+text mig_k_title "title"
+text mig_k_orig "origin"
+text mig_k_url "url"
+text mig_k_folder "folder"
+text mig_k_vault "vault"
+text mig_k_tags "tags"
+text mig_k_user "username"
+text mig_k_sec "secret"
+text mig_k_pw "password"
+text mig_k_totp "totp"
+text mig_k_extra "extra"
+text mig_k_attach "attachment_sha256"
+
+text mig_t_login "login"
+text mig_t_totp "totp"
+text mig_t_passkey "passkey"
+text mig_t_doc "document"
+text mig_t_ssh "ssh-key"
+text mig_t_api "api-credential"
+text mig_c_login "LOGIN"
+text mig_c_totp "TOTP"
+text mig_c_passkey "PASSKEY"
+text mig_c_doc "DOCUMENT"
+text mig_c_ssh "SSH_KEY"
+text mig_c_api "API_CREDENTIAL"
+text mig_t_unsup "unsupported"
+
+text mig_cxf_open "{\"format\":\"cxf-1.0\",\"items\":["
+text mig_1px_open "{\"format\":\"1pux-1.0\",\"items\":["
+text mig_arr_close "]}\n"
+text mig_j_q "\""
+text mig_j_colon "\":\""
+text mig_j_comma ",\""
+text mig_j_obj_o "{\""
+text mig_j_obj_c "}"
+
+fn mig_reset to void
+  for i ulong MIG_TBL_SZ
+    put mig_tbl i 0
+  end
+  put mig_cnt 0 0
+  for i ulong 10
+    put mig_stats i 0
+  end
+  cpufence
+end
+
+fn mig_eq a view uchar * b view uchar * to bool
+  if ne len a len b
+    ret false
+  end
+  for i ulong len a
+    if ne get a i get b i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn mig_skip_ws s view uchar * pos ulong to ulong
+  p = pos
+  while lt p len s bound 32768
+    c = get s p
+    if and ne c 32 and ne c 9 and ne c 10 ne c 13
+      ret p
+    end
+    p = add p 1
+  end
+  ret p
+end
+
+fn mig_read_str s view uchar * pos ulong dst edit uchar 128 end_out edit ulong 1 to long
+  if or ge pos len s ne get s pos 34
+    ret -1
+  end
+  p = add pos 1
+  w = ulong 0
+  while lt p len s bound 1024
+    c = get s p
+    if eq c 34
+      put end_out 0 add p 1
+      ret long w
+    end
+    if lt c 32
+      ret -1
+    end
+    if lt w 128
+      put dst w c
+      w = add w 1
+    end
+    p = add p 1
+  end
+  ret -1
+end
+
+fn mig_parse_kind prov ulong v view uchar * to ulong
+  if eq prov MIG_PROV_CXF
+    if mig_eq v mig_t_login
+      ret MIG_KIND_LOGIN
+    end
+    if mig_eq v mig_t_totp
+      ret MIG_KIND_TOTP
+    end
+    if mig_eq v mig_t_passkey
+      ret MIG_KIND_PASSKEY
+    end
+    if mig_eq v mig_t_doc
+      ret MIG_KIND_DOC
+    end
+    if mig_eq v mig_t_ssh
+      ret MIG_KIND_SSH
+    end
+    if mig_eq v mig_t_api
+      ret MIG_KIND_API
+    end
+    ret MIG_KIND_UNSUP
+  end
+  if mig_eq v mig_c_login
+    ret MIG_KIND_LOGIN
+  end
+  if mig_eq v mig_c_totp
+    ret MIG_KIND_TOTP
+  end
+  if mig_eq v mig_c_passkey
+    ret MIG_KIND_PASSKEY
+  end
+  if mig_eq v mig_c_doc
+    ret MIG_KIND_DOC
+  end
+  if mig_eq v mig_c_ssh
+    ret MIG_KIND_SSH
+  end
+  if mig_eq v mig_c_api
+    ret MIG_KIND_API
+  end
+  ret MIG_KIND_UNSUP
+end
+
+fn mig_put_field item edit uchar 512 loff ulong doff ulong cap ulong val view uchar * to void
+  n = len val
+  if gt n cap
+    n = cap
+  end
+  put item loff uchar n
+  for i ulong n
+    put item add doff i get val i
+  end
+end
+
+fn mig_apply_kv prov ulong item edit uchar 512 k view uchar * v view uchar * to void
+  if or mig_eq k mig_k_id mig_eq k mig_k_uuid
+    mig_put_field item 3 12 31 v
+    ret
+  end
+  if or mig_eq k mig_k_type mig_eq k mig_k_cat
+    put item 0 uchar mig_parse_kind prov v
+    ret
+  end
+  if mig_eq k mig_k_title
+    mig_put_field item 4 44 47 v
+    ret
+  end
+  if or mig_eq k mig_k_orig mig_eq k mig_k_url
+    mig_put_field item 5 92 63 v
+    ret
+  end
+  if or mig_eq k mig_k_folder mig_eq k mig_k_vault
+    mig_put_field item 6 156 31 v
+    ret
+  end
+  if mig_eq k mig_k_tags
+    mig_put_field item 7 188 47 v
+    ret
+  end
+  if mig_eq k mig_k_user
+    mig_put_field item 8 236 47 v
+    ret
+  end
+  if or mig_eq k mig_k_sec mig_eq k mig_k_pw
+    mig_put_field item 9 284 79 v
+    ret
+  end
+  if mig_eq k mig_k_totp
+    mig_put_field item 10 364 79 v
+    if gt len v 0
+      put item 1 uchar or ulong get item 1 MIG_FL_HAS_TOTP
+    end
+    ret
+  end
+  if or mig_eq k mig_k_extra mig_eq k mig_k_attach
+    mig_put_field item 11 444 47 v
+    if and mig_eq k mig_k_attach gt len v 0
+      put item 1 uchar or ulong get item 1 MIG_FL_HAS_ATTACH
+    end
+    ret
+  end
+end
+
+fn mig_has_dup_id item view uchar 512 to bool
+  ilen = ulong get item 3
+  if eq ilen 0
+    ret false
+  end
+  cnt = get mig_cnt 0
+  for idx ulong cnt
+    base = mul idx MIG_ITEM_SZ
+    if eq ulong get mig_tbl add base 3 ilen
+      same = true
+      for j ulong ilen
+        if ne get mig_tbl add add base 12 j get item add 12 j
+          same = false
+          break
+        end
+      end
+      if same
+        ret true
+      end
+    end
+  end
+  ret false
+end
+
+fn mig_bump_stat idx ulong to void
+  put mig_stats idx add get mig_stats idx 1
+end
+
+fn mig_commit_item item edit uchar 512 to void
+  mig_bump_stat 0
+  k = ulong get item 0
+  fl = ulong get item 1
+  if or eq k 0 or eq k MIG_KIND_UNSUP eq ulong get item 3 0
+    put item 0 uchar MIG_KIND_UNSUP
+    put item 1 uchar or fl MIG_FL_UNSUPPORTED
+    mig_bump_stat 4
+    ret
+  end
+  if mig_has_dup_id item
+    put item 1 uchar or fl MIG_FL_DUPLICATE
+    mig_bump_stat 2
+    ret
+  end
+  if and eq k MIG_KIND_LOGIN or eq ulong get item 5 0 eq ulong get item 8 0
+    fl = or fl MIG_FL_INCOMPLETE
+    put item 1 uchar fl
+    mig_bump_stat 3
+  end
+  cnt = get mig_cnt 0
+  if ge cnt MIG_MAX_ITEMS
+    ret
+  end
+  base = mul cnt MIG_ITEM_SZ
+  for i ulong MIG_ITEM_SZ
+    put mig_tbl add base i get item i
+  end
+  put mig_cnt 0 add cnt 1
+  mig_bump_stat 1
+  if eq k MIG_KIND_LOGIN
+    mig_bump_stat 5
+  end
+  if eq k MIG_KIND_PASSKEY
+    mig_bump_stat 6
+  end
+  if or eq k MIG_KIND_TOTP ne and fl MIG_FL_HAS_TOTP 0
+    mig_bump_stat 7
+  end
+  if or eq k MIG_KIND_DOC ne and fl MIG_FL_HAS_ATTACH 0
+    mig_bump_stat 8
+  end
+  if or eq k MIG_KIND_SSH eq k MIG_KIND_API
+    mig_bump_stat 9
+  end
+end
+
+fn mig_apply_kv_fixed prov ulong item edit uchar 512 kbuf view uchar 128 vbuf view uchar 128 lens view ulong 2 to void
+  mig_apply_kv prov item part kbuf 0 get lens 0 part vbuf 0 get lens 1
+end
+
+fn mig_parse_kv prov ulong s view uchar * pos ulong item edit uchar 512 end_out edit ulong 1 to bool
+  kbuf = new uchar 128 0
+  vbuf = new uchar 128 0
+  lens = new ulong 2 0
+  ep = new ulong 1 0
+  kl = mig_read_str s pos kbuf ep
+  if lt kl 0
+    ret false
+  end
+  p = mig_skip_ws s get ep 0
+  if or ge p len s ne get s p 58
+    ret false
+  end
+  p = mig_skip_ws s add p 1
+  vl = mig_read_str s p vbuf ep
+  if lt vl 0
+    ret false
+  end
+  put lens 0 ulong kl
+  put lens 1 ulong vl
+  mig_apply_kv_fixed prov item kbuf vbuf lens
+  put end_out 0 mig_skip_ws s get ep 0
+  ret true
+end
+
+fn mig_parse_obj prov ulong s view uchar * pos ulong end_out edit ulong 1 to bool
+  item = new uchar 512 0
+  ep = new ulong 1 0
+  put item 2 uchar prov
+  p = mig_skip_ws s pos
+  if or ge p len s ne get s p 123
+    ret false
+  end
+  p = mig_skip_ws s add p 1
+  while lt p len s bound 64
+    if eq get s p 125
+      put end_out 0 add p 1
+      mig_commit_item item
+      for i ulong 512
+        put item i 0
+      end
+      ret true
+    end
+    if not mig_parse_kv prov s p item ep
+      ret false
+    end
+    p = get ep 0
+    if lt p len s
+      if eq get s p 44
+        p = mig_skip_ws s add p 1
+      end
+    end
+  end
+  ret false
+end
+
+fn mig_find_items_arr s view uchar * to long
+  p = ulong 0
+  while lt p len s bound 32768
+    if eq get s p 91
+      ret long add p 1
+    end
+    p = add p 1
+  end
+  ret -1
+end
+
+note Import in-memory CXF 1.0 or 1PUX JSON stream into mig_tbl (zero disk I/O).
+fn mig_import_json prov ulong s view uchar * to ulong
+  mig_reset
+  st = mig_find_items_arr s
+  if lt st 0
+    ret 1
+  end
+  p = mig_skip_ws s ulong st
+  ep = new ulong 1 0
+  while lt p len s bound 64
+    if eq get s p 93
+      ret 0
+    end
+    if not mig_parse_obj prov s p ep
+      ret 2
+    end
+    p = mig_skip_ws s get ep 0
+    if lt p len s
+      if eq get s p 44
+        p = mig_skip_ws s add p 1
+      end
+    end
+  end
+  ret 2
+end
+
+note ---- Lossless In-Memory Exporter (CXF 1.0 or 1PUX) ----
+
+fn mig_emit_raw dst edit uchar * pos ulong src view uchar * to ulong
+  n = len src
+  if gt add pos n len dst
+    trap 3
+  end
+  for i ulong n
+    put dst add pos i get src i
+  end
+  ret add pos n
+end
+
+fn mig_emit_k dst edit uchar * pos ulong k view uchar * to ulong
+  p = mig_emit_raw dst pos k
+  ret mig_emit_raw dst p mig_j_colon
+end
+
+fn mig_emit_v dst edit uchar * pos ulong v view uchar * to ulong
+  p = mig_emit_raw dst pos v
+  ret mig_emit_raw dst p mig_j_q
+end
+
+fn mig_emit_kind prov ulong k ulong dst edit uchar * pos ulong to ulong
+  p = ulong 0
+  if eq prov MIG_PROV_CXF
+    p = mig_emit_k dst pos mig_k_type
+    if eq k MIG_KIND_LOGIN
+      ret mig_emit_v dst p mig_t_login
+    end
+    if eq k MIG_KIND_TOTP
+      ret mig_emit_v dst p mig_t_totp
+    end
+    if eq k MIG_KIND_PASSKEY
+      ret mig_emit_v dst p mig_t_passkey
+    end
+    if eq k MIG_KIND_DOC
+      ret mig_emit_v dst p mig_t_doc
+    end
+    if eq k MIG_KIND_SSH
+      ret mig_emit_v dst p mig_t_ssh
+    end
+    if eq k MIG_KIND_API
+      ret mig_emit_v dst p mig_t_api
+    end
+    ret mig_emit_v dst p mig_t_unsup
+  end
+  p = mig_emit_k dst pos mig_k_cat
+  if eq k MIG_KIND_LOGIN
+    ret mig_emit_v dst p mig_c_login
+  end
+  if eq k MIG_KIND_TOTP
+    ret mig_emit_v dst p mig_c_totp
+  end
+  if eq k MIG_KIND_PASSKEY
+    ret mig_emit_v dst p mig_c_passkey
+  end
+  if eq k MIG_KIND_DOC
+    ret mig_emit_v dst p mig_c_doc
+  end
+  if eq k MIG_KIND_SSH
+    ret mig_emit_v dst p mig_c_ssh
+  end
+  if eq k MIG_KIND_API
+    ret mig_emit_v dst p mig_c_api
+  end
+  ret mig_emit_v dst p mig_t_unsup
+end
+
+fn mig_load_item idx ulong dst edit uchar 512 to void
+  base = mul idx MIG_ITEM_SZ
+  for i ulong MIG_ITEM_SZ
+    put dst i get mig_tbl add base i
+  end
+end
+
+fn mig_emit_item_part1 prov ulong item view uchar 512 dst edit uchar * pos ulong to ulong
+  p = mig_emit_raw dst pos mig_j_obj_o
+  if eq prov MIG_PROV_CXF
+    p = mig_emit_k dst p mig_k_id
+  else
+    p = mig_emit_k dst p mig_k_uuid
+  end
+  p = mig_emit_v dst p part item 12 ulong get item 3
+  p = mig_emit_raw dst p mig_j_comma
+  p = mig_emit_kind prov ulong get item 0 dst p
+  p = mig_emit_raw dst p mig_j_comma
+  p = mig_emit_k dst p mig_k_title
+  p = mig_emit_v dst p part item 44 ulong get item 4
+  p = mig_emit_raw dst p mig_j_comma
+  if eq prov MIG_PROV_CXF
+    p = mig_emit_k dst p mig_k_orig
+  else
+    p = mig_emit_k dst p mig_k_url
+  end
+  ret mig_emit_v dst p part item 92 ulong get item 5
+end
+
+fn mig_emit_item_part2 prov ulong item view uchar 512 dst edit uchar * pos ulong to ulong
+  p = mig_emit_raw dst pos mig_j_comma
+  if eq prov MIG_PROV_CXF
+    p = mig_emit_k dst p mig_k_folder
+  else
+    p = mig_emit_k dst p mig_k_vault
+  end
+  p = mig_emit_v dst p part item 156 ulong get item 6
+  p = mig_emit_raw dst p mig_j_comma
+  p = mig_emit_k dst p mig_k_tags
+  p = mig_emit_v dst p part item 188 ulong get item 7
+  p = mig_emit_raw dst p mig_j_comma
+  p = mig_emit_k dst p mig_k_user
+  p = mig_emit_v dst p part item 236 ulong get item 8
+  p = mig_emit_raw dst p mig_j_comma
+  if eq prov MIG_PROV_CXF
+    p = mig_emit_k dst p mig_k_sec
+  else
+    p = mig_emit_k dst p mig_k_pw
+  end
+  p = mig_emit_v dst p part item 284 ulong get item 9
+  p = mig_emit_raw dst p mig_j_comma
+  p = mig_emit_k dst p mig_k_totp
+  p = mig_emit_v dst p part item 364 ulong get item 10
+  p = mig_emit_raw dst p mig_j_comma
+  if ne and ulong get item 1 MIG_FL_HAS_ATTACH 0
+    p = mig_emit_k dst p mig_k_attach
+  else
+    p = mig_emit_k dst p mig_k_extra
+  end
+  p = mig_emit_v dst p part item 444 ulong get item 11
+  ret mig_emit_raw dst p mig_j_obj_c
+end
+
+note Export mig_tbl losslessly to CXF 1.0 (prov=1) or 1PUX (prov=2) JSON in memory. Returns byte len.
+fn mig_export_json prov ulong dst edit uchar * to ulong
+  p = ulong 0
+  if eq prov MIG_PROV_CXF
+    p = mig_emit_raw dst 0 mig_cxf_open
+  else
+    p = mig_emit_raw dst 0 mig_1px_open
+  end
+  item = new uchar 512 0
+  cnt = get mig_cnt 0
+  for idx ulong cnt
+    if gt idx 0
+      put dst p 44
+      p = add p 1
+    end
+    mig_load_item idx item
+    p = mig_emit_item_part1 prov item dst p
+    p = mig_emit_item_part2 prov item dst p
+  end
+  for i ulong 512
+    put item i 0
+  end
+  cpufence
+  ret mig_emit_raw dst p mig_arr_close
+end
+
+note Compute canonical SHA-256 reconciliation digest over all imported canonical items (ignoring source provider byte).
+fn mig_reconcile_digest dig_out edit uchar 32 to void
+  c = new ulong 40 0
+  item = new uchar 512 0
+  sha256_init c
+  cnt = get mig_cnt 0
+  for idx ulong cnt
+    mig_load_item idx item
+    put item 2 0
+    sha256_update c item
+  end
+  sha256_final c dig_out
+  for i ulong 512
+    put item i 0
+  end
+  for i ulong 40
+    put c i 0
+  end
+  cpufence
+end

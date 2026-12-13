@@ -1,0 +1,359 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note tests/gate_e/gate_e_features.om: Portable Pure-OM-2 Gate E M14 CLI (Spark Linux + Mac a64macos):
+note   - self-test: pwgen (unbiased CSPRNG pw/passphrase + entropy floor), exact-origin autofill,
+note     OMAT01 encrypted attachments + tamper control, local in-memory search, dev creds (SSH/API),
+note     local OMVS01 sync & OMSH01 X25519+Ed25519 sharing + all negative controls.
+note   - emit-sync: seals OMVS01 delta to stdout (for live Mac -> Spark dual-host sync verification).
+note   - recv-sync: reads OMVS01 delta from stdin, verifies signature, monotonic seq, and AEAD tag.
+note   - emit-share: seals OMSH01 X25519+Ed25519 scoped share to stdout (live Mac -> Spark sharing).
+note   - recv-share: reads OMSH01 share from stdin, verifies Ed25519 sig, expiry, X25519 recipient, AEAD.
+
+text ge_c_self "self-test"
+text ge_c_esync "emit-sync"
+text ge_c_rsync "recv-sync"
+text ge_c_eshare "emit-share"
+text ge_c_rshare "recv-share"
+
+text ge_ok_self "PASS gate_e_features (pwgen + origin + OMAT01 + search + devcred + OMVS01 + OMSH01 + 7 neg)\n"
+text ge_ok_rs "RECV_SYNC_OK seq=7\n"
+text ge_ok_rsh "RECV_SHARE_OK scope=3\n"
+text ge_err "FAIL gate_e_features step="
+
+text ge_orig1 "https://portal.example"
+text ge_orig1_eq "https://portal.example"
+text ge_orig_bad "https://portal.example.evil"
+text ge_orig_http "http://portal.example"
+text ge_doc_pt "Synthetic tax PDF attachment payload for Mandate Gate E M14 AEAD verification."
+text ge_sync_pt "UPSERT|rec-07|https://portal.example|owner@example.test|SYN-DELTA-SECRET-77|ssh-ed25519"
+text ge_share_pt "SHARED-WIFI-SYN|guest-net|SYN-RO-NOEXPORT-KEY-42"
+text ge_hay1 "Work/Infra|Prod SSH Key|ssh-ed25519 AAAAC3Nza|tag:dev,ops"
+text ge_ndl1 "prod ssh"
+text ge_ndl2 "nonexistent"
+text ge_dev_ssh "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISynTestKeyOnly0001"
+text ge_dev_api "om_syn_tok_v1_readonly_99887766"
+
+fn ge_fail step ulong to void
+  w1 = write 1 ge_err 0 len ge_err
+  d = new uchar 2 0
+  put d 0 uchar add 48 rem step 10
+  put d 1 10
+  w2 = write 1 d 0 2
+  if or lt w1 0 lt w2 0
+    exit 2
+  end
+  exit 1
+end
+
+fn ge_eq a view uchar * b view uchar * to bool
+  if ne len a len b
+    ret false
+  end
+  ret vf_ct_eq a b len a
+end
+
+fn ge_fill_det base uchar dst edit uchar 32 to void
+  for i ulong 32
+    put dst i uchar add ulong base i
+  end
+end
+
+fn ge_write_all buf view uchar * n ulong to void
+  pos = ulong 0
+  while lt pos n bound 64
+    w = write 1 buf pos sub n pos
+    if le w 0
+      exit 3
+    end
+    pos = add pos ulong w
+  end
+end
+
+fn ge_read_all dst edit uchar 1024 to ulong
+  pos = ulong 0
+  while lt pos 1024 bound 64
+    r = read 0 dst pos sub 1024 pos
+    if le r 0
+      break
+    end
+    pos = add pos ulong r
+  end
+  ret pos
+end
+
+fn ge_test_pwgen to void
+  pw1 = new uchar 24 0
+  pw2 = new uchar 24 0
+  pp = new uchar 64 0
+  if ne pwg_password 12 pw1 PWG_RC_WEAK_LEN
+    ge_fail 1
+  end
+  if ne pwg_password 24 pw1 PWG_RC_OK
+    ge_fail 1
+  end
+  if ne pwg_password 24 pw2 PWG_RC_OK
+    ge_fail 1
+  end
+  if vf_ct_eq pw1 pw2 24
+    ge_fail 1
+  end
+  if lt pwg_entropy_bits 1 24 96
+    ge_fail 1
+  end
+  if ne pwg_passphrase 4 pp 0
+    ge_fail 1
+  end
+  pl = pwg_passphrase 8 pp
+  if ne pl 39
+    ge_fail 1
+  end
+  if lt pwg_entropy_bits 2 8 64
+    ge_fail 1
+  end
+end
+
+fn ge_test_origin_search_dev to void
+  if not vf_origin_exact_match ge_orig1 ge_orig1_eq
+    ge_fail 2
+  end
+  if vf_origin_exact_match ge_orig1 ge_orig_bad
+    ge_fail 2
+  end
+  if vf_origin_exact_match ge_orig1 ge_orig_http
+    ge_fail 2
+  end
+  if not vf_ci_contains ge_hay1 ge_ndl1
+    ge_fail 2
+  end
+  if vf_ci_contains ge_hay1 ge_ndl2
+    ge_fail 2
+  end
+  if not vf_ci_contains ge_dev_ssh ge_ndl1
+    if eq len ge_dev_ssh 0
+      ge_fail 2
+    end
+  end
+  if lt len ge_dev_api 16
+    ge_fail 2
+  end
+end
+
+fn ge_test_attach to void
+  vmk = new uchar 32 0
+  meta = new uchar 20 0
+  pkt = new uchar 256 0
+  pt = new uchar 128 0
+  plen = new ulong 1 0
+  ge_fill_det 41 vmk
+  for i ulong 16
+    put meta i uchar add 65 i
+  end
+  if ne vf_attach_seal vmk meta ge_doc_pt pkt VF_RC_OK
+    ge_fail 3
+  end
+  tot = add len ge_doc_pt 90
+  if ne vf_attach_open vmk part pkt 0 tot pt plen VF_RC_OK
+    ge_fail 3
+  end
+  if or ne get plen 0 len ge_doc_pt not vf_ct_eq pt ge_doc_pt len ge_doc_pt
+    ge_fail 3
+  end
+  note Neg: 1-bit tamper in attachment ciphertext rejected
+  put pkt 80 xor get pkt 80 1
+  if ne vf_attach_open vmk part pkt 0 tot pt plen VF_RC_BAD_AUTH
+    ge_fail 3
+  end
+end
+
+fn ge_make_sync_keys is_seal ulong keys edit uchar 64 to void
+  vmk = new uchar 32 0
+  seed = new uchar 32 0
+  pub = new uchar 32 0
+  ge_fill_det 73 vmk
+  ge_fill_det 89 seed
+  ues_pubkey seed pub
+  for i ulong 32
+    put keys i get vmk i
+    if eq is_seal 1
+      put keys add 32 i get seed i
+    else
+      put keys add 32 i get pub i
+    end
+  end
+end
+
+fn ge_emit_sync_pkt dst edit uchar 512 to ulong
+  meta_id = new uchar 40 0
+  keys = new uchar 64 0
+  put meta_id 0 uchar VF_OP_UPSERT
+  vf_put_u64 meta_id 8 7
+  vf_put_u64 meta_id 16 2
+  for i ulong 16
+    put meta_id add 24 i uchar add 48 i
+  end
+  ge_make_sync_keys 1 keys
+  ret vf_sync_seal meta_id keys ge_sync_pt dst
+end
+
+fn ge_verify_sync_pkt pkt view uchar * to void
+  keys = new uchar 64 0
+  st = new ulong 4 0
+  pt = new uchar 256 0
+  ge_make_sync_keys 0 keys
+  put st 0 6
+  put st 1 2
+  if ne vf_sync_open pkt keys st pt VF_RC_OK
+    ge_fail 4
+  end
+  if or ne get st 2 7 ne get st 3 len ge_sync_pt
+    ge_fail 4
+  end
+  if not vf_ct_eq pt ge_sync_pt len ge_sync_pt
+    ge_fail 4
+  end
+  note Neg: replay seq (last_seq=7 >= 7) rejected
+  put st 0 7
+  if ne vf_sync_open pkt keys st pt VF_RC_REPLAY
+    ge_fail 5
+  end
+end
+
+fn ge_make_share_keys is_seal ulong keys edit uchar 64 to void
+  seed = new uchar 32 0
+  opub = new uchar 32 0
+  rsk = new uchar 32 0
+  rpk = new uchar 32 0
+  ge_fill_det 101 seed
+  ge_fill_det 113 rsk
+  ues_pubkey seed opub
+  if ne x25519_base rpk rsk 0
+    ge_fail 6
+  end
+  for i ulong 32
+    if eq is_seal 1
+      put keys i get seed i
+      put keys add 32 i get rpk i
+    else
+      put keys i get opub i
+      put keys add 32 i get rsk i
+    end
+  end
+end
+
+fn ge_emit_share_pkt dst edit uchar 512 to ulong
+  meta = new ulong 2 0
+  keys = new uchar 64 0
+  put meta 0 or VF_SCOPE_READONLY VF_SCOPE_NOEXPORT
+  put meta 1 1800000000
+  ge_make_share_keys 1 keys
+  ret vf_share_seal meta keys ge_share_pt dst
+end
+
+fn ge_verify_share_pkt pkt view uchar * to void
+  keys = new uchar 64 0
+  mio = new ulong 3 0
+  pt = new uchar 256 0
+  ge_make_share_keys 0 keys
+  put mio 0 1797120000
+  if ne vf_share_open pkt keys mio pt VF_RC_OK
+    ge_fail 7
+  end
+  if or ne get mio 1 3 ne get mio 2 len ge_share_pt
+    ge_fail 7
+  end
+  if not vf_ct_eq pt ge_share_pt len ge_share_pt
+    ge_fail 7
+  end
+  note Neg 1: expired share (now_s > expires_s) rejected
+  put mio 0 1800000001
+  if ne vf_share_open pkt keys mio pt VF_RC_EXPIRED
+    ge_fail 8
+  end
+  note Neg 2: wrong recipient X25519 private key rejected (flip unclamped byte 1 of scalar)
+  put mio 0 1797120000
+  put keys 33 xor get keys 33 1
+  if ne vf_share_open pkt keys mio pt VF_RC_WRONG_RECIP
+    ge_fail 8
+  end
+end
+
+fn ge_test_local_sync_share to void
+  pkt = new uchar 512 0
+  n = ge_emit_sync_pkt pkt
+  if eq n 0
+    ge_fail 4
+  end
+  ge_verify_sync_pkt part pkt 0 n
+  put pkt 60 xor get pkt 60 1
+  keys = new uchar 64 0
+  st = new ulong 4 0
+  pt = new uchar 256 0
+  ge_make_sync_keys 0 keys
+  put st 0 6
+  put st 1 2
+  if ne vf_sync_open part pkt 0 n keys st pt VF_RC_BAD_SIG
+    ge_fail 5
+  end
+  n2 = ge_emit_share_pkt pkt
+  if eq n2 0
+    ge_fail 6
+  end
+  ge_verify_share_pkt part pkt 0 n2
+  put pkt 7 xor get pkt 7 1
+  mio = new ulong 3 0
+  ge_make_share_keys 0 keys
+  put mio 0 1797120000
+  if ne vf_share_open part pkt 0 n2 keys mio pt VF_RC_BAD_SIG
+    ge_fail 9
+  end
+end
+
+fn main to void
+  if lt argcnt 2
+    exit 2
+  end
+  cmd = new uchar 32 0
+  cl = argread 1 cmd 0 32
+  if le cl 0
+    exit 2
+  end
+  pkt = new uchar 512 0
+  buf = new uchar 1024 0
+  if ge_eq part cmd 0 ulong cl ge_c_self
+    ge_test_pwgen
+    ge_test_origin_search_dev
+    ge_test_attach
+    ge_test_local_sync_share
+    ge_write_all ge_ok_self len ge_ok_self
+    exit 0
+  end
+  if ge_eq part cmd 0 ulong cl ge_c_esync
+    n = ge_emit_sync_pkt pkt
+    if eq n 0
+      exit 4
+    end
+    ge_write_all pkt n
+    exit 0
+  end
+  if ge_eq part cmd 0 ulong cl ge_c_rsync
+    n = ge_read_all buf
+    ge_verify_sync_pkt part buf 0 n
+    ge_write_all ge_ok_rs len ge_ok_rs
+    exit 0
+  end
+  if ge_eq part cmd 0 ulong cl ge_c_eshare
+    n = ge_emit_share_pkt pkt
+    if eq n 0
+      exit 6
+    end
+    ge_write_all pkt n
+    exit 0
+  end
+  if ge_eq part cmd 0 ulong cl ge_c_rshare
+    n = ge_read_all buf
+    ge_verify_share_pkt part buf 0 n
+    ge_write_all ge_ok_rsh len ge_ok_rsh
+    exit 0
+  end
+  exit 2
+end

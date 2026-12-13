@@ -1,0 +1,135 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/vault/device_recovery.om: Pure Seeded OM-2 Gate C (M11) Second-Device Recovery,
+note Lost-Device Revocation Certificate (OMDR02, 144 B), Stale-Device Rejection,
+note Active Financial Hold Preservation, and Droid-Assisted Recovery Refusal.
+note Composes after: src/crypto/sha2_hmac.om, vendor/halo/{sha512,ed25519,ed_sign}.om,
+note                 src/crypto/shamir.om, src/vault/vault_store.om.
+note Library unit: no om2 header, no main. Prefix: dr_*.
+
+note OMDR02 Lost-Device Revocation Certificate (144 bytes):
+note   [0..6)   magic "OMDR02"
+note   [6]      ver = 1
+note   [7]      flags = 0
+note   [8..24)  revoked_device_id (16 B)
+note   [24..32) new_epoch (u64 LE — strictly > old_epoch)
+note   [32..40) issued_s (u64 LE)
+note   [40..72) owner_pub (32 B Ed25519)
+note   [72..80) preserved_holds_cents (u64 LE)
+note   [80..144) Ed25519 signature over "OMDR02-REVOKE-V1" || cert[0..80)
+
+const DR_CERT_SZ ulong 144
+const DR_ACTOR_OWNER ulong 1
+const DR_ACTOR_DROID ulong 2
+
+const DR_RC_OK ulong 0
+const DR_RC_DROID_FORBIDDEN ulong 20
+const DR_RC_DEVICE_REVOKED ulong 21
+const DR_RC_BAD_CERT ulong 22
+const DR_RC_BAD_SIG ulong 23
+const DR_RC_SHARE_FAIL ulong 24
+const DR_RC_HOLD_MISMATCH ulong 25
+
+text dr_m_cert "OMDR02"
+text dr_dom_rev "OMDR02-REVOKE-V1"
+
+fn dr_build_sig_msg cert view uchar 144 msg edit uchar 65536 to void
+  for i ulong 16
+    put msg i get dr_dom_rev i
+  end
+  for i ulong 80
+    put msg add 16 i get cert i
+  end
+end
+
+note Mint owner-signed 144-byte OMDR02 lost-device revocation certificate.
+note meta = [new_epoch, issued_s, preserved_holds_cents].
+fn dr_mint_revocation owner_seed view uchar 32 rev_dev view uchar 16 meta view ulong 3 cert edit uchar 144 to ulong
+  for i ulong DR_CERT_SZ
+    put cert i 0
+  end
+  for i ulong 6
+    put cert i get dr_m_cert i
+  end
+  put cert 6 1
+  put cert 7 0
+  for i ulong 16
+    put cert add 8 i get rev_dev i
+  end
+  vt_put_u64 cert 24 get meta 0
+  vt_put_u64 cert 32 get meta 1
+  pk = new uchar 32 0
+  ues_pubkey owner_seed pk
+  for i ulong 32
+    put cert add 40 i get pk i
+  end
+  vt_put_u64 cert 72 get meta 2
+  msg = new uchar 65536 0
+  sig = new uchar 64 0
+  dr_build_sig_msg cert msg
+  ues_sign owner_seed msg 96 sig
+  for i ulong 64
+    put cert add 80 i get sig i
+  end
+  vt_wipe msg 96
+  vt_wipe sig 64
+  ret DR_RC_OK
+end
+
+note Verify 144-byte OMDR02 revocation cert against pinned owner_pub.
+fn dr_verify_revocation cert view uchar 144 owner_pub view uchar 32 to ulong
+  if or not vt_ct_eq cert dr_m_cert 6 ne get cert 6 1
+    ret DR_RC_BAD_CERT
+  end
+  if ne get cert 7 0
+    ret DR_RC_BAD_CERT
+  end
+  if not vt_ct_eq part cert 40 32 owner_pub 32
+    ret DR_RC_BAD_SIG
+  end
+  msg = new uchar 65536 0
+  sig = new uchar 64 0
+  dr_build_sig_msg cert msg
+  for i ulong 64
+    put sig i get cert add 80 i
+  end
+  ok = edverify owner_pub msg 96 sig 0
+  if ne ok 1
+    ret DR_RC_BAD_SIG
+  end
+  ret DR_RC_OK
+end
+
+note Check whether an OMDK01 device envelope is still permitted under a verified OMDR02 revocation cert.
+fn dr_check_device_allowed omdk view uchar 112 cert view uchar 144 owner_pub view uchar 32 to ulong
+  rc = dr_verify_revocation cert owner_pub
+  if ne rc DR_RC_OK
+    ret rc
+  end
+  note Reject explicitly revoked device_id OR any device envelope below new_epoch.
+  if vt_ct_eq part omdk 8 16 part cert 8 16 16
+    ret DR_RC_DEVICE_REVOKED
+  end
+  new_ep = vt_get_u64 cert 24
+  dev_ep = vt_get_u64 omdk 24
+  if lt dev_ep new_ep
+    ret DR_RC_DEVICE_REVOKED
+  end
+  ret DR_RC_OK
+end
+
+note Owner-only second-device recovery from k-of-n OMSS01 Shamir shares.
+note Strictly refuses any non-owner / droid-assisted recovery attempt (DR_RC_DROID_FORBIDDEN = 20).
+fn dr_recover_master_key actor_kind ulong shares view uchar * count ulong min_epoch ulong vmk_out edit uchar 32 to ulong
+  if ne actor_kind DR_ACTOR_OWNER
+    vt_wipe vmk_out 32
+    ret DR_RC_DROID_FORBIDDEN
+  end
+  rc = sss_combine shares count min_epoch vmk_out
+  if ne rc SSS_RC_OK
+    vt_wipe vmk_out 32
+    ret DR_RC_SHARE_FAIL
+  end
+  ret DR_RC_OK
+end

@@ -1,0 +1,244 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note tests/gate_e/gate_e_migrate.om: Portable Pure-OM-2 Gate E M15/M16 In-Memory Migration &
+note Synthetic Canary Rollback CLI (compiles identically on Spark Linux + Mac a64macos).
+note ZERO disk I/O: reads synthetic CXF 1.0 / 1PUX JSON from stdin, performs in-memory import,
+note round-trip export, cross-format reconciliation, and synthetic canary rollback verification.
+
+text gm_c_cxf "roundtrip-cxf"
+text gm_c_1px "roundtrip-1pux"
+text gm_c_canary "canary-rollback"
+text gm_ok_cxf "PASS M15 CXF-1.0 lossless roundtrip + cross-1PUX reconciliation (zero disk plaintext)\n"
+text gm_ok_1px "PASS M15 1PUX lossless roundtrip + cross-CXF reconciliation (zero disk plaintext)\n"
+text gm_ok_can "PASS M16 synthetic noncritical canary + lossless incumbent rollback\n"
+text gm_err "FAIL gate_e_migrate step="
+
+global gm_in uchar 16384
+global gm_exp1 uchar 16384
+global gm_exp2 uchar 16384
+
+fn gm_fail step ulong to void
+  w1 = write 1 gm_err 0 len gm_err
+  d = new uchar 2 0
+  put d 0 uchar add 48 rem step 10
+  put d 1 10
+  w2 = write 1 d 0 2
+  if or lt w1 0 lt w2 0
+    exit 2
+  end
+  exit 1
+end
+
+fn gm_eq a view uchar * b view uchar * to bool
+  if ne len a len b
+    ret false
+  end
+  for i ulong len a
+    if ne get a i get b i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn gm_read_stdin to ulong
+  buf = new uchar 16384 0
+  pos = ulong 0
+  while lt pos 16384 bound 128
+    r = read 0 buf pos sub 16384 pos
+    if le r 0
+      break
+    end
+    pos = add pos ulong r
+  end
+  for i ulong pos
+    put gm_in i get buf i
+  end
+  ret pos
+end
+
+fn gm_import_from_in prov ulong n ulong to ulong
+  buf = new uchar 16384 0
+  for i ulong n
+    put buf i get gm_in i
+  end
+  ret mig_import_json prov part buf 0 n
+end
+
+fn gm_export_to_exp1 prov ulong to ulong
+  buf = new uchar 16384 0
+  n = mig_export_json prov buf
+  for i ulong n
+    put gm_exp1 i get buf i
+  end
+  ret n
+end
+
+fn gm_export_to_exp2 prov ulong to ulong
+  buf = new uchar 16384 0
+  n = mig_export_json prov buf
+  for i ulong n
+    put gm_exp2 i get buf i
+  end
+  ret n
+end
+
+fn gm_import_from_exp1 prov ulong n ulong to ulong
+  buf = new uchar 16384 0
+  for i ulong n
+    put buf i get gm_exp1 i
+  end
+  ret mig_import_json prov part buf 0 n
+end
+
+fn gm_import_from_exp2 prov ulong n ulong to ulong
+  buf = new uchar 16384 0
+  for i ulong n
+    put buf i get gm_exp2 i
+  end
+  ret mig_import_json prov part buf 0 n
+end
+
+fn gm_check_corpus_stats to void
+  note Synthetic 2-provider corpus expects:
+  note   10 total items: 7 valid imported (2 logins incl. 1 incomplete, 1 passkey, 1 totp,
+  note   1 doc/attachment, 1 ssh, 1 api), 1 duplicate skipped, 2 unsupported/malformed quarantined.
+  if ne get mig_stats 0 10
+    gm_fail 2
+  end
+  if ne get mig_stats 1 7
+    gm_fail 2
+  end
+  if ne get mig_stats 2 1
+    gm_fail 2
+  end
+  if ne get mig_stats 3 1
+    gm_fail 2
+  end
+  if ne get mig_stats 4 2
+    gm_fail 2
+  end
+  if ne get mig_stats 5 2
+    gm_fail 3
+  end
+  if ne get mig_stats 6 1
+    gm_fail 3
+  end
+  if lt get mig_stats 7 2
+    gm_fail 3
+  end
+  if lt get mig_stats 8 1
+    gm_fail 3
+  end
+  if ne get mig_stats 9 2
+    gm_fail 3
+  end
+end
+
+fn gm_run_roundtrip src_prov ulong alt_prov ulong in_len ulong to void
+  d1 = new uchar 32 0
+  d2 = new uchar 32 0
+  d3 = new uchar 32 0
+  if ne gm_import_from_in src_prov in_len 0
+    gm_fail 1
+  end
+  gm_check_corpus_stats
+  mig_reconcile_digest d1
+
+  note Same-format lossless round-trip (src_prov -> internal -> src_prov -> internal)
+  n1 = gm_export_to_exp1 src_prov
+  if eq n1 0
+    gm_fail 4
+  end
+  if ne gm_import_from_exp1 src_prov n1 0
+    gm_fail 4
+  end
+  mig_reconcile_digest d2
+  if not gm_eq d1 d2
+    gm_fail 5
+  end
+
+  note Cross-provider lossless round-trip (src_prov -> internal -> alt_prov -> internal)
+  n2 = gm_export_to_exp2 alt_prov
+  if eq n2 0
+    gm_fail 6
+  end
+  if ne gm_import_from_exp2 alt_prov n2 0
+    gm_fail 6
+  end
+  mig_reconcile_digest d3
+  if not gm_eq d1 d3
+    gm_fail 7
+  end
+  mig_reset
+end
+
+fn gm_run_canary in_len ulong to void
+  d_pre = new uchar 32 0
+  d_mut = new uchar 32 0
+  d_rb = new uchar 32 0
+  note 1. Import synthetic noncritical canary from incumbent 1PUX and snapshot rollback export in memory
+  if ne gm_import_from_in MIG_PROV_1PUX in_len 0
+    gm_fail 8
+  end
+  mig_reconcile_digest d_pre
+  n_snap = gm_export_to_exp1 MIG_PROV_1PUX
+  if eq n_snap 0
+    gm_fail 8
+  end
+  note 2. Apply synthetic canary mutation in memory (update item 0 secret byte) -> digest diverges
+  put mig_tbl 284 xor get mig_tbl 284 1
+  mig_reconcile_digest d_mut
+  if gm_eq d_pre d_mut
+    gm_fail 8
+  end
+  note 3. Rollback to pre-canary incumbent snapshot -> exact SHA-256 reconciliation restored
+  if ne gm_import_from_exp1 MIG_PROV_1PUX n_snap 0
+    gm_fail 9
+  end
+  mig_reconcile_digest d_rb
+  if not gm_eq d_pre d_rb
+    gm_fail 9
+  end
+  mig_reset
+end
+
+fn main to void
+  if lt argcnt 2
+    exit 2
+  end
+  cmd = new uchar 32 0
+  cl = argread 1 cmd 0 32
+  if le cl 0
+    exit 2
+  end
+  in_len = gm_read_stdin
+  if eq in_len 0
+    exit 2
+  end
+  if gm_eq part cmd 0 ulong cl gm_c_cxf
+    gm_run_roundtrip MIG_PROV_CXF MIG_PROV_1PUX in_len
+    w = write 1 gm_ok_cxf 0 len gm_ok_cxf
+    if lt w 0
+      exit 2
+    end
+    exit 0
+  end
+  if gm_eq part cmd 0 ulong cl gm_c_1px
+    gm_run_roundtrip MIG_PROV_1PUX MIG_PROV_CXF in_len
+    w = write 1 gm_ok_1px 0 len gm_ok_1px
+    if lt w 0
+      exit 2
+    end
+    exit 0
+  end
+  if gm_eq part cmd 0 ulong cl gm_c_canary
+    gm_run_canary in_len
+    w = write 1 gm_ok_can 0 len gm_ok_can
+    if lt w 0
+      exit 2
+    end
+    exit 0
+  end
+  exit 2
+end
