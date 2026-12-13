@@ -1,6 +1,6 @@
-# Product decision and delivery plan
+# Halo analysis, owner recovery and replacement criteria
 
-**Advance the private pilot. Keep 1Password authoritative.** The first useful release must serve an owner who never delegates. The reason to choose Mandate is that the same owner can also give a droid a job without copying the account into a model or handing the droid a continuing session.
+**Use [the agent-first project plan](Agent-plan.md) for the recommended product sequence.** This companion records the Halo findings, trust boundaries and migration requirements. Routine work should start with a droid event and return a verified outcome without an owner visit. The owner must retain access and recovery if every agent is unavailable. Keep 1Password authoritative.
 
 The [24-item register](Implementation.tsv) retains the approved work, dependencies, responsible roles, acceptance conditions and fallback for every item. It adds the observed state and the next test. The [approved plan](approved-plan.tsv) stays unchanged. This is a sequence of decisions based on evidence. The pilot results do not show market demand, migration rates, security certification or production readiness.
 
@@ -12,7 +12,7 @@ A switch needs a benefit people can observe. Give two agents overlapping permiss
 
 The most useful point of integration is the service's last opportunity to refuse the effect. [OWASP's transaction authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html) supports that design. Where accepted, [RFC 9396](https://www.rfc-editor.org/rfc/rfc9396.html) can describe detailed authorization. For commerce, [AP2](https://ap2-protocol.org/ap2/specification/) distinguishes what is being bought from how it is paid for. Evaluate those formats against each provider's real contract and reconcile its receipts. No claim of interoperability follows from the pilot.
 
-**Adoption order.** First deliver an owner-controlled place to decide and inspect a single job while the source manager remains available. Prove it with one cooperative provider. Then qualify the vault for switching category by category. A portal that allows only a broad session gets an owner handoff with the exact prepared details. Never advertise per-action enforcement for such a portal. A useful first customer is someone with repeatable, bounded jobs and an observable outcome. Avoid making the first real trial a high-consequence account.
+**Adoption order.** First prove a preauthorized job can finish silently with a cooperative provider while the existing manager remains available. Keep owner decisions and emergency controls separate. Then qualify the vault for switching category by category. A portal that allows only a broad session gets an owner handoff with the exact prepared details. Never advertise per-action enforcement for such a portal. A useful first customer is someone with repeatable, bounded jobs and an observable outcome. Avoid making the first real trial a high-consequence account.
 
 ## What changed in Halo
 
@@ -101,4 +101,4 @@ Compare the existing manual workflow with Mandate on matched synthetic tasks. In
 - **Migration and recovery.** Report source records, reconciled records, explicit exceptions, unresolved differences, successful reverse transfers, recovery outcomes and revoked-device checks per platform. Require zero silent losses and zero critical records with an unresolved access path.
 - **Evidence quality.** Keep first attempts separate from reruns. Record changes to fixtures and assumptions. Evaluate a release on independently withheld examples. A Mac replay, model proof and operator walkthrough are different forms of evidence.
 
-The first investment should prove owner-only custody and independent recovery. Until that works, adding providers increases the consequences of a mistake without closing the owner's most important gap.
+Prove a single independently verified, nonfinancial droid job alongside owner-only custody and independent recovery. Keep real accounts with their current manager until the applicable evidence is complete.

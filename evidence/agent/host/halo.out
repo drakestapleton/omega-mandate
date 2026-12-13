@@ -1,0 +1,10 @@
+## main...origin/main
+b2999fb3e932e1df786cc8423f344fa436bcf1b3
+From https://interplane.io/projects/omega-halo/repo
+ * branch            main       -> FETCH_HEAD
+Already up to date.
+b2999fb3e932e1df786cc8423f344fa436bcf1b3	refs/heads/main
+## main...origin/main
+b2999fb feat(halo-m2): ship self-service OMEN01 enrollment, OMSD01, OM_WAIST_V1, Lean 4 (59/59) & live 6-seed OMTN01 sync
+d187a5b fix(halo): expand OMPR01 to 192B zero-overlap, rename lease to OMHLV1, add Lean 4 layout proofs
+dc2bc32 docs(readme): format external markdown link labels for omega-receipt-lint urls HTTP 200 gate

@@ -1,0 +1,111 @@
+{
+  "success": true,
+  "timed_out": false,
+  "diagnostics": [
+    {
+      "severity": "info",
+      "message": "'Agent.approvalPreserved' depends on axioms: [propext, Quot.sound]",
+      "line": 198,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.reviewedSend' depends on axioms: [propext, Quot.sound]",
+      "line": 199,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.closedStaysClosed' depends on axioms: [propext]",
+      "line": 200,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.wakeCannotApprove' depends on axioms: [propext]",
+      "line": 201,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.preserve' depends on axioms: [propext]",
+      "line": 202,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.invariant' depends on axioms: [propext]",
+      "line": 203,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.onceEach' depends on axioms: [propext]",
+      "line": 204,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.quietRoutine' depends on axioms: [propext]",
+      "line": 205,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.refusedQuietly' depends on axioms: [propext]",
+      "line": 206,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.noRepeatAfterMarker' depends on axioms: [propext]",
+      "line": 207,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.noReask' depends on axioms: [propext]",
+      "line": 208,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.agentCannotDecide' depends on axioms: [propext]",
+      "line": 209,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.exactOwnerOnly' depends on axioms: [propext]",
+      "line": 210,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.knownReplyOnly' depends on axioms: [propext]",
+      "line": 211,
+      "column": 1,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "info",
+      "message": "'Agent.discardedMarkerCounterexample' does not depend on any axioms",
+      "line": 212,
+      "column": 1,
+      "category": "diagnostic"
+    }
+  ]
+}

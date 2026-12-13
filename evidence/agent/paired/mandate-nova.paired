@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":"hello","result":{"resultType":"complete","supportedVersions":["2026-07-28","2025-11-25"],"capabilities":{"tools":{}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"omega-mandate-nova","version":"0.3.0"}},"ttlMs":0,"cacheScope":"private"}}
+{"jsonrpc":"2.0","id":44,"result":{"resultType":"complete"}}
+{"jsonrpc":"2.0","id":"job","result":{"resultType":"complete","content":[{"type":"text","text":"{\"exercise\":true,\"droid\":\"nova\",\"job\":\"meadow.renew\",\"state\":\"unavailable\",\"next\":\"unavailable\"}"}],"structuredContent":{"exercise":true,"droid":"nova","job":"meadow.renew","state":"unavailable","next":"unavailable"},"isError":true}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"omega-mandate-nova","version":"0.3.0"}}}
+{"jsonrpc":"2.0","id":2,"result":{}}
+{"jsonrpc":"2.0","id":"job","result":{"content":[{"type":"text","text":"{\"exercise\":true,\"droid\":\"nova\",\"job\":\"meadow.renew\",\"state\":\"unavailable\",\"next\":\"unavailable\"}"}],"structuredContent":{"exercise":true,"droid":"nova","job":"meadow.renew","state":"unavailable","next":"unavailable"},"isError":true}}

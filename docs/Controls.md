@@ -1,5 +1,7 @@
 # How to use and check the private pilot
 
+This guide is for the optional desktop diagnostics on a separate example ledger. Routine work uses the [agent interface](Agent-protocol.md). The agent release does not require an app visit, an owner click for each step or a new grant on each run.
+
 ## One decision, one job
 
 Start in **Permissions**. Every new exercise begins with all four permissions off. The owner, droids and services in the Mac interface are simulated by one application. The buttons let you play each part. Nothing leaves the example. The account holder could use a future vault without delegating anything.

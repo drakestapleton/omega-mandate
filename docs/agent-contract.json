@@ -1,0 +1,123 @@
+{
+  "name": "omega-mandate",
+  "version": "0.3.0",
+  "purpose": "Preauthorized fictional jobs only",
+  "live": false,
+  "transport": "stdio",
+  "selection": "Select exactly one host-bound channel. The agent cannot select its role, profile, provider or policy.",
+  "triggers": [
+    "job_assigned",
+    "owner_decision_recorded",
+    "provider_result_recorded",
+    "broker_reopened"
+  ],
+  "channels": [
+    {
+      "role": "scout",
+      "job": "orbit.renew",
+      "mcp": "mandate-scout",
+      "native": "droid-scout"
+    },
+    {
+      "role": "nova",
+      "job": "meadow.renew",
+      "mcp": "mandate-nova",
+      "native": "droid-nova"
+    },
+    {
+      "role": "pip",
+      "job": "membership.entry",
+      "mcp": "mandate-pip",
+      "native": "droid-pip"
+    },
+    {
+      "role": "relay",
+      "job": "halo.base",
+      "mcp": "mandate-relay",
+      "native": "droid-relay"
+    }
+  ],
+  "tools": "agent-tools.json",
+  "protocols": [
+    "2026-07-28",
+    "2025-11-25"
+  ],
+  "start": {
+    "name": "mandate_check",
+    "arguments": {}
+  },
+  "onNext": {
+    "execute": "advance",
+    "request_decision": "advance",
+    "observe": "advance",
+    "wait_for_decision": "park_until_decision",
+    "hold": "park_until_evidence",
+    "stop": "terminate_this_attempt",
+    "check": "read_once_without_rebasing",
+    "unavailable": "park_until_broker_reopened"
+  },
+  "advance": {
+    "name": "mandate_run",
+    "arguments": {
+      "reference": "$unchanged_reference_from_this_channel"
+    }
+  },
+  "limits": {
+    "maxAdvanceCallsPerEvent": 3,
+    "maxChangedReadsPerEvent": 1,
+    "repeatSameState": false,
+    "scheduledPolling": false,
+    "grantChanges": false
+  },
+  "completion": {
+    "state": "completed",
+    "requireReceipt": true,
+    "localOnly": true
+  },
+  "neverRequest": [
+    "password",
+    "passkey_material",
+    "OTP",
+    "session",
+    "private_key",
+    "grant",
+    "owner_approval_in_chat",
+    "recovery",
+    "price_override",
+    "actor_override"
+  ],
+  "native": {
+    "check": "OMDJ01 1\n",
+    "run": "OMDJ01 2 <reference>\n",
+    "wake": "OMDW01 1 <reference>\n",
+    "reply": "OMDR01 <state> <next> <reference> <receipt>\n",
+    "absent": "0000000000000000000000000000000000000000000000000000000000000000",
+    "state": [
+      "reserved_zero",
+      "ready",
+      "exception_available",
+      "awaiting_decision",
+      "reserved",
+      "outcome_unknown",
+      "accepted",
+      "completed",
+      "blocked",
+      "declined",
+      "refused",
+      "reference_mismatch",
+      "unavailable",
+      "closed",
+      "changed"
+    ],
+    "next": [
+      "stop",
+      "execute",
+      "request_decision",
+      "wait_for_decision",
+      "observe",
+      "hold",
+      "check",
+      "unavailable"
+    ]
+  }
+}

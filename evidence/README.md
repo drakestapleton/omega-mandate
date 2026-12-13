@@ -1,5 +1,7 @@
 # Evidence for the private Mac pilot
 
+The current [agent release has a separate qualification record](agent/README.md). This page preserves the earlier Mac pilot checks.
+
 **Implementation reviewed and rebuilt** · `1dfa0e26c954ff7fa6d07a5e04789e2351f1c313` · tree `b777547ccf4baa07b68867126ee4d632d1f13232`. The documentation and receipts were added after the build. The [toolchain](host/toolchain.out), [compiler pin](../PIN) and [artifact hashes](mac/artifacts.sha256) identify the inputs and the app. All programs use fictional data. The [review](Review.md) states what is still unsafe to assume.
 
 ## What to verify first

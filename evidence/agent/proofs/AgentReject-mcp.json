@@ -1,0 +1,27 @@
+{
+  "success": false,
+  "timed_out": false,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "message": "Tactic `decide` proved that the proposition\n  nextCount 1 false ≤ 1\nis false",
+      "line": 7,
+      "column": 63,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "error",
+      "message": "Tactic `decide` proved that the proposition\n  requestAgain 1 false ≤ 1\nis false",
+      "line": 12,
+      "column": 67,
+      "category": "diagnostic"
+    },
+    {
+      "severity": "error",
+      "message": "Tactic `decide` proved that the proposition\n  unsafeAnswer false true = false\nis false",
+      "line": 17,
+      "column": 43,
+      "category": "diagnostic"
+    }
+  ]
+}

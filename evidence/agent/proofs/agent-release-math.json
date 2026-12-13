@@ -1,0 +1,7 @@
+{
+  "kind": "math-check",
+  "tool": "WolframLanguageEvaluator",
+  "scope": "synthetic pilot arithmetic and counterexamples",
+  "code": "{StringLength[\"OMDW01 1 \"]+64+1,StringLength[\"OMDR01 07 0 \"]+64+1+64+1,8+32+32,8+32+8+64,8+8+16+32+32,4+2*5+2*3,5000-2400-1500,3500-3000,5000-3500,6*8*3,6*8*(4+2+4),34+278+19+24,19+9,2*(19+9),Resolve[ForAll[{limit,posted,held,x,y},Implies[0<=posted&&0<=held&&0<=x<=limit-posted-held&&0<=y<=limit-posted-held-x,posted+held+x+y<=limit]],Integers]}",
+  "result": "Out[1]= {74, 142, 72, 112, 96, 20, 1100, 500, 1500, 144, 480, 355, 28, 56, True}"
+}

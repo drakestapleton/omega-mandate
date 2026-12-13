@@ -1,0 +1,35 @@
+{
+  "compile": {
+    "ok": true,
+    "binary_bytes": 152384,
+    "sha256": "71d4f39c3a2644401fb2fc6f2ee9e9976a7789b1b8a719295512f881afb67994",
+    "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3",
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  },
+  "run": {
+    "compile": {
+      "ok": true,
+      "binary_bytes": 152384,
+      "sha256": "71d4f39c3a2644401fb2fc6f2ee9e9976a7789b1b8a719295512f881afb67994",
+      "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3"
+    },
+    "exit": {
+      "kind": "normal",
+      "code": 0
+    },
+    "stdout": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"resultType\":\"complete\",\"supportedVersions\":[\"2026-07-28\",\"2025-11-25\"],\"capabilities\":{\"tools\":{}},\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"omega-mandate-scout\",\"version\":\"0.3.0\"}},\"ttlMs\":0,\"cacheScope\":\"private\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"exercise\\\":true,\\\"droid\\\":\\\"scout\\\",\\\"job\\\":\\\"orbit.renew\\\",\\\"state\\\":\\\"ready\\\",\\\"next\\\":\\\"execute\\\",\\\"reference\\\":\\\"e4ff4a29026d94586d5cea28d73aa3a340a885037094d063cb5b9e276de680c8\\\",\\\"currency\\\":\\\"USD\\\",\\\"totalCents\\\":2400}\"}],\"structuredContent\":{\"exercise\":true,\"droid\":\"scout\",\"job\":\"orbit.renew\",\"state\":\"ready\",\"next\":\"execute\",\"reference\":\"e4ff4a29026d94586d5cea28d73aa3a340a885037094d063cb5b9e276de680c8\",\"currency\":\"USD\",\"totalCents\":2400},\"isError\":false}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32602,\"message\":\"Invalid params\"}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"exercise\\\":true,\\\"droid\\\":\\\"scout\\\",\\\"job\\\":\\\"orbit.renew\\\",\\\"state\\\":\\\"completed\\\",\\\"next\\\":\\\"stop\\\",\\\"reference\\\":\\\"e4ff4a29026d94586d5cea28d73aa3a340a885037094d063cb5b9e276de680c8\\\",\\\"currency\\\":\\\"USD\\\",\\\"totalCents\\\":2400,\\\"receipt\\\":\\\"d559473471c97c4a47f079088dea926e9fc444ba265be307f77d06fdeeb170ed\\\"}\"}],\"structuredContent\":{\"exercise\":true,\"droid\":\"scout\",\"job\":\"orbit.renew\",\"state\":\"completed\",\"next\":\"stop\",\"reference\":\"e4ff4a29026d94586d5cea28d73aa3a340a885037094d063cb5b9e276de680c8\",\"currency\":\"USD\",\"totalCents\":2400,\"receipt\":\"d559473471c97c4a47f079088dea926e9fc444ba265be307f77d06fdeeb170ed\"},\"isError\":false}}\n{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"exercise\\\":true,\\\"droid\\\":\\\"scout\\\",\\\"job\\\":\\\"orbit.renew\\\",\\\"state\\\":\\\"completed\\\",\\\"next\\\":\\\"stop\\\",\\\"reference\\\":\\\"e4ff4a29026d94586d5cea28d73aa3a340a885037094d063cb5b9e276de680c8\\\",\\\"currency\\\":\\\"USD\\\",\\\"totalCents\\\":2400,\\\"receipt\\\":\\\"d559473471c97c4a47f079088dea926e9fc444ba265be307f77d06fdeeb170ed\\\"}\"}],\"structuredContent\":{\"exercise\":true,\"droid\":\"scout\",\"job\":\"orbit.renew\",\"state\":\"completed\",\"next\":\"stop\",\"reference\":\"e4ff4a29026d94586d5cea28d73aa3a340a885037094d063cb5b9e276de680c8\",\"currency\":\"USD\",\"totalCents\":2400,\"receipt\":\"d559473471c97c4a47f079088dea926e9fc444ba265be307f77d06fdeeb170ed\"},\"isError\":false}}\n{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"omega-mandate-scout\",\"version\":\"0.3.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"exercise\\\":true,\\\"droid\\\":\\\"scout\\\",\\\"job\\\":\\\"orbit.renew\\\",\\\"state\\\":\\\"completed\\\",\\\"next\\\":\\\"stop\\\",\\\"reference\\\":\\\"e4ff4a29026d94586d5cea28d73aa3a340a885037094d063cb5b9e276de680c8\\\",\\\"currency\\\":\\\"USD\\\",\\\"totalCents\\\":2400,\\\"receipt\\\":\\\"d559473471c97c4a47f079088dea926e9fc444ba265be307f77d06fdeeb170ed\\\"}\"}],\"structuredContent\":{\"exercise\":true,\"droid\":\"scout\",\"job\":\"orbit.renew\",\"state\":\"completed\",\"next\":\"stop\",\"reference\":\"e4ff4a29026d94586d5cea28d73aa3a340a885037094d063cb5b9e276de680c8\",\"currency\":\"USD\",\"totalCents\":2400,\"receipt\":\"d559473471c97c4a47f079088dea926e9fc444ba265be307f77d06fdeeb170ed\"},\"isError\":false}}\n{\"jsonrpc\":\"2.0\",\"id\":8,\"error\":{\"code\":-32602,\"message\":\"Invalid params\"}}\n",
+    "stdout_bytes": 3282,
+    "stdout_truncated": false,
+    "stderr": "",
+    "stderr_bytes": 0,
+    "stderr_truncated": false,
+    "limits": {
+      "timeout_ms": 12000,
+      "cpu_seconds": 10,
+      "address_space_bytes": 268435456,
+      "file_size_bytes": 1048576,
+      "processes": 5
+    },
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  }
+}

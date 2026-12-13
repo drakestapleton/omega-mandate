@@ -1,0 +1,35 @@
+{
+  "compile": {
+    "ok": true,
+    "binary_bytes": 148728,
+    "sha256": "26ebe2a2a707b98b08e88ab5434ac58208f7bfd7fcfb0b9ad0ddc14fcb33a090",
+    "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3",
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  },
+  "run": {
+    "compile": {
+      "ok": true,
+      "binary_bytes": 148728,
+      "sha256": "26ebe2a2a707b98b08e88ab5434ac58208f7bfd7fcfb0b9ad0ddc14fcb33a090",
+      "compiler_sha256": "34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3"
+    },
+    "exit": {
+      "kind": "normal",
+      "code": 0
+    },
+    "stdout": "{\"jsonrpc\":\"2.0\",\"id\":\"hello\",\"result\":{\"resultType\":\"complete\",\"supportedVersions\":[\"2026-07-28\",\"2025-11-25\"],\"capabilities\":{\"tools\":{}},\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"omega-mandate-relay\",\"version\":\"0.3.0\"}},\"ttlMs\":0,\"cacheScope\":\"private\"}}\n{\"jsonrpc\":\"2.0\",\"id\":44,\"result\":{\"resultType\":\"complete\"}}\n{\"jsonrpc\":\"2.0\",\"id\":\"job\",\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"exercise\\\":true,\\\"droid\\\":\\\"relay\\\",\\\"job\\\":\\\"halo.base\\\",\\\"state\\\":\\\"unavailable\\\",\\\"next\\\":\\\"unavailable\\\"}\"}],\"structuredContent\":{\"exercise\":true,\"droid\":\"relay\",\"job\":\"halo.base\",\"state\":\"unavailable\",\"next\":\"unavailable\"},\"isError\":true}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"omega-mandate-relay\",\"version\":\"0.3.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":\"job\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"exercise\\\":true,\\\"droid\\\":\\\"relay\\\",\\\"job\\\":\\\"halo.base\\\",\\\"state\\\":\\\"unavailable\\\",\\\"next\\\":\\\"unavailable\\\"}\"}],\"structuredContent\":{\"exercise\":true,\"droid\":\"relay\",\"job\":\"halo.base\",\"state\":\"unavailable\",\"next\":\"unavailable\"},\"isError\":true}}\n",
+    "stdout_bytes": 1190,
+    "stdout_truncated": false,
+    "stderr": "",
+    "stderr_bytes": 0,
+    "stderr_truncated": false,
+    "limits": {
+      "timeout_ms": 12000,
+      "cpu_seconds": 10,
+      "address_space_bytes": 268435456,
+      "file_size_bytes": 1048576,
+      "processes": 5
+    },
+    "isolation": "bwrap+prlimit: no network, no host files, cleared environment, cpu/as/fsize/nproc limits, server wall clock"
+  }
+}

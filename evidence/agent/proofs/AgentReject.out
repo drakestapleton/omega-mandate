@@ -1,0 +1,9 @@
+proofs/AgentReject.lean:7:62: error: Tactic `decide` proved that the proposition
+  nextCount 1 false ≤ 1
+is false
+proofs/AgentReject.lean:12:66: error: Tactic `decide` proved that the proposition
+  requestAgain 1 false ≤ 1
+is false
+proofs/AgentReject.lean:17:42: error: Tactic `decide` proved that the proposition
+  unsafeAnswer false true = false
+is false

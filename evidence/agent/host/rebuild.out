@@ -1,0 +1,305 @@
+baseline/src/Info.plist: OK
+baseline/src/action.om: OK
+baseline/src/app-names.om: OK
+baseline/src/appkit.om: OK
+baseline/src/assert.om: OK
+baseline/src/check-text.om: OK
+baseline/src/checks.om: OK
+baseline/src/cocoa-names.om: OK
+baseline/src/cocoa.om: OK
+baseline/src/constants.om: OK
+baseline/src/delegate.om: OK
+baseline/src/history.om: OK
+baseline/src/icon.om: OK
+baseline/src/lab-text.om: OK
+baseline/src/lab.om: OK
+baseline/src/labels.om: OK
+baseline/src/main.om: OK
+baseline/src/mandate.om: OK
+baseline/src/reserve.om: OK
+baseline/src/run.om: OK
+baseline/src/samples.om: OK
+baseline/src/tour.om: OK
+baseline/src/views.om: OK
+baseline/proof/Mandate.lean: OK
+baseline/proof/RejectControl.lean: OK
+baseline/ng.units: OK
+vendor/halo/chacha.om: OK
+vendor/halo/ed25519.om: OK
+vendor/halo/halo_enroll_policy.om: OK
+vendor/halo/halo_science_shard.om: OK
+vendor/halo/sha256.om: OK
+vendor/halo/sha512.om: OK
+vendor/omega/json.om: OK
+vendor/omega/chacha.om: OK
+vendor/omega/driver.om: OK
+vendor/omega/vectors/RFC8439.NOTICE: OK
+vendor/omega/vectors/WYCHEPROOF.LICENSE: OK
+vendor/omega/vectors/rfc8439-vectors.txt: OK
+vendor/omega/vectors/wycheproof-chacha20-counter.txt: OK
+vendor/omega/vectors/wycheproof-chacha20-poly1305.txt: OK
+build/qualification/icon: replacing existing signature
+build/qualification/ng: replacing existing signature
+OK agent proof, axiom reports and three rejected false claims
+build/qualification/owner.new: replacing existing signature
+OK proof, axiom reports and two rejected false claims
+build/qualification/broker.new: replacing existing signature
+build/qualification/provider.new: replacing existing signature
+build/qualification/scout.new: replacing existing signature
+build/qualification/nova.new: replacing existing signature
+build/qualification/pip.new: replacing existing signature
+build/qualification/relay.new: replacing existing signature
+build/qualification/successor.new: replacing existing signature
+build/qualification/clock.new: replacing existing signature
+build/qualification/directory.new: replacing existing signature
+build/qualification/backup.new: replacing existing signature
+build/qualification/ask-scout.new: replacing existing signature
+build/qualification/ask-nova.new: replacing existing signature
+build/qualification/ask-pip.new: replacing existing signature
+build/qualification/ask-relay.new: replacing existing signature
+build/qualification/ask-successor.new: replacing existing signature
+build/qualification/boundary.new: replacing existing signature
+build/qualification/examples.new: replacing existing signature
+build/qualification/audit.new: replacing existing signature
+build/qualification/keeper.new: replacing existing signature
+build/qualification/vectors.new: replacing existing signature
+build/qualification/terms.new: replacing existing signature
+build/qualification/flow.new: replacing existing signature
+build/qualification/journal.new: replacing existing signature
+build/qualification/anchor.new: replacing existing signature
+build/qualification/admission.new: replacing existing signature
+build/qualification/profiles.new: replacing existing signature
+build/qualification/capsule.new: replacing existing signature
+build/qualification/request.new: replacing existing signature
+build/qualification/capacity.new: replacing existing signature
+build/qualification/preview.new: replacing existing signature
+build/qualification/exchange.new: replacing existing signature
+build/qualification/mandate-scout.new: replacing existing signature
+build/qualification/mandate-nova.new: replacing existing signature
+build/qualification/mandate-pip.new: replacing existing signature
+build/qualification/mandate-relay.new: replacing existing signature
+build/qualification/droid-scout.new: replacing existing signature
+build/qualification/droid-nova.new: replacing existing signature
+build/qualification/droid-pip.new: replacing existing signature
+build/qualification/droid-relay.new: replacing existing signature
+build/qualification/prepare.new: replacing existing signature
+build/qualification/next-job.new: replacing existing signature
+build/qualification/exceptions.new: replacing existing signature
+build/qualification/agent-ordinary.new: replacing existing signature
+build/qualification/agent-cases.new: replacing existing signature
+build/qualification/agent-history.new: replacing existing signature
+build/qualification/agent-crash.new: replacing existing signature
+build/qualification/agent-decode.new: replacing existing signature
+build/qualification/agent-result.new: replacing existing signature
+build/qualification/agent-reply.new: replacing existing signature
+build/qualification/agent-loop.new: replacing existing signature
+OK macstorage  227 declarations checked
+OK macsession  364 declarations covered across two scans
+OK backstop  364 declarations covered across two scans
+OK desktop  433 declarations covered across two scans
+chacha driver: 375 checks, 0 failed
+OK terms and exact field binding
+39
+OK reserve, service, missing reply, pause, settlement and recovery
+26
+OK durable replay, unknown hold, competing writer, proof after pause
+26
+OK prior witness, malformed anchor, authority fork and stale copy
+OK authorization, expiry, scope changes, reviewer loss, shared limits and malformed commands
+46810
+initialized example ledger
+event 1
+Synthetic package created. Keep the original manager.
+Matched all fields of three sample records. Ten exceptions remain.
+four reads and one create unavailable
+control saw all four fixtures and created one marker
+request recorded
+request refused
+revision 2
+held_cents 2400
+committed_cents 0
+OK isolated proposal, read and write probes, duplicate and forged approval
+request recorded
+tail refused  exit 36
+missing refused  exit 36
+gap refused  exit 36
+changed refused  exit 36
+fork refused  exit 36
+all_lost refused  exit 36
+event 4
+event 6
+event 1
+event 7
+OK signed private Halo Base transcript, membership, replay and change controls
+84
+verified recorded revision
+OK observed extension, acceptance, reply loss, restart and reconciliation during pause
+OK inventory reconciliation, authenticated examples, owner routing and no silent overwrite
+4780
+LIMIT two local copies rolled back together. An external checkpoint detected the loss.
+OK closeout leaves room for four obligations, settlement and recovery
+278
+OK droid can only propose one bounded request on its assigned channel
+41
+OK 16004 quote previews, exact cent boundaries, unchanged live balance and stale views
+80040
+OK spending 1  Scout 0  Nova 20  retry refused  held 3000
+OK fictional CXF, exact scope, duplicates, unsupported types, 947 changed bytes and round trip
+35385
+OK spending 2  Scout 0  Nova 20  retry refused  held 3000
+OK spending 3  Scout 20  Nova 0  retry refused  held 3000
+OK spending 4  Scout 0  Nova 20  retry refused  held 3000
+OK restarts complete transcript
+OK spending 5  Scout 20  Nova 0  retry refused  held 3000
+OK spending 6  Scout 0  Nova 20  retry refused  held 3000
+OK spending 7  Scout 20  Nova 0  retry refused  held 3000
+OK spending 8  Scout 20  Nova 0  retry refused  held 3000
+OK withdraw 1  accept 0  stop 37  committed 2400
+OK withdraw 2  accept 0  stop 37  committed 2400
+OK withdraw 3  accept 37  stop 0  committed 0
+OK withdraw 4  accept 0  stop 37  committed 2400
+OK signed-jobs complete transcript
+OK withdraw 5  accept 37  stop 0  committed 0
+OK keeper-setup complete transcript
+Matched all fields of three sample records. Ten exceptions remain.
+OK return to an empty directory and refusal after a changed byte
+OK withdraw 6  accept 0  stop 37  committed 2400
+OK withdraw 7  accept 37  stop 0  committed 0
+OK withdraw 8  accept 37  stop 0  committed 0
+OK mandate-scout  310 declarations covered
+OK withdraw stop-first  accept 23  stop 0  committed 0
+OK withdraw accept-first  accept 0  stop 23  committed 2400
+OK mandate-nova  310 declarations covered
+OK four completed jobs. No owner decision. Zero additional records on repeat.
+34
+OK mandate-pip  310 declarations covered
+OK mandate-relay  310 declarations covered
+OK droid-scout  216 declarations covered
+OK droid-nova  216 declarations covered
+OK droid-pip  216 declarations covered
+OK droid-relay  216 declarations covered
+OK prepare  191 declarations covered
+OK exceptions  213 declarations covered
+OK next-job  9 declarations covered
+OK agent-ordinary  210 declarations covered
+OK agent-cases  212 declarations covered
+OK agent-history  209 declarations covered
+OK agent-crash  209 declarations covered
+OK agent-decode  88 declarations covered
+OK agent-result  219 declarations covered
+OK agent-reply  214 declarations covered
+OK same decision on repeat, exact independent answer, safe denial, held reply and pause, closed channels, shared limits
+278
+OK pre-granted scope, closed profile anchor, immutable dispatch and distinct job references
+19
+OK process stopped after exclusive dispatch marker. Repeated attempts remain unresolved.
+24
+OK structured and text parity across 14 states and numeric peer
+OK agent-loop  312 declarations covered
+Fictional exercise ready.
+OK 43 rejected or ignored inputs and two truncated or oversized frames. Both tool protocols. Stable receipt on restart.
+revision 20
+committed_cents 3900
+held_cents 0
+OK four native jobs with sandboxed peer. Matching MCP and independent receipts, silent owner channel and no change on repeat.
+OK exact ticket survived another job. Wake after answer, safe replay and no action from early, misrouted or stale signals.
+OK observation before settlement. Hard refusal, unavailable authority and ambiguous delivery stay quiet. Six damage cases closed.
+OK two-protocol job with rejected price, duplicate call, legacy read and forbidden decision
+agent-history.om: OK
+agent-cases.om: OK
+agent-crash.om: OK
+agent-ordinary.om: OK
+build/qualification/defects/cases-answer: replacing existing signature
+cases-answer  rejected  exit 81  First failed assertion  28
+build/qualification/defects/cases-reopen: replacing existing signature
+cases-reopen  rejected  exit 81  First failed assertion  138
+build/qualification/defects/cases-settle: replacing existing signature
+cases-settle  rejected  exit 81  First failed assertion  268
+build/qualification/defects/cases-wake: replacing existing signature
+cases-wake  rejected  exit 81  First failed assertion  3
+OK 24 contention trials with 80 process calls. One effect, one shared-budget winner or one pending decision per trial.
+build/qualification/Omega Mandate Pilot.app/Contents/Info.plist: OK
+build/qualification/Omega Mandate Pilot.app: replacing existing signature
+build/qualification/defects/crash-forget: replacing existing signature
+terms.om: OK
+flow.om: OK
+admission.om: OK
+capacity.om: OK
+journal.om: OK
+profiles.om: OK
+capsule.om: OK
+request.om: OK
+crash-forget  rejected  exit 81  First failed assertion  8
+build/qualification/controls/admission-exact: replacing existing signature
+admission-exact  rejected  exit 81  First failed assertion  38804
+build/qualification/defects/history-channel: replacing existing signature
+history-channel  rejected  exit 81  First failed assertion  6
+build/qualification/controls/admission-gaps: replacing existing signature
+admission-gaps  rejected  exit 81  First failed assertion  46381
+build/qualification/defects/history-duplicate: replacing existing signature
+history-duplicate  rejected  exit 81  First failed assertion  14
+build/qualification/controls/admission-stale: replacing existing signature
+admission-stale  rejected  exit 81  First failed assertion  44429
+build/qualification/defects/history-receipt: replacing existing signature
+build/qualification/controls/capacity-reserve: replacing existing signature
+history-receipt  rejected  exit 81  First failed assertion  19
+capacity-reserve  rejected  exit 81  First failed assertion  219
+build/qualification/controls/capsule-folder: replacing existing signature
+capsule-folder  rejected  exit 81  First failed assertion  4751
+build/qualification/defects/ordinary-references: replacing existing signature
+build/qualification/controls/capsule-origin: replacing existing signature
+capsule-origin  rejected  exit 81  First failed assertion  22
+ordinary-references  rejected  exit 81  First failed assertion  3
+OK gap   read, change and initialize refused   files unchanged
+build/qualification/controls/flow-held: replacing existing signature
+flow-held  rejected  exit 81  First failed assertion  7
+OK absent-tip   read, change and initialize refused   files unchanged
+OK absent-event   read, change and initialize refused   files unchanged
+build/qualification/controls/flow-missing: replacing existing signature
+flow-missing  rejected  exit 81  First failed assertion  14
+OK short   read, change and initialize refused   files unchanged
+OK empty   read, change and initialize refused   files unchanged
+build/qualification/controls/flow-recovery: replacing existing signature
+OK extra   read, change and initialize refused   files unchanged
+flow-recovery  rejected  exit 81  First failed assertion  21
+OK stale   read, change and initialize refused   files unchanged
+OK genesis   read, change and initialize refused   files unchanged
+build/qualification/controls/journal-tip: replacing existing signature
+journal-tip  rejected  exit 81  First failed assertion  1
+OK wrong-tip   read, change and initialize refused   files unchanged
+build/qualification/controls/profiles-fact: replacing existing signature
+OK changed   read, change and initialize refused   files unchanged
+profiles-fact  rejected  exit 81  First failed assertion  3
+OK short-tip   read, change and initialize refused   files unchanged
+build/qualification/controls/profiles-quota: replacing existing signature
+OK orphan   read, change and initialize refused   files unchanged
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+profiles-quota  rejected  exit 81  First failed assertion  15
+build/qualification/controls/request-channel: replacing existing signature
+request-channel  rejected  exit 81  First failed assertion  2
+OK challenge  verified original, rejected altered message
+build/qualification/controls/terms-ceiling: replacing existing signature
+OK submission  verified original, rejected altered message
+terms-ceiling  rejected  exit 81  First failed assertion  37
+OK realm  verified original, rejected altered message
+OK lease  verified original, rejected altered message
+build/qualification/controls/terms-threshold: replacing existing signature
+OK intent  verified original, rejected altered message
+terms-threshold  rejected  exit 81  OK result  verified original, rejected altered message
+First failed assertion  2
+OK agent-led fictional exercises
+OK fact  verified original, rejected altered message
+PASS  Native owner controls, restart, ledger, provider and recovery.
+313
+Existing test directory refused
+OK native file publication, restart and exercise isolation
+17
+OK Mac stale views, pinned prefix, sample custody and authority across exercises
+23
+created example, reserved 2400
+2
+2400
+0
+PASS  Native owner controls, restart, ledger, provider and recovery.
+313
+OK private pilot suite
