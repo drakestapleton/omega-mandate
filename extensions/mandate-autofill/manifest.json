@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Omega Mandate Autofill & Passkey Bridge",
+  "version": "0.1.0",
+  "description": "Zero-tracker local-only exact-origin autofill, RFC 6238 TOTP, and WebAuthn passkey bridge over Native Messaging.",
+  "permissions": [
+    "nativeMessaging",
+    "activeTab"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "mandate-autofill@omega.local",
+      "strict_min_version": "121.0"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; connect-src 'none'"
+  }
+}

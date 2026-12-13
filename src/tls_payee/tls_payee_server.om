@@ -1,0 +1,748 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/tls_payee/tls_payee_server.om: Pure Seeded OM-2 TLS 1.3 HTTPS Single-Payee Sandbox Server.
+note Composes after: om/tls/{sha2,hkdf,x25519,aesgcm,chacha,ec,ecdh}.om +
+note                 src/tls_payee/ecdsa_sign.om + src/tls_payee/tls_server_v3.om.
+note Endpoints (synthetic USD only, zero real money):
+note   POST /v1/quote  -> validates USD + overflow-safe subtotal+tax+fee==total, records quote,
+note                      returns HTTP 200 JSON + HMAC-SHA256 X-Mandate-Sig: t=<ts>,v1=<hex>
+note   POST /v1/commit -> requires exact quoted total match (rejects reduced or inflated price -> HTTP 409),
+note                      returns HTTP 200 JSON + HMAC-SHA256 X-Mandate-Sig: t=<ts>,v1=<hex>
+note CLI: mandate-tls-payee-server <port> <cert_pem> <key_pem> <webhook_secret> [max_conns]
+
+text tps_p_quote "POST /v1/quote "
+text tps_p_commit "POST /v1/commit "
+text tps_k_occ "occ"
+text tps_k_sub "subtotal"
+text tps_k_tax "tax"
+text tps_k_fee "fee"
+text tps_k_tot "total"
+text tps_k_rtot "reviewed_total"
+text tps_k_cur "currency"
+text tps_v_usd "USD"
+text tps_hex "0123456789abcdef"
+
+text tps_h200 "HTTP/1.1 200 OK"
+text tps_h400 "HTTP/1.1 400 Bad Request"
+text tps_h404 "HTTP/1.1 404 Not Found"
+text tps_h409 "HTTP/1.1 409 Conflict"
+text tps_h_ct "Content-Type: application/json"
+text tps_h_cl "Content-Length: "
+text tps_h_sig1 "X-Mandate-Sig: t="
+text tps_h_sig2 ",v1="
+text tps_h_conn "Connection: close"
+
+text tps_b_q1 "{\"ok\":true,\"status\":\"quoted\",\"occ\":\""
+text tps_b_c1 "{\"ok\":true,\"status\":\"committed\",\"occ\":\""
+text tps_b_t2 "\",\"total\":"
+text tps_b_t3 ",\"currency\":\"USD\"}"
+text tps_e_curr "{\"ok\":false,\"err\":\"bad_currency\"}"
+text tps_e_math "{\"ok\":false,\"err\":\"bad_math\"}"
+text tps_e_price "{\"ok\":false,\"err\":\"price_mismatch\"}"
+text tps_e_noq "{\"ok\":false,\"err\":\"quote_not_found\"}"
+text tps_e_404 "{\"ok\":false,\"err\":\"not_found\"}"
+text tps_e_bad "{\"ok\":false,\"err\":\"bad_request\"}"
+text tps_ready "TLS_PAYEE_READY port="
+text tps_nl "\n"
+
+global tps_req uchar 4096
+global tps_req_len ulong 1
+global tps_body_off ulong 1
+global tps_body_len ulong 1
+global tps_resp uchar 4096
+global tps_rbody uchar 1024
+global tps_rbody_len ulong 1
+global tps_wsec uchar 128
+global tps_wsec_len ulong 1
+global tps_jk uchar 128
+global tps_jv uchar 128
+note Quoted table: 16 slots, each occ[32] + total(u64) + state(1=quoted,2=committed) + occ_len
+global tps_q_occ uchar 512
+global tps_q_len ulong 16
+global tps_q_tot ulong 16
+global tps_q_st ulong 16
+global tps_q_cnt ulong 1
+
+fn tps_parse_u64 b view uchar * n ulong out_v edit ulong 1 to bool
+  if or eq n 0 gt n 19
+    ret false
+  end
+  v = ulong 0
+  for i ulong n bound 20
+    c = get b i
+    if or lt c 48 gt c 57
+      ret false
+    end
+    v = add mul v 10 sub ulong c 48
+  end
+  put out_v 0 v
+  ret true
+end
+
+fn tps_dec_to_buf dst edit uchar * pos ulong v ulong to ulong
+  d = new uchar 24 0
+  nd = ulong 0
+  x = v
+  while true bound 24
+    put d nd uchar add 48 rem x 10
+    nd = add nd 1
+    x = div x 10
+    if eq x 0
+      break
+    end
+  end
+  for i ulong nd bound 24
+    put dst add pos i get d sub sub nd 1 i
+  end
+  ret add pos nd
+end
+
+fn tps_resp_app pos ulong s view uchar * to ulong
+  n = len s
+  for i ulong n bound 2048
+    if lt add pos i 4096
+      put tps_resp add pos i get s i
+    end
+  end
+  ret add pos n
+end
+
+fn tps_resp_crlf pos ulong to ulong
+  put tps_resp pos 13
+  put tps_resp add pos 1 10
+  ret add pos 2
+end
+
+fn tps_resp_u64 pos ulong v ulong to ulong
+  b = new uchar 24 0
+  n = tps_dec_to_buf b 0 v
+  ret tps_resp_app pos part b 0 n
+end
+
+fn tps_rbody_set s view uchar * to void
+  n = len s
+  for i ulong n bound 1024
+    put tps_rbody i get s i
+  end
+  put tps_rbody_len 0 n
+end
+
+fn tps_rbody_app pos ulong s view uchar * to ulong
+  n = len s
+  for i ulong n bound 1024
+    if lt add pos i 1024
+      put tps_rbody add pos i get s i
+    end
+  end
+  ret add pos n
+end
+
+note ---- Flat JSON Parser over tps_req[tps_body_off .. tps_body_off+tps_body_len) ----
+
+fn tps_skip_ws p ulong lim ulong to ulong
+  cur = p
+  while lt cur lim bound 4096
+    c = get tps_req cur
+    if and ne c 32 and ne c 9 and ne c 10 ne c 13
+      ret cur
+    end
+    cur = add cur 1
+  end
+  ret cur
+end
+
+fn tps_rd_qstr pos ulong lim ulong dst edit uchar 128 ep edit ulong 1 to long
+  if ge pos lim
+    ret -1
+  end
+  if ne get tps_req pos 34
+    ret -1
+  end
+  p = add pos 1
+  w = ulong 0
+  while lt p lim bound 4096
+    c = get tps_req p
+    if eq c 34
+      put ep 0 add p 1
+      ret long w
+    end
+    if or lt c 32 or eq c 92 ge w 128
+      ret -1
+    end
+    put dst w c
+    w = add w 1
+    p = add p 1
+  end
+  ret -1
+end
+
+fn tps_rd_num pos ulong lim ulong dst edit uchar 128 ep edit ulong 1 to long
+  p = pos
+  w = ulong 0
+  while lt p lim bound 32
+    c = get tps_req p
+    if or lt c 48 gt c 57
+      break
+    end
+    put dst w c
+    w = add w 1
+    p = add p 1
+  end
+  if eq w 0
+    ret -1
+  end
+  put ep 0 p
+  ret long w
+end
+
+fn tps_rd_kv pos ulong lim ulong st edit ulong 4 to long
+  ep = new ulong 1 0
+  kb = new uchar 128 0
+  vb = new uchar 128 0
+  kl = tps_rd_qstr pos lim kb ep
+  if lt kl 0
+    ret -1
+  end
+  p = tps_skip_ws get ep 0 lim
+  if ge p lim
+    ret -1
+  end
+  if ne get tps_req p 58
+    ret -1
+  end
+  p = tps_skip_ws add p 1 lim
+  if ge p lim
+    ret -1
+  end
+  vl = long -1
+  vk = ulong 0
+  if eq get tps_req p 34
+    vk = 1
+    vl = tps_rd_qstr p lim vb ep
+  else
+    vk = 2
+    vl = tps_rd_num p lim vb ep
+  end
+  if lt vl 0
+    ret -1
+  end
+  for i ulong ulong kl bound 128
+    put tps_jk i get kb i
+  end
+  for i ulong ulong vl bound 128
+    put tps_jv i get vb i
+  end
+  put st 0 get ep 0
+  put st 1 vk
+  put st 2 ulong kl
+  put st 3 ulong vl
+  ret 0
+end
+
+fn tps_jk_eq key view uchar * kl ulong to bool
+  if ne kl len key
+    ret false
+  end
+  d = ulong 0
+  for i ulong kl bound 128
+    d = or d xor ulong get tps_jk i ulong get key i
+  end
+  ret eq d 0
+end
+
+fn tps_json_get key view uchar * out_v edit uchar 128 kind_out edit ulong 1 to long
+  boff = get tps_body_off 0
+  lim = add boff get tps_body_len 0
+  p = tps_skip_ws boff lim
+  if ge p lim
+    ret -1
+  end
+  if ne get tps_req p 123
+    ret -1
+  end
+  p = tps_skip_ws add p 1 lim
+  st = new ulong 4 0
+  found = ulong 0
+  flen = long -2
+  while lt p lim bound 32
+    if lt tps_rd_kv p lim st 0
+      ret -1
+    end
+    if tps_jk_eq key get st 2
+      for i ulong get st 3 bound 128
+        put out_v i get tps_jv i
+      end
+      put kind_out 0 get st 1
+      found = 1
+      flen = long get st 3
+    end
+    p = tps_skip_ws get st 0 lim
+    if ge p lim
+      ret -1
+    end
+    if eq get tps_req p 125
+      ret flen
+    end
+    if ne get tps_req p 44
+      ret -1
+    end
+    p = tps_skip_ws add p 1 lim
+  end
+  ret -1
+end
+
+fn tps_json_u64 key view uchar * out_v edit ulong 1 to bool
+  b = new uchar 128 0
+  kd = new ulong 1 0
+  n = tps_json_get key b kd
+  if le n 0
+    ret false
+  end
+  ret tps_parse_u64 part b 0 ulong n ulong n out_v
+end
+
+note ---- Quote Table & Payee Business Rules ----
+
+fn tps_find_occ occ view uchar * olen ulong to ulong
+  cnt = get tps_q_cnt 0
+  for i ulong cnt bound 16
+    if eq get tps_q_len i olen
+      base = mul i 32
+      d = ulong 0
+      for j ulong olen bound 32
+        d = or d xor ulong get tps_q_occ add base j ulong get occ j
+      end
+      if eq d 0
+        ret i
+      end
+    end
+  end
+  ret 16
+end
+
+fn tps_store_occ occ view uchar * olen ulong tot ulong to ulong
+  idx = tps_find_occ occ olen
+  if lt idx 16
+    put tps_q_tot idx tot
+    put tps_q_st idx 1
+    ret idx
+  end
+  cnt = get tps_q_cnt 0
+  if ge cnt 16
+    ret 16
+  end
+  base = mul cnt 32
+  for j ulong olen bound 32
+    put tps_q_occ add base j get occ j
+  end
+  put tps_q_len cnt olen
+  put tps_q_tot cnt tot
+  put tps_q_st cnt 1
+  put tps_q_cnt 0 add cnt 1
+  ret cnt
+end
+
+fn tps_build_ok_body is_commit ulong occ view uchar * olen ulong tot ulong to void
+  p = ulong 0
+  if eq is_commit 0
+    p = tps_rbody_app 0 tps_b_q1
+  else
+    p = tps_rbody_app 0 tps_b_c1
+  end
+  p = tps_rbody_app p part occ 0 olen
+  p = tps_rbody_app p tps_b_t2
+  tb = new uchar 24 0
+  tn = tps_dec_to_buf tb 0 tot
+  p = tps_rbody_app p part tb 0 tn
+  p = tps_rbody_app p tps_b_t3
+  put tps_rbody_len 0 p
+end
+
+fn tps_check_usd to bool
+  cb = new uchar 128 0
+  kd = new ulong 1 0
+  cl = tps_json_get tps_k_cur cb kd
+  if ne cl 3
+    ret false
+  end
+  d = ulong 0
+  for i ulong 3
+    d = or d xor ulong get cb i ulong get tps_v_usd i
+  end
+  ret eq d 0
+end
+
+fn tps_read_quote_total tot_out edit ulong 1 to bool
+  vsub = new ulong 1 0
+  vtax = new ulong 1 0
+  vfee = new ulong 1 0
+  vtot = new ulong 1 0
+  if not tps_json_u64 tps_k_sub vsub
+    ret false
+  end
+  if not tps_json_u64 tps_k_tax vtax
+    ret false
+  end
+  if not tps_json_u64 tps_k_fee vfee
+    ret false
+  end
+  if not tps_json_u64 tps_k_tot vtot
+    ret false
+  end
+  maxu = ulong 18446744073709551615
+  s = get vsub 0
+  tx = get vtax 0
+  fe = get vfee 0
+  tt = get vtot 0
+  if or eq tt 0 gt tx sub maxu s
+    ret false
+  end
+  s1 = add s tx
+  if or gt fe sub maxu s1 ne add s1 fe tt
+    ret false
+  end
+  put tot_out 0 tt
+  ret true
+end
+
+fn tps_handle_quote to ulong
+  if not tps_check_usd
+    tps_rbody_set tps_e_curr
+    ret 400
+  end
+  occ = new uchar 128 0
+  kd = new ulong 1 0
+  ol = tps_json_get tps_k_occ occ kd
+  if or le ol 0 gt ol 32
+    tps_rbody_set tps_e_bad
+    ret 400
+  end
+  tot_v = new ulong 1 0
+  if not tps_read_quote_total tot_v
+    tps_rbody_set tps_e_math
+    ret 400
+  end
+  tt = get tot_v 0
+  idx = tps_store_occ part occ 0 ulong ol ulong ol tt
+  if ge idx 16
+    tps_rbody_set tps_e_bad
+    ret 400
+  end
+  tps_build_ok_body 0 part occ 0 ulong ol ulong ol tt
+  ret 200
+end
+
+fn tps_handle_commit to ulong
+  if not tps_check_usd
+    tps_rbody_set tps_e_curr
+    ret 400
+  end
+  occ = new uchar 128 0
+  kd = new ulong 1 0
+  ol = tps_json_get tps_k_occ occ kd
+  if or le ol 0 gt ol 32
+    tps_rbody_set tps_e_bad
+    ret 400
+  end
+  rtot = new ulong 1 0
+  if not tps_json_u64 tps_k_rtot rtot
+    tps_rbody_set tps_e_bad
+    ret 400
+  end
+  idx = tps_find_occ part occ 0 ulong ol ulong ol
+  if ge idx 16
+    tps_rbody_set tps_e_noq
+    ret 404
+  end
+  qtot = get tps_q_tot idx
+  if ne get rtot 0 qtot
+    tps_rbody_set tps_e_price
+    ret 409
+  end
+  put tps_q_st idx 2
+  tps_build_ok_body 1 part occ 0 ulong ol ulong ol qtot
+  ret 200
+end
+
+note ---- HMAC-SHA256 Webhook Signature ("<ts>.<body>") & Encrypted HTTP/1.1 Reply ----
+
+fn tps_sign_webhook ts_u ulong mac32 edit uchar 32 to void
+  key = new uchar 128 0
+  kl = get tps_wsec_len 0
+  for i ulong kl bound 128
+    put key i get tps_wsec i
+  end
+  c = new ulong 96 0
+  hmac_init 256 c part key 0 kl
+  tsb = new uchar 32 0
+  tsn = tps_dec_to_buf tsb 0 ts_u
+  put tsb tsn 46
+  hmac_update c part tsb 0 add tsn 1
+  blen = get tps_rbody_len 0
+  body = new uchar 1024 0
+  for i ulong blen bound 1024
+    put body i get tps_rbody i
+  end
+  hmac_update c part body 0 blen
+  dl = hmac_final c mac32
+  for i ulong 128
+    put key i 0
+  end
+  for i ulong 96
+    put c i 0
+  end
+  cpufence
+end
+
+fn tps_send_http_resp status ulong to void
+  ts_u = div ulong realns 1000000000
+  mac = new uchar 32 0
+  tps_sign_webhook ts_u mac
+  hx = new uchar 64 0
+  for i ulong 32
+    v = ulong get mac i
+    put hx mul i 2 get tps_hex shr v 4
+    put hx add mul i 2 1 get tps_hex and v 15
+  end
+  p = ulong 0
+  if eq status 200
+    p = tps_resp_app 0 tps_h200
+  else
+    if eq status 409
+      p = tps_resp_app 0 tps_h409
+    else
+      if eq status 404
+        p = tps_resp_app 0 tps_h404
+      else
+        p = tps_resp_app 0 tps_h400
+      end
+    end
+  end
+  p = tps_resp_crlf p
+  p = tps_resp_app p tps_h_ct
+  p = tps_resp_crlf p
+  p = tps_resp_app p tps_h_cl
+  p = tps_resp_u64 p get tps_rbody_len 0
+  p = tps_resp_crlf p
+  p = tps_resp_app p tps_h_sig1
+  p = tps_resp_u64 p ts_u
+  p = tps_resp_app p tps_h_sig2
+  p = tps_resp_app p hx
+  p = tps_resp_crlf p
+  p = tps_resp_app p tps_h_conn
+  p = tps_resp_crlf p
+  p = tps_resp_crlf p
+  blen = get tps_rbody_len 0
+  for i ulong blen bound 1024
+    put tps_resp add p i get tps_rbody i
+  end
+  tot = add p blen
+  outb = new uchar 4096 0
+  for i ulong tot bound 4096
+    put outb i get tps_resp i
+  end
+  wr = ts_app_write part outb 0 tot
+end
+
+fn tps_req_starts pat view uchar * to bool
+  n = len pat
+  if lt get tps_req_len 0 n
+    ret false
+  end
+  for i ulong n bound 64
+    if ne get tps_req i get pat i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn tps_find_hdr_end to long
+  n = get tps_req_len 0
+  if lt n 4
+    ret -1
+  end
+  lim = sub n 3
+  for i ulong lim bound 4096
+    if eq get tps_req i 13
+      if eq get tps_req add i 1 10
+        if eq get tps_req add i 2 13
+          if eq get tps_req add i 3 10
+            ret long add i 4
+          end
+        end
+      end
+    end
+  end
+  ret -1
+end
+
+fn tps_read_http_req to bool
+  put tps_req_len 0 0
+  buf = new uchar 2048 0
+  for tries ulong 16
+    r = ts_app_read buf 2048
+    if le r 0
+      break
+    end
+    cur = get tps_req_len 0
+    for i ulong ulong r bound 2048
+      if lt add cur i 4096
+        put tps_req add cur i get buf i
+      end
+    end
+    nlen = add cur ulong r
+    if gt nlen 4096
+      nlen = 4096
+    end
+    put tps_req_len 0 nlen
+    he = tps_find_hdr_end
+    if ge he 0
+      if gt nlen ulong he
+        put tps_body_off 0 ulong he
+        put tps_body_len 0 sub nlen ulong he
+        ret true
+      end
+    end
+  end
+  he2 = tps_find_hdr_end
+  if lt he2 0
+    ret false
+  end
+  put tps_body_off 0 ulong he2
+  put tps_body_len 0 sub get tps_req_len 0 ulong he2
+  ret true
+end
+
+fn tps_serve_conn cfd int to void
+  ts_set_vhost_mode 0
+  ts_set_io_tmo 5000000000
+  if ne ts_accept_handshake cfd 0
+    ts_close_notify
+    cl = fclose cfd
+    ret
+  end
+  if not tps_read_http_req
+    ts_close_notify
+    cl = fclose cfd
+    ret
+  end
+  st = ulong 404
+  if tps_req_starts tps_p_quote
+    st = tps_handle_quote
+  else
+    if tps_req_starts tps_p_commit
+      st = tps_handle_commit
+    else
+      tps_rbody_set tps_e_404
+    end
+  end
+  tps_send_http_resp st
+  ts_close_notify
+  cl = fclose cfd
+end
+
+fn tps_bind_loopback port ulong to int
+  sfd = socknew 2 1 0
+  if lt sfd 0
+    ret -1
+  end
+  one = new uchar 4 0
+  put one 0 1
+  so = sockopt int sfd 1 2 one 0 4
+  sa = new uchar 16 0
+  put sa 0 2
+  put sa 1 0
+  put sa 2 uchar and shr port 8 255
+  put sa 3 uchar and port 255
+  put sa 4 127
+  put sa 5 0
+  put sa 6 0
+  put sa 7 1
+  if lt bind int sfd sa 0 16 0
+    cl = fclose int sfd
+    ret -1
+  end
+  if lt listen int sfd 16 0
+    cl = fclose int sfd
+    ret -1
+  end
+  ret int sfd
+end
+
+fn tps_load_cert_key to ulong
+  cpath = new uchar 256 0
+  kpath = new uchar 256 0
+  wsec = new uchar 128 0
+  cl = argread 2 cpath 0 256
+  kl = argread 3 kpath 0 256
+  wl = argread 4 wsec 0 128
+  if or le cl 0 or le kl 0 le wl 0
+    ret 2
+  end
+  for i ulong ulong wl bound 128
+    put tps_wsec i get wsec i
+  end
+  put tps_wsec_len 0 ulong wl
+  if ne ts_load_pem_certs part cpath 0 ulong cl 0
+    ret 3
+  end
+  if ne ts_load_pem_key part kpath 0 ulong kl 0
+    ret 4
+  end
+  ret 0
+end
+
+fn tps_print_ready port ulong to void
+  rb = new uchar 64 0
+  for i ulong len tps_ready
+    put rb i get tps_ready i
+  end
+  rn = tps_dec_to_buf rb len tps_ready port
+  put rb rn 10
+  w = write 1 rb 0 add rn 1
+end
+
+fn main to int
+  if lt argcnt 5
+    ret 2
+  end
+  pb = new uchar 32 0
+  port_v = new ulong 1 0
+  mv = new ulong 1 0
+  pl = argread 1 pb 0 32
+  if le pl 0
+    ret 2
+  end
+  if not tps_parse_u64 part pb 0 ulong pl ulong pl port_v
+    ret 2
+  end
+  lrc = tps_load_cert_key
+  if ne lrc 0
+    ret int lrc
+  end
+  maxc = ulong 64
+  if ge argcnt 6
+    ml = argread 5 pb 0 32
+    if gt ml 0
+      if tps_parse_u64 part pb 0 ulong ml ulong ml mv
+        maxc = get mv 0
+      end
+    end
+  end
+  lfd = tps_bind_loopback get port_v 0
+  if lt lfd 0
+    ret 5
+  end
+  tps_print_ready get port_v 0
+  for i ulong maxc bound 256
+    cfd = accept lfd 0
+    if lt cfd 0
+      break
+    end
+    tps_serve_conn int cfd
+  end
+  cf = fclose lfd
+  ret 0
+end

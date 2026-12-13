@@ -1,0 +1,861 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/mac_custody/custody_macos.om: Pure Seeded OM-2 macOS ARM64 (ng target macos Mach-O)
+note Keychain & Touch ID / LocalAuthentication Custody Bridge.
+note Composes after: src/crypto/sha2_hmac.om, vendor/omega/chacha.om, src/vault/argon2id_portable.om.
+note Uses direct Apple Security.framework (SecItemAdd/SecItemCopyMatching/SecItemDelete/SecRandomCopyBytes
+note with kSecAttrAccessibleWhenUnlockedThisDeviceOnly scoped strictly to com.omega.mandate.test.custody)
+note and LocalAuthentication.framework (LAContext canEvaluatePolicy:error: + biometryType).
+note Zero C, zero gcc, zero Python. Always cleans up synthetic Keychain item on exit.
+
+const KC_OMDK_SZ ulong 112
+const KC_RC_OK ulong 0
+const KC_RC_BAD_PARAM ulong 1
+const KC_RC_BAD_MAGIC ulong 2
+const KC_RC_BAD_AUTH ulong 3
+const KC_RC_DEV_MISMATCH ulong 5
+const KC_RC_REVOKED_EP ulong 4
+const KC_ERR_NOT_FOUND long -25300
+const KC_ERR_INTERACT long -25308
+
+text kc_fw_found "/System/Library/Frameworks/Foundation.framework/Foundation"
+text kc_fw_cf "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+text kc_fw_sec "/System/Library/Frameworks/Security.framework/Security"
+text kc_fw_la "/System/Library/Frameworks/LocalAuthentication.framework/LocalAuthentication"
+
+text kc_s_gc "objc_getClass"
+text kc_s_sr "sel_registerName"
+text kc_s_ms "objc_msgSend"
+text kc_s_memcpy "memcpy"
+text kc_s_write "write"
+text kc_s_getenv "getenv"
+text kc_s_strlen "strlen"
+text kc_s_cfrel "CFRelease"
+text kc_s_cfdlen "CFDataGetLength"
+text kc_s_cfdptr "CFDataGetBytePtr"
+text kc_s_siadd "SecItemAdd"
+text kc_s_sicopy "SecItemCopyMatching"
+text kc_s_sidel "SecItemDelete"
+text kc_s_srand "SecRandomCopyBytes"
+text kc_s_kccre "SecKeychainCreate"
+text kc_s_kcunl "SecKeychainUnlock"
+text kc_s_kcdel "SecKeychainDelete"
+
+text kc_k_cls "kSecClass"
+text kc_k_genp "kSecClassGenericPassword"
+text kc_k_svc "kSecAttrService"
+text kc_k_acct "kSecAttrAccount"
+text kc_k_acc "kSecAttrAccessible"
+text kc_k_wu "kSecAttrAccessibleWhenUnlockedThisDeviceOnly"
+text kc_k_vdat "kSecValueData"
+text kc_k_rdat "kSecReturnData"
+text kc_k_mlim "kSecMatchLimit"
+text kc_k_mone "kSecMatchLimitOne"
+text kc_k_usek "kSecUseKeychain"
+text kc_k_slst "kSecMatchSearchList"
+text kc_k_true "kCFBooleanTrue"
+
+text kc_c_pool "NSAutoreleasePool"
+text kc_c_str "NSString"
+text kc_c_dat "NSData"
+text kc_c_dict "NSMutableDictionary"
+text kc_c_arr "NSArray"
+text kc_c_la "LAContext"
+
+text kc_m_alloc "alloc"
+text kc_m_init "init"
+text kc_m_drain "drain"
+text kc_m_rel "release"
+text kc_m_inv "invalidate"
+text kc_m_utf "stringWithUTF8String:"
+text kc_m_db "dataWithBytes:length:"
+text kc_m_dict "dictionary"
+text kc_m_arrobj "arrayWithObject:"
+text kc_m_setok "setObject:forKey:"
+text kc_m_canev "canEvaluatePolicy:error:"
+text kc_m_biot "biometryType"
+text kc_m_code "code"
+
+text kc_svc_name "com.omega.mandate.test.custody"
+text kc_acct_name "synthetic-device-key-v1"
+text kc_env_tkc "MANDATE_CUSTODY_TEMP_KC"
+text kc_tkc_pw "synthetic-temp-keychain-pass-v1!"
+text kc_syn_dev "mac-custody-0001"
+text kc_syn_pw "synthetic-mac-custody-pass-v1!"
+text kc_m_omdk "OMDK01"
+text kc_info_dk "OMDK01-WRAP-V1"
+
+text kc_msg_la1 "LACONTEXT_PROBE bio_can="
+text kc_msg_la2 " bio_type="
+text kc_msg_la3 " bio_err="
+text kc_msg_la4 " owner_can="
+text kc_msg_la5 " owner_err="
+text kc_msg_lkc "KEYCHAIN_MODE login_status="
+text kc_msg_tkc " temp_keychain=1\n"
+text kc_msg_dkc " temp_keychain=0\n"
+text kc_msg_ok "PASS mac_custody OMDK01 Keychain round-trip + delete-confirm(rc=-25300) + LAContext probe\n"
+text kc_msg_fail "FAIL mac_custody step="
+text kc_msg_st " status="
+text kc_nl "\n"
+
+global kc_rg uchar 128
+global kc_nm uchar 256
+global kc_fn ulong 24
+global kc_symv ulong 16
+global kc_tmp8 uchar 8
+global kc_io uchar 256
+global kc_kcref uchar 8
+global kc_resref uchar 8
+global kc_errref uchar 8
+global kc_keybuf uchar 32
+global kc_rtbuf uchar 32
+global kc_pathbuf uchar 256
+
+fn libback k ulong a ulong b ulong c ulong d ulong e ulong to ulong
+  ret 0
+end
+
+fn kc_p64 o ulong v ulong to void
+  for i ulong 8
+    put kc_rg add o i uchar and shr v mul i 8 255
+  end
+end
+
+fn kc_g64 o ulong to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get kc_rg add o i mul i 8
+  end
+  ret v
+end
+
+fn kc_rd_tmp8 to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get kc_tmp8 i mul i 8
+  end
+  ret v
+end
+
+fn kc_rd_errref to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get kc_errref i mul i 8
+  end
+  ret v
+end
+
+fn kc_rd_resref to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get kc_resref i mul i 8
+  end
+  ret v
+end
+
+fn kc_rd_kcref to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get kc_kcref i mul i 8
+  end
+  ret v
+end
+
+fn kc_set_nm s view uchar * to void
+  n = len s
+  if gt n 250
+    n = 250
+  end
+  for i ulong n bound 256
+    put kc_nm i get s i
+  end
+  put kc_nm n 0
+end
+
+fn kc_dlopen path view uchar * to ulong
+  kc_set_nm path
+  kc_p64 0 ulong libptr kc_nm 0 256
+  kc_p64 8 2
+  lr = libcall ulong libfn 0 kc_rg 0 128
+  ret kc_g64 0
+end
+
+fn kc_dlsym name view uchar * to ulong
+  kc_set_nm name
+  kc_p64 0 18446744073709551614
+  kc_p64 8 ulong libptr kc_nm 0 256
+  lr = libcall ulong libfn 1 kc_rg 0 128
+  ret kc_g64 0
+end
+
+fn kc_memcpy dst ulong src ulong n ulong to void
+  kc_p64 0 dst
+  kc_p64 8 src
+  kc_p64 16 n
+  lr = libcall get kc_fn 3 kc_rg 0 128
+end
+
+fn kc_deref_sym name view uchar * to ulong
+  addr = kc_dlsym name
+  if eq addr 0
+    ret 0
+  end
+  kc_memcpy ulong libptr kc_tmp8 0 8 addr 8
+  ret kc_rd_tmp8
+end
+
+fn kc_osstatus raw ulong to long
+  v = and raw 4294967295
+  if ge v 2147483648
+    ret sub long v 4294967296
+  end
+  ret long v
+end
+
+fn kc_write_s fd ulong s view uchar * to void
+  n = len s
+  if gt n 250
+    n = 250
+  end
+  for i ulong n bound 256
+    put kc_io i get s i
+  end
+  kc_p64 0 fd
+  kc_p64 8 ulong libptr kc_io 0 256
+  kc_p64 16 n
+  lr = libcall get kc_fn 4 kc_rg 0 128
+end
+
+fn kc_write_i64 fd ulong v long to void
+  negf = ulong 0
+  u = ulong 0
+  if lt v 0
+    negf = 1
+    u = ulong neg v
+  else
+    u = ulong v
+  end
+  d = new uchar 24 0
+  nd = ulong 0
+  while true bound 24
+    put d nd uchar add 48 rem u 10
+    nd = add nd 1
+    u = div u 10
+    if eq u 0
+      break
+    end
+  end
+  p = ulong 0
+  if eq negf 1
+    put kc_io 0 45
+    p = 1
+  end
+  for i ulong nd bound 24
+    put kc_io add p i get d sub sub nd 1 i
+  end
+  kc_p64 0 fd
+  kc_p64 8 ulong libptr kc_io 0 256
+  kc_p64 16 add p nd
+  lr = libcall get kc_fn 4 kc_rg 0 128
+end
+
+fn kc_fail step ulong st long to int
+  kc_write_s 2 kc_msg_fail
+  kc_write_i64 2 long step
+  kc_write_s 2 kc_msg_st
+  kc_write_i64 2 st
+  kc_write_s 2 kc_nl
+  ret int step
+end
+
+fn kc_cls name view uchar * to ulong
+  kc_set_nm name
+  kc_p64 0 ulong libptr kc_nm 0 256
+  lr = libcall get kc_fn 0 kc_rg 0 128
+  ret kc_g64 0
+end
+
+fn kc_sel name view uchar * to ulong
+  kc_set_nm name
+  kc_p64 0 ulong libptr kc_nm 0 256
+  lr = libcall get kc_fn 1 kc_rg 0 128
+  ret kc_g64 0
+end
+
+fn kc_msg0 obj ulong sel ulong to ulong
+  kc_p64 0 obj
+  kc_p64 8 sel
+  lr = libcall get kc_fn 2 kc_rg 0 128
+  ret kc_g64 0
+end
+
+fn kc_msg1 obj ulong sel ulong a0 ulong to ulong
+  kc_p64 0 obj
+  kc_p64 8 sel
+  kc_p64 16 a0
+  lr = libcall get kc_fn 2 kc_rg 0 128
+  ret kc_g64 0
+end
+
+fn kc_msg2 obj ulong sel ulong a0 ulong a1 ulong to ulong
+  kc_p64 0 obj
+  kc_p64 8 sel
+  kc_p64 16 a0
+  kc_p64 24 a1
+  lr = libcall get kc_fn 2 kc_rg 0 128
+  ret kc_g64 0
+end
+
+fn kc_nsstr s view uchar * to ulong
+  c = kc_cls kc_c_str
+  sel = kc_sel kc_m_utf
+  kc_set_nm s
+  ret kc_msg1 c sel ulong libptr kc_nm 0 256
+end
+
+fn kc_nsdata_key to ulong
+  c = kc_cls kc_c_dat
+  sel = kc_sel kc_m_db
+  ret kc_msg2 c sel ulong libptr kc_keybuf 0 32 32
+end
+
+fn kc_mdict to ulong
+  c = kc_cls kc_c_dict
+  sel = kc_sel kc_m_dict
+  ret kc_msg0 c sel
+end
+
+fn kc_dset d ulong k ulong v ulong to void
+  sel = kc_sel kc_m_setok
+  r = kc_msg2 d sel v k
+end
+
+fn kc_cfrel obj ulong to void
+  if ne obj 0
+    kc_p64 0 obj
+    lr = libcall get kc_fn 7 kc_rg 0 128
+  end
+end
+
+fn kc_init_libs to ulong
+  h1 = kc_dlopen kc_fw_found
+  h2 = kc_dlopen kc_fw_cf
+  h3 = kc_dlopen kc_fw_sec
+  h4 = kc_dlopen kc_fw_la
+  if or eq h1 0 or eq h2 0 or eq h3 0 eq h4 0
+    ret 1
+  end
+  put kc_fn 0 kc_dlsym kc_s_gc
+  put kc_fn 1 kc_dlsym kc_s_sr
+  put kc_fn 2 kc_dlsym kc_s_ms
+  put kc_fn 3 kc_dlsym kc_s_memcpy
+  put kc_fn 4 kc_dlsym kc_s_write
+  put kc_fn 5 kc_dlsym kc_s_getenv
+  put kc_fn 6 kc_dlsym kc_s_strlen
+  put kc_fn 7 kc_dlsym kc_s_cfrel
+  put kc_fn 8 kc_dlsym kc_s_cfdlen
+  put kc_fn 9 kc_dlsym kc_s_cfdptr
+  put kc_fn 10 kc_dlsym kc_s_siadd
+  put kc_fn 11 kc_dlsym kc_s_sicopy
+  put kc_fn 12 kc_dlsym kc_s_sidel
+  put kc_fn 13 kc_dlsym kc_s_srand
+  put kc_fn 14 kc_dlsym kc_s_kccre
+  put kc_fn 15 kc_dlsym kc_s_kcunl
+  put kc_fn 16 kc_dlsym kc_s_kcdel
+  for i ulong 17
+    if eq get kc_fn i 0
+      ret 2
+    end
+  end
+  put kc_symv 0 kc_deref_sym kc_k_cls
+  put kc_symv 1 kc_deref_sym kc_k_genp
+  put kc_symv 2 kc_deref_sym kc_k_svc
+  put kc_symv 3 kc_deref_sym kc_k_acct
+  put kc_symv 4 kc_deref_sym kc_k_acc
+  put kc_symv 5 kc_deref_sym kc_k_wu
+  put kc_symv 6 kc_deref_sym kc_k_vdat
+  put kc_symv 7 kc_deref_sym kc_k_rdat
+  put kc_symv 8 kc_deref_sym kc_k_mlim
+  put kc_symv 9 kc_deref_sym kc_k_mone
+  put kc_symv 10 kc_deref_sym kc_k_true
+  put kc_symv 11 kc_deref_sym kc_k_usek
+  put kc_symv 12 kc_deref_sym kc_k_slst
+  for i ulong 13
+    if eq get kc_symv i 0
+      ret 3
+    end
+  end
+  ret 0
+end
+
+note ---- Cryptographic Wipe, Constant-Time Compare, SecRandomCopyBytes ----
+
+fn kc_wipe buf edit uchar * n ulong to void
+  for i ulong n
+    put buf i 0
+  end
+  cpufence
+end
+
+fn kc_ct_eq a view uchar * b view uchar * n ulong to bool
+  d = ulong 0
+  for i ulong n
+    d = or d xor ulong get a i ulong get b i
+  end
+  ret eq d 0
+end
+
+fn kc_rand32 outb edit uchar 32 to bool
+  kc_p64 0 0
+  kc_p64 8 32
+  kc_p64 16 ulong libptr kc_keybuf 0 32
+  lr = libcall get kc_fn 13 kc_rg 0 128
+  st = kc_osstatus kc_g64 0
+  if ne st 0
+    ret false
+  end
+  for i ulong 32
+    put outb i get kc_keybuf i
+    put kc_keybuf i 0
+  end
+  cpufence
+  ret true
+end
+
+note ---- Bit-Identical OMDK01 Device Key Envelope Wrap / Unwrap ----
+
+fn kc_put_u64 dst edit uchar * pos ulong v ulong to void
+  for i ulong 8
+    put dst add pos i uchar and shr v mul i 8 255
+  end
+end
+
+fn kc_get_u64 src view uchar * pos ulong to ulong
+  v = ulong 0
+  for i ulong 8
+    v = or v shl ulong get src add pos i mul i 8
+  end
+  ret v
+end
+
+fn kc_derive_dk_key dev_id view uchar 16 epoch ulong dev_sec view uchar 32 pw_key view uchar 32 out_k edit uchar 32 to void
+  si = new uchar 88 0
+  prk = new uchar 32 0
+  pi = new uchar 46 0
+  for i ulong 16
+    put si i get dev_id i
+  end
+  kc_put_u64 si 16 epoch
+  for i ulong 32
+    put si add 24 i get dev_sec i
+    put si add 56 i get pw_key i
+  end
+  dl = hkdf_extract 256 si 24 prk
+  if ne dl 32
+    trap 1
+  end
+  for i ulong 32
+    put pi i get prk i
+  end
+  for i ulong 14
+    put pi add 32 i get kc_info_dk i
+  end
+  rc = hkdf_expand 256 pi 32 out_k
+  kc_wipe si 88
+  kc_wipe prk 32
+  kc_wipe pi 46
+  if ne rc 0
+    trap 1
+  end
+end
+
+fn kc_omdk_derive_kn omdk view uchar 112 pw view uchar * dev_sec view uchar 32 kn edit uchar 44 to ulong
+  dev_id = new uchar 16 0
+  salt = new uchar 16 0
+  pw_k = new uchar 32 0
+  dk_k = new uchar 32 0
+  for i ulong 16
+    put dev_id i get omdk add 8 i
+    put salt i get omdk add 32 i
+  end
+  rc = a2id_port_derive pw salt pw_k
+  if ne rc A2_RC_OK
+    kc_wipe pw_k 32
+    ret KC_RC_BAD_PARAM
+  end
+  kc_derive_dk_key dev_id kc_get_u64 omdk 24 dev_sec pw_k dk_k
+  for i ulong 32
+    put kn i get dk_k i
+  end
+  for i ulong 12
+    put kn add 32 i get omdk add 48 i
+  end
+  kc_wipe pw_k 32
+  kc_wipe dk_k 32
+  ret KC_RC_OK
+end
+
+fn kc_omdk_seal vmk view uchar 32 pw view uchar * dev_sec view uchar 32 omdk edit uchar 112 to ulong
+  for i ulong 6
+    put omdk i get kc_m_omdk i
+  end
+  put omdk 6 1
+  put omdk 7 0
+  for i ulong 4
+    put omdk add 60 i 0
+  end
+  kn = new uchar 44 0
+  aad = new uchar 64 0
+  ct = new uchar 48 0
+  rc = kc_omdk_derive_kn omdk pw dev_sec kn
+  if ne rc KC_RC_OK
+    ret rc
+  end
+  for i ulong 64
+    put aad i get omdk i
+  end
+  for i ulong 32
+    put ct i get vmk i
+  end
+  sr = aead_chacha_seal kn aad ct
+  for i ulong 48
+    put omdk add 64 i get ct i
+  end
+  kc_wipe kn 44
+  kc_wipe ct 48
+  if ne sr 0
+    ret KC_RC_BAD_AUTH
+  end
+  ret KC_RC_OK
+end
+
+fn kc_omdk_open omdk view uchar 112 pw view uchar * dev_sec view uchar 32 vmk_out edit uchar 32 to ulong
+  if or not kc_ct_eq omdk kc_m_omdk 6 ne get omdk 6 1
+    ret KC_RC_BAD_MAGIC
+  end
+  kn = new uchar 44 0
+  aad = new uchar 64 0
+  ct = new uchar 48 0
+  rc = kc_omdk_derive_kn omdk pw dev_sec kn
+  if ne rc KC_RC_OK
+    ret rc
+  end
+  for i ulong 64
+    put aad i get omdk i
+  end
+  for i ulong 48
+    put ct i get omdk add 64 i
+  end
+  or_rc = aead_chacha_open kn aad ct
+  if eq or_rc 0
+    for i ulong 32
+      put vmk_out i get ct i
+    end
+  end
+  kc_wipe kn 44
+  kc_wipe ct 48
+  if ne or_rc 0
+    kc_wipe vmk_out 32
+    ret KC_RC_BAD_AUTH
+  end
+  ret KC_RC_OK
+end
+
+note ---- Touch ID / LocalAuthentication LAContext Policy Probe ----
+
+fn kc_probe_la to ulong
+  c_la = kc_cls kc_c_la
+  if eq c_la 0
+    ret 1
+  end
+  ctx = kc_msg0 kc_msg0 c_la kc_sel kc_m_alloc kc_sel kc_m_init
+  if eq ctx 0
+    ret 2
+  end
+  for i ulong 8
+    put kc_errref i 0
+  end
+  can_bio = and kc_msg2 ctx kc_sel kc_m_canev 1 ulong libptr kc_errref 0 8 1
+  biot = kc_msg0 ctx kc_sel kc_m_biot
+  err1 = kc_rd_errref
+  ec1 = long 0
+  if ne err1 0
+    ec1 = long kc_msg0 err1 kc_sel kc_m_code
+  end
+  for i ulong 8
+    put kc_errref i 0
+  end
+  can_own = and kc_msg2 ctx kc_sel kc_m_canev 2 ulong libptr kc_errref 0 8 1
+  err2 = kc_rd_errref
+  ec2 = long 0
+  if ne err2 0
+    ec2 = long kc_msg0 err2 kc_sel kc_m_code
+  end
+  r1 = kc_msg0 ctx kc_sel kc_m_inv
+  r2 = kc_msg0 ctx kc_sel kc_m_rel
+  kc_write_s 1 kc_msg_la1
+  kc_write_i64 1 long can_bio
+  kc_write_s 1 kc_msg_la2
+  kc_write_i64 1 long biot
+  kc_write_s 1 kc_msg_la3
+  kc_write_i64 1 ec1
+  kc_write_s 1 kc_msg_la4
+  kc_write_i64 1 long can_own
+  kc_write_s 1 kc_msg_la5
+  kc_write_i64 1 ec2
+  kc_write_s 1 kc_nl
+  ret 0
+end
+
+note ---- Apple Security.framework Keychain Operations ----
+
+fn kc_nsarr1 obj ulong to ulong
+  c = kc_cls kc_c_arr
+  sel = kc_sel kc_m_arrobj
+  ret kc_msg1 c sel obj
+end
+
+fn kc_base_query kcref ulong is_add ulong to ulong
+  d = kc_mdict
+  kc_dset d get kc_symv 0 get kc_symv 1
+  kc_dset d get kc_symv 2 kc_nsstr kc_svc_name
+  kc_dset d get kc_symv 3 kc_nsstr kc_acct_name
+  if ne kcref 0
+    if eq is_add 1
+      kc_dset d get kc_symv 11 kcref
+    else
+      kc_dset d get kc_symv 12 kc_nsarr1 kcref
+    end
+  end
+  ret d
+end
+
+fn kc_sec_delete kcref ulong to long
+  d = kc_base_query kcref 0
+  kc_p64 0 d
+  lr = libcall get kc_fn 12 kc_rg 0 128
+  ret kc_osstatus kc_g64 0
+end
+
+fn kc_sec_add kcref ulong dev_sec view uchar 32 to long
+  for i ulong 32
+    put kc_keybuf i get dev_sec i
+  end
+  d = kc_base_query kcref 1
+  kc_dset d get kc_symv 6 kc_nsdata_key
+  kc_dset d get kc_symv 4 get kc_symv 5
+  kc_p64 0 d
+  kc_p64 8 0
+  lr = libcall get kc_fn 10 kc_rg 0 128
+  st = kc_osstatus kc_g64 0
+  for i ulong 32
+    put kc_keybuf i 0
+  end
+  cpufence
+  ret st
+end
+
+fn kc_sec_copy kcref ulong out_sec edit uchar 32 to long
+  d = kc_base_query kcref 0
+  kc_dset d get kc_symv 7 get kc_symv 10
+  kc_dset d get kc_symv 8 get kc_symv 9
+  for i ulong 8
+    put kc_resref i 0
+  end
+  kc_p64 0 d
+  kc_p64 8 ulong libptr kc_resref 0 8
+  lr = libcall get kc_fn 11 kc_rg 0 128
+  st = kc_osstatus kc_g64 0
+  if ne st 0
+    kc_wipe out_sec 32
+    ret st
+  end
+  cfdat = kc_rd_resref
+  if eq cfdat 0
+    kc_wipe out_sec 32
+    ret -1
+  end
+  kc_p64 0 cfdat
+  lr = libcall get kc_fn 8 kc_rg 0 128
+  dlen = kc_g64 0
+  if ne dlen 32
+    kc_cfrel cfdat
+    kc_wipe out_sec 32
+    ret -2
+  end
+  kc_p64 0 cfdat
+  lr = libcall get kc_fn 9 kc_rg 0 128
+  bptr = kc_g64 0
+  kc_memcpy ulong libptr kc_rtbuf 0 32 bptr 32
+  kc_cfrel cfdat
+  for i ulong 32
+    put out_sec i get kc_rtbuf i
+    put kc_rtbuf i 0
+  end
+  cpufence
+  ret 0
+end
+
+fn kc_open_temp_kc to ulong
+  kc_set_nm kc_env_tkc
+  kc_p64 0 ulong libptr kc_nm 0 256
+  lr = libcall get kc_fn 5 kc_rg 0 128
+  pptr = kc_g64 0
+  if eq pptr 0
+    ret 0
+  end
+  kc_p64 0 pptr
+  lr = libcall get kc_fn 6 kc_rg 0 128
+  plen = kc_g64 0
+  if or eq plen 0 gt plen 240
+    ret 0
+  end
+  kc_memcpy ulong libptr kc_pathbuf 0 256 pptr add plen 1
+  kc_set_nm kc_tkc_pw
+  for i ulong 8
+    put kc_kcref i 0
+  end
+  kc_p64 0 ulong libptr kc_pathbuf 0 256
+  kc_p64 8 len kc_tkc_pw
+  kc_p64 16 ulong libptr kc_nm 0 256
+  kc_p64 24 0
+  kc_p64 32 0
+  kc_p64 40 ulong libptr kc_kcref 0 8
+  lr = libcall get kc_fn 14 kc_rg 0 128
+  st = kc_osstatus kc_g64 0
+  if ne st 0
+    ret 0
+  end
+  kcr = kc_rd_kcref
+  kc_p64 0 kcr
+  kc_p64 8 len kc_tkc_pw
+  kc_p64 16 ulong libptr kc_nm 0 256
+  kc_p64 24 1
+  lr = libcall get kc_fn 15 kc_rg 0 128
+  ret kcr
+end
+
+fn kc_close_temp_kc kcr ulong to void
+  if ne kcr 0
+    kc_p64 0 kcr
+    lr = libcall get kc_fn 16 kc_rg 0 128
+    kc_cfrel kcr
+  end
+end
+
+fn kc_prep_omdk dev_sec edit uchar 32 vmk edit uchar 32 omdk edit uchar 112 to ulong
+  rnd = new uchar 32 0
+  if not kc_rand32 dev_sec
+    ret 10
+  end
+  if not kc_rand32 vmk
+    ret 11
+  end
+  if not kc_rand32 rnd
+    ret 12
+  end
+  for i ulong 16
+    put omdk add 8 i get kc_syn_dev i
+    put omdk add 32 i get rnd i
+  end
+  kc_put_u64 omdk 24 1
+  for i ulong 12
+    put omdk add 48 i get rnd add 16 i
+  end
+  kc_wipe rnd 32
+  ret kc_omdk_seal vmk kc_syn_pw dev_sec omdk
+end
+
+fn kc_run_roundtrip to int
+  if ne kc_probe_la 0
+    ret kc_fail 11 1
+  end
+  dev_sec = new uchar 32 0
+  vmk = new uchar 32 0
+  omdk = new uchar 112 0
+  rt_sec = new uchar 32 0
+  rt_vmk = new uchar 32 0
+  prc = kc_prep_omdk dev_sec vmk omdk
+  if ne prc KC_RC_OK
+    ret kc_fail 12 long prc
+  end
+  kcr = ulong 0
+  ds = kc_sec_delete 0
+  add_st = kc_sec_add 0 dev_sec
+  kc_write_s 1 kc_msg_lkc
+  kc_write_i64 1 add_st
+  if eq add_st 0
+    kc_write_s 1 kc_msg_dkc
+  else
+    kcr = kc_open_temp_kc
+    if eq kcr 0
+      kc_wipe dev_sec 32
+      kc_wipe vmk 32
+      ret kc_fail 13 add_st
+    end
+    kc_write_s 1 kc_msg_tkc
+    add_st = kc_sec_add kcr dev_sec
+    if ne add_st 0
+      kc_close_temp_kc kcr
+      kc_wipe dev_sec 32
+      kc_wipe vmk 32
+      ret kc_fail 14 add_st
+    end
+  end
+  get_st = kc_sec_copy kcr rt_sec
+  if or ne get_st 0 not kc_ct_eq rt_sec dev_sec 32
+    ds2 = kc_sec_delete kcr
+    kc_close_temp_kc kcr
+    kc_wipe dev_sec 32
+    kc_wipe rt_sec 32
+    kc_wipe vmk 32
+    ret kc_fail 15 get_st
+  end
+  orc = kc_omdk_open omdk kc_syn_pw rt_sec rt_vmk
+  if or ne orc KC_RC_OK not kc_ct_eq rt_vmk vmk 32
+    ds2 = kc_sec_delete kcr
+    kc_close_temp_kc kcr
+    kc_wipe dev_sec 32
+    kc_wipe rt_sec 32
+    kc_wipe vmk 32
+    kc_wipe rt_vmk 32
+    ret kc_fail 16 long orc
+  end
+  note Negative control 1: 1-bit tampered Keychain key MUST fail OMDK01 unwrap
+  put rt_sec 0 xor get rt_sec 0 1
+  bad_rc = kc_omdk_open omdk kc_syn_pw rt_sec rt_vmk
+  if ne bad_rc KC_RC_BAD_AUTH
+    ds2 = kc_sec_delete kcr
+    kc_close_temp_kc kcr
+    ret kc_fail 17 long bad_rc
+  end
+  note Clean delete + fail-closed confirm deleted (must return errSecItemNotFound = -25300)
+  del_st = kc_sec_delete kcr
+  if ne del_st 0
+    kc_close_temp_kc kcr
+    ret kc_fail 18 del_st
+  end
+  post_st = kc_sec_copy kcr rt_sec
+  kc_close_temp_kc kcr
+  kc_wipe dev_sec 32
+  kc_wipe rt_sec 32
+  kc_wipe vmk 32
+  kc_wipe rt_vmk 32
+  if ne post_st KC_ERR_NOT_FOUND
+    ret kc_fail 19 post_st
+  end
+  kc_write_s 1 kc_msg_ok
+  ret 0
+end
+
+fn main to int
+  irc = kc_init_libs
+  if ne irc 0
+    ret int add 20 irc
+  end
+  pool = kc_msg0 kc_msg0 kc_cls kc_c_pool kc_sel kc_m_alloc kc_sel kc_m_init
+  rc = kc_run_roundtrip
+  r = kc_msg0 pool kc_sel kc_m_drain
+  ret rc
+end

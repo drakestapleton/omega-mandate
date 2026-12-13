@@ -1,0 +1,701 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/tls_payee/tls_payee_client.om: Pure Seeded OM-2 Outbound TLS 1.3 HTTPS Payee Client
+note & Constant-Time HMAC-SHA256 Webhook Signature + Replay-Window Verifier.
+note Composes via ~/omega-mv/om/tls/build.sh after om/tls/{sha2..tls}.om (FIPS integrity sealed).
+note
+note Modes:
+note   post <sni_host> <connect_ip> <port> <pinned_ca_pem> <path> <json_body> <webhook_secret> [max_skew_s]
+note     -> performs real TLS 1.3 handshake verifying pinned cert/CA, sends encrypted HTTPS POST,
+note        verifies X-Mandate-Sig: t=<ts>,v1=<hex> HMAC-SHA256 + replay window, prints HTTP/SIG/BODY.
+note        Exit 0 only when TLS verified + HMAC valid + within replay window + HTTP 200.
+note        Exit 10+e on TLS/X.509 cert error; 30 on non-200 HTTP (e.g. 409 price_mismatch);
+note        40 on missing/tampered webhook signature; 41 on expired/future webhook timestamp.
+note   verify-webhook <webhook_secret> <sig_header_val> <body> <now_ts> <max_skew_s>
+note     -> constant-time HMAC-SHA256 & replay-window verification of t=<ts>,v1=<hex>.
+note        Exit 0 on valid; 40 on bad/tampered signature; 41 on expired/future timestamp.
+
+text tpc_m_post "post"
+text tpc_m_vwh "verify-webhook"
+text tpc_p1 "POST "
+text tpc_p2 " HTTP/1.1"
+text tpc_h_host "Host: "
+text tpc_h_ct "Content-Type: application/json"
+text tpc_h_cl "Content-Length: "
+text tpc_h_conn "Connection: close"
+text tpc_h_sig "x-mandate-sig:"
+text tpc_t_pfx "t="
+text tpc_v1_pfx ",v1="
+text tpc_hex "0123456789abcdef"
+
+text tpc_o_err "TLS_ERR "
+text tpc_o_det " detail="
+text tpc_o_http "HTTP="
+text tpc_o_sig " SIG_OK=1 SIG="
+text tpc_o_sig0 " SIG_OK=0 ERR="
+text tpc_o_body " BODY="
+text tpc_o_vok "WEBHOOK_OK ts="
+text tpc_o_vbad "WEBHOOK_REJECT reason="
+text tpc_r_sig "bad_signature"
+text tpc_r_exp "expired_timestamp"
+text tpc_nl "\n"
+
+global tpc_req uchar 4096
+global tpc_resp uchar 8192
+global tpc_resp_len ulong 1
+global tpc_sig_hdr uchar 256
+global tpc_sig_len ulong 1
+global tpc_body_off ulong 1
+global tpc_body_len ulong 1
+global tpc_wsec uchar 128
+global tpc_wsec_len ulong 1
+global tpc_arg uchar 1024
+global tpc_sni uchar 256
+global tpc_cip uchar 256
+global tpc_pem uchar 256
+global tpc_path uchar 256
+global tpc_jbody uchar 1024
+global tpc_alens ulong 8
+
+fn tpc_lower c uchar to uchar
+  if and ge c 65 le c 90
+    ret add c 32
+  end
+  ret c
+end
+
+fn tpc_ct_eq a view uchar * b view uchar * n ulong to bool
+  d = ulong 0
+  for i ulong n bound 256
+    d = or d xor ulong get a i ulong get b i
+  end
+  ret eq d 0
+end
+
+fn tpc_parse_u64 b view uchar * n ulong out_v edit ulong 1 to bool
+  if or eq n 0 gt n 19
+    ret false
+  end
+  v = ulong 0
+  for i ulong n bound 20
+    c = get b i
+    if or lt c 48 gt c 57
+      ret false
+    end
+    v = add mul v 10 sub ulong c 48
+  end
+  put out_v 0 v
+  ret true
+end
+
+fn tpc_dec_buf dst edit uchar * pos ulong v ulong to ulong
+  d = new uchar 24 0
+  nd = ulong 0
+  x = v
+  while true bound 24
+    put d nd uchar add 48 rem x 10
+    nd = add nd 1
+    x = div x 10
+    if eq x 0
+      break
+    end
+  end
+  for i ulong nd bound 24
+    put dst add pos i get d sub sub nd 1 i
+  end
+  ret add pos nd
+end
+
+fn tpc_write_u64 fd int v ulong to void
+  b = new uchar 24 0
+  n = tpc_dec_buf b 0 v
+  w = write fd b 0 n
+end
+
+fn tpc_hex_val c uchar to long
+  if and ge c 48 le c 57
+    ret long sub c 48
+  end
+  if and ge c 97 le c 102
+    ret add 10 long sub c 97
+  end
+  if and ge c 65 le c 70
+    ret add 10 long sub c 65
+  end
+  ret -1
+end
+
+fn tpc_hex_dec32 src view uchar * dst edit uchar 32 to bool
+  if ne len src 64
+    ret false
+  end
+  for i ulong 32
+    hi = tpc_hex_val get src mul i 2
+    lo = tpc_hex_val get src add mul i 2 1
+    if or lt hi 0 lt lo 0
+      ret false
+    end
+    put dst i uchar or shl ulong hi 4 ulong lo
+  end
+  ret true
+end
+
+note ---- Constant-Time HMAC-SHA256 Webhook Verifier (X-Mandate-Sig: t=<ts>,v1=<hex>) ----
+
+note Parse "t=<ts>,v1=<64hex>" -> ts_out[0], mac_out[0..32). Returns true if well-formed.
+fn tpc_parse_sig_val s view uchar * ts_out edit ulong 1 mac_out edit uchar 32 to bool
+  n = len s
+  if lt n 71
+    ret false
+  end
+  if or ne get s 0 116 ne get s 1 61
+    ret false
+  end
+  comma = ulong 2
+  while lt comma n bound 64
+    if eq get s comma 44
+      break
+    end
+    comma = add comma 1
+  end
+  if ne add comma 68 n
+    ret false
+  end
+  if ne get s add comma 1 118
+    ret false
+  end
+  if ne get s add comma 2 49
+    ret false
+  end
+  if ne get s add comma 3 61
+    ret false
+  end
+  tslen = sub comma 2
+  if not tpc_parse_u64 part s 2 tslen tslen ts_out
+    ret false
+  end
+  if ne sub n add comma 4 64
+    ret false
+  end
+  ret tpc_hex_dec32 part s add comma 4 64 mac_out
+end
+
+fn tpc_hmac_g ts_u ulong got_mac edit uchar 32 to ulong
+  key = new uchar 128 0
+  kl = get tpc_wsec_len 0
+  for i ulong kl bound 128
+    put key i get tpc_wsec i
+  end
+  body = new uchar 1024 0
+  bl = get tpc_alens 4
+  for i ulong bl bound 1024
+    put body i get tpc_jbody i
+  end
+  c = new ulong 96 0
+  hmac_init 256 c part key 0 kl
+  tsb = new uchar 32 0
+  tsn = tpc_dec_buf tsb 0 ts_u
+  put tsb tsn 46
+  hmac_update c part tsb 0 add tsn 1
+  hmac_update c part body 0 bl
+  dl = hmac_final c got_mac
+  for i ulong 128
+    put key i 0
+  end
+  for i ulong 96
+    put c i 0
+  end
+  cpufence
+  ret dl
+end
+
+note Verify HMAC-SHA256(tpc_wsec, "<ts>.<tpc_jbody>") against tpc_sig_hdr and replay window.
+note Returns 0 OK, 40 bad/tampered signature, 41 expired/future timestamp.
+fn tpc_verify_sig_g now_ts ulong max_skew ulong ts_out edit ulong 1 to ulong
+  sigv = new uchar 256 0
+  sl = get tpc_sig_len 0
+  for i ulong sl bound 256
+    put sigv i get tpc_sig_hdr i
+  end
+  want_mac = new uchar 32 0
+  if not tpc_parse_sig_val part sigv 0 sl ts_out want_mac
+    ret 40
+  end
+  got_mac = new uchar 32 0
+  dl = tpc_hmac_g get ts_out 0 got_mac
+  if ne dl 32
+    ret 40
+  end
+  if not tpc_ct_eq got_mac want_mac 32
+    ret 40
+  end
+  ts_u = get ts_out 0
+  diff = ulong 0
+  if ge now_ts ts_u
+    diff = sub now_ts ts_u
+  else
+    diff = sub ts_u now_ts
+  end
+  if gt diff max_skew
+    ret 41
+  end
+  ret 0
+end
+
+note ---- HTTP Request Builder & Response Parser ----
+
+fn tpc_req_app pos ulong s view uchar * to ulong
+  n = len s
+  for i ulong n bound 2048
+    if lt add pos i 4096
+      put tpc_req add pos i get s i
+    end
+  end
+  ret add pos n
+end
+
+fn tpc_req_crlf pos ulong to ulong
+  put tpc_req pos 13
+  put tpc_req add pos 1 10
+  ret add pos 2
+end
+
+fn tpc_build_post_req to ulong
+  path = new uchar 256 0
+  sni = new uchar 256 0
+  body = new uchar 1024 0
+  pl = get tpc_alens 3
+  sl = get tpc_alens 0
+  bl = get tpc_alens 4
+  for i ulong pl bound 256
+    put path i get tpc_path i
+  end
+  for i ulong sl bound 256
+    put sni i get tpc_sni i
+  end
+  for i ulong bl bound 1024
+    put body i get tpc_jbody i
+  end
+  clb = new uchar 24 0
+  cln = tpc_dec_buf clb 0 bl
+  p = tpc_req_app 0 tpc_p1
+  p = tpc_req_app p part path 0 pl
+  p = tpc_req_app p tpc_p2
+  p = tpc_req_crlf p
+  p = tpc_req_app p tpc_h_host
+  p = tpc_req_app p part sni 0 sl
+  p = tpc_req_crlf p
+  p = tpc_req_app p tpc_h_ct
+  p = tpc_req_crlf p
+  p = tpc_req_app p tpc_h_cl
+  p = tpc_req_app p part clb 0 cln
+  p = tpc_req_crlf p
+  p = tpc_req_app p tpc_h_conn
+  p = tpc_req_crlf p
+  p = tpc_req_crlf p
+  p = tpc_req_app p part body 0 bl
+  ret p
+end
+
+fn tpc_parse_http_status to ulong
+  n = get tpc_resp_len 0
+  if lt n 12
+    ret 0
+  end
+  st = new ulong 1 0
+  b = new uchar 4 0
+  put b 0 get tpc_resp 9
+  put b 1 get tpc_resp 10
+  put b 2 get tpc_resp 11
+  if not tpc_parse_u64 part b 0 3 3 st
+    ret 0
+  end
+  ret get st 0
+end
+
+fn tpc_find_resp_body to long
+  n = get tpc_resp_len 0
+  if lt n 4
+    ret -1
+  end
+  lim = sub n 3
+  for i ulong lim bound 8192
+    if eq get tpc_resp i 13
+      if eq get tpc_resp add i 1 10
+        if eq get tpc_resp add i 2 13
+          if eq get tpc_resp add i 3 10
+            ret long add i 4
+          end
+        end
+      end
+    end
+  end
+  ret -1
+end
+
+fn tpc_extract_sig_hdr hlim ulong to bool
+  put tpc_sig_len 0 0
+  p = ulong 0
+  while lt p hlim bound 64
+    eol = p
+    while lt eol hlim bound 1024
+      if eq get tpc_resp eol 10
+        break
+      end
+      eol = add eol 1
+    end
+    lend = eol
+    if gt lend p
+      if eq get tpc_resp sub lend 1 13
+        lend = sub lend 1
+      end
+    end
+    if ge sub lend p 14
+      ok = true
+      for i ulong 14
+        if ne tpc_lower get tpc_resp add p i get tpc_h_sig i
+          ok = false
+        end
+      end
+      if ok
+        v0 = add p 14
+        while lt v0 lend bound 32
+          if ne get tpc_resp v0 32
+            break
+          end
+          v0 = add v0 1
+        end
+        vl = sub lend v0
+        if and gt vl 0 le vl 250
+          for i ulong vl bound 256
+            put tpc_sig_hdr i get tpc_resp add v0 i
+          end
+          put tpc_sig_len 0 vl
+          ret true
+        end
+      end
+    end
+    p = add eol 1
+  end
+  ret false
+end
+
+note ---- Live TLS 1.3 HTTPS POST Execution ----
+
+fn tpc_load_post_args port_out edit ulong 1 skew_out edit ulong 1 to bool
+  if lt argcnt 9
+    ret false
+  end
+  buf = new uchar 1024 0
+  n = argread 2 buf 0 256
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 256
+    put tpc_sni i get buf i
+  end
+  put tpc_alens 0 ulong n
+  n = argread 3 buf 0 256
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 256
+    put tpc_cip i get buf i
+  end
+  put tpc_alens 1 ulong n
+  n = argread 4 buf 0 32
+  if le n 0
+    ret false
+  end
+  if not tpc_parse_u64 part buf 0 ulong n ulong n port_out
+    ret false
+  end
+  n = argread 5 buf 0 256
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 256
+    put tpc_pem i get buf i
+  end
+  put tpc_alens 2 ulong n
+  n = argread 6 buf 0 256
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 256
+    put tpc_path i get buf i
+  end
+  put tpc_alens 3 ulong n
+  n = argread 7 buf 0 1024
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 1024
+    put tpc_jbody i get buf i
+  end
+  put tpc_alens 4 ulong n
+  n = argread 8 buf 0 128
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 128
+    put tpc_wsec i get buf i
+  end
+  put tpc_wsec_len 0 ulong n
+  put skew_out 0 300
+  if ge argcnt 10
+    n = argread 9 buf 0 32
+    if gt n 0
+      if not tpc_parse_u64 part buf 0 ulong n ulong n skew_out
+        ret false
+      end
+    end
+  end
+  ret true
+end
+
+fn tpc_tls_fail cs view uchar * e ulong to int
+  m = new uchar 256 0
+  w = write 2 tpc_o_err 0 len tpc_o_err
+  n = tls_errname e m
+  w = write 2 m 0 n
+  w = write 2 tpc_o_det 0 len tpc_o_det
+  tpc_write_u64 2 tls_detail cs
+  w = write 2 tpc_nl 0 1
+  ret int add 10 e
+end
+
+fn tpc_tls_setup cs edit uchar * st edit uchar * to ulong
+  pem = new uchar 256 0
+  sni = new uchar 256 0
+  for i ulong get tpc_alens 2 bound 256
+    put pem i get tpc_pem i
+  end
+  for i ulong get tpc_alens 0 bound 256
+    put sni i get tpc_sni i
+  end
+  e = tls_storef st part pem 0 get tpc_alens 2
+  if eq e 0
+    e = tls_init cs part sni 0 get tpc_alens 0 1
+  end
+  ret e
+end
+
+fn tpc_tls_dial_g port ulong to long
+  cip = new uchar 256 0
+  for i ulong get tpc_alens 1 bound 256
+    put cip i get tpc_cip i
+  end
+  ret tls_dial part cip 0 get tpc_alens 1 port
+end
+
+fn tpc_tls_send_req cs edit uchar * to long
+  rlen = tpc_build_post_req
+  req = new uchar 4096 0
+  for i ulong rlen bound 4096
+    put req i get tpc_req i
+  end
+  ret tls_write cs part req 0 rlen
+end
+
+fn tpc_tls_drain cs edit uchar * to ulong
+  put tpc_resp_len 0 0
+  io = new uchar 4096 0
+  while true bound 64
+    r = tls_read cs io
+    if eq r 0
+      ret 0
+    end
+    if lt r 0
+      ret ulong neg r
+    end
+    cur = get tpc_resp_len 0
+    for i ulong ulong r bound 4096
+      if lt add cur i 8192
+        put tpc_resp add cur i get io i
+      end
+    end
+    nlen = add cur ulong r
+    if gt nlen 8192
+      nlen = 8192
+    end
+    put tpc_resp_len 0 nlen
+  end
+  ret 0
+end
+
+fn tpc_tls_exchange port ulong cs edit uchar * st edit uchar * to int
+  e = tpc_tls_setup cs st
+  if ne e 0
+    ret tpc_tls_fail cs e
+  end
+  fd = tpc_tls_dial_g port
+  if lt fd 0
+    ret 3
+  end
+  e = tls_connect cs st int fd
+  if ne e 0
+    tls_close cs
+    cl = fclose int fd
+    ret tpc_tls_fail cs e
+  end
+  wr = tpc_tls_send_req cs
+  if lt wr 0
+    tls_close cs
+    cl = fclose int fd
+    ret tpc_tls_fail cs ulong neg wr
+  end
+  de = tpc_tls_drain cs
+  tls_close cs
+  cl = fclose int fd
+  if ne de 0
+    ret tpc_tls_fail cs de
+  end
+  ret 0
+end
+
+fn tpc_check_and_report max_skew ulong to int
+  http_st = tpc_parse_http_status
+  boff = tpc_find_resp_body
+  if lt boff 0
+    ret 31
+  end
+  put tpc_body_off 0 ulong boff
+  blen = sub get tpc_resp_len 0 ulong boff
+  if gt blen 1024
+    blen = 1024
+  end
+  put tpc_body_len 0 blen
+  put tpc_alens 4 blen
+  if not tpc_extract_sig_hdr ulong boff
+    ret 40
+  end
+  for i ulong blen bound 1024
+    put tpc_jbody i get tpc_resp add ulong boff i
+  end
+  ts_v = new ulong 1 0
+  now_u = div ulong realns 1000000000
+  vrc = tpc_verify_sig_g now_u max_skew ts_v
+  w = write 1 tpc_o_http 0 len tpc_o_http
+  tpc_write_u64 1 http_st
+  if ne vrc 0
+    w = write 1 tpc_o_sig0 0 len tpc_o_sig0
+    tpc_write_u64 1 vrc
+    w = write 1 tpc_nl 0 1
+    ret int vrc
+  end
+  w = write 1 tpc_o_sig 0 len tpc_o_sig
+  w = write 1 tpc_sig_hdr 0 get tpc_sig_len 0
+  w = write 1 tpc_o_body 0 len tpc_o_body
+  w = write 1 tpc_jbody 0 blen
+  w = write 1 tpc_nl 0 1
+  if ne http_st 200
+    ret 30
+  end
+  ret 0
+end
+
+fn tpc_cli_post to int
+  port_v = new ulong 1 0
+  skew_v = new ulong 1 0
+  if not tpc_load_post_args port_v skew_v
+    ret 2
+  end
+  cs = new uchar TLCSZ 0
+  st = new uchar 262144 0
+  rc = tpc_tls_exchange get port_v 0 cs st
+  if ne rc 0
+    ret rc
+  end
+  ret tpc_check_and_report get skew_v 0
+end
+
+fn tpc_load_vwh_args now_out edit ulong 1 skew_out edit ulong 1 to bool
+  if lt argcnt 7
+    ret false
+  end
+  buf = new uchar 1024 0
+  n = argread 2 buf 0 128
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 128
+    put tpc_wsec i get buf i
+  end
+  put tpc_wsec_len 0 ulong n
+  n = argread 3 buf 0 256
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 256
+    put tpc_sig_hdr i get buf i
+  end
+  put tpc_sig_len 0 ulong n
+  n = argread 4 buf 0 1024
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n bound 1024
+    put tpc_jbody i get buf i
+  end
+  put tpc_alens 4 ulong n
+  n = argread 5 buf 0 32
+  if le n 0
+    ret false
+  end
+  if not tpc_parse_u64 part buf 0 ulong n ulong n now_out
+    ret false
+  end
+  n = argread 6 buf 0 32
+  if le n 0
+    ret false
+  end
+  ret tpc_parse_u64 part buf 0 ulong n ulong n skew_out
+end
+
+fn tpc_cli_verify_webhook to int
+  now_v = new ulong 1 0
+  skew_v = new ulong 1 0
+  ts_v = new ulong 1 0
+  if not tpc_load_vwh_args now_v skew_v
+    ret 2
+  end
+  vrc = tpc_verify_sig_g get now_v 0 get skew_v 0 ts_v
+  if eq vrc 0
+    w = write 1 tpc_o_vok 0 len tpc_o_vok
+    tpc_write_u64 1 get ts_v 0
+    w = write 1 tpc_nl 0 1
+    ret 0
+  end
+  w = write 1 tpc_o_vbad 0 len tpc_o_vbad
+  if eq vrc 40
+    w = write 1 tpc_r_sig 0 len tpc_r_sig
+  else
+    w = write 1 tpc_r_exp 0 len tpc_r_exp
+  end
+  w = write 1 tpc_nl 0 1
+  ret int vrc
+end
+
+fn main to int
+  if lt argcnt 2
+    ret 2
+  end
+  a1 = new uchar 32 0
+  n1 = argread 1 a1 0 32
+  if le n1 0
+    ret 2
+  end
+  if eq n1 long len tpc_m_post
+    if tpc_ct_eq part a1 0 ulong n1 tpc_m_post len tpc_m_post
+      ret tpc_cli_post
+    end
+  end
+  if eq n1 long len tpc_m_vwh
+    if tpc_ct_eq part a1 0 ulong n1 tpc_m_vwh len tpc_m_vwh
+      ret tpc_cli_verify_webhook
+    end
+  end
+  ret 2
+end

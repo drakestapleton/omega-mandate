@@ -1,0 +1,1326 @@
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
+note
+note src/browser_bridge/nm_host.om: Pure Seeded OM-2 Browser Native Messaging Host
+note (Chrome / Firefox / Omega-Browser stdio protocol: 4-byte LE uint32 length + JSON, <= 8192 B).
+note Composes after (read-only imports):
+note   src/crypto/sha2_hmac.om, src/crypto/sha1.om, src/crypto/totp.om,
+note   src/crypto/p256_ecdsa.om, vendor/omega/chacha.om,
+note   vendor/halo/sha512.om, vendor/halo/ed25519.om, vendor/halo/ed_sign.om,
+note   src/crypto/passkey.om, src/vault/argon2id_portable.om, src/vault/vault_store.om.
+
+const NM_MAX_FRAME ulong 8192
+const NM_REC_BYTES ulong 512
+
+text nm_arg_unl "unlocked"
+text nm_arg_vrf "verify-assert"
+text nm_pfx_https "https://"
+text nm_k_op "op"
+text nm_k_origin "origin"
+text nm_k_ts "ts"
+text nm_k_rpid "rpId"
+text nm_k_chal "challenge"
+text nm_op_status "status"
+text nm_op_lock "lock"
+text nm_op_autofill "autofill_lookup"
+text nm_op_totp "totp_code"
+text nm_op_pk "passkey_assert"
+text nm_hex_tab "0123456789abcdef"
+
+note Synthetic demo vault fixtures (never personal credentials)
+text nm_syn_dev "nm-bridge-dev-01"
+text nm_syn_sec "nm-synthetic-device-secret-32b01"
+text nm_syn_pw "synthetic-nm-vault-passphrase-1!"
+text nm_syn_o1 "https://bank.example"
+text nm_syn_rp1 "bank.example"
+text nm_syn_u1 "owner@bank.example"
+text nm_syn_p1 "SYN-BANK-AUTOFILL-7741"
+text nm_syn_t1 "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+text nm_syn_o2 "https://mandate.example"
+text nm_syn_rp2 "mandate.example"
+text nm_syn_u2 "owner@mandate.example"
+text nm_syn_p2 "SYN-MANDATE-AUTOFILL-8852"
+
+text nm_r_locked "{\"ok\":true,\"locked\":true,\"state\":\"locked\"}"
+text nm_r_unlocked "{\"ok\":true,\"locked\":false,\"state\":\"unlocked\",\"entries\":2}"
+text nm_e_frame "{\"ok\":false,\"err\":\"frame_too_large\"}"
+text nm_e_json "{\"ok\":false,\"err\":\"invalid_json\"}"
+text nm_e_locked "{\"ok\":false,\"err\":\"vault_locked\"}"
+text nm_e_orig "{\"ok\":false,\"err\":\"invalid_origin\"}"
+text nm_e_nomatch "{\"ok\":false,\"err\":\"no_origin_match\"}"
+text nm_e_rpid "{\"ok\":false,\"err\":\"rpid_mismatch\"}"
+text nm_e_chal "{\"ok\":false,\"err\":\"bad_challenge\"}"
+text nm_e_ts "{\"ok\":false,\"err\":\"bad_timestamp\"}"
+text nm_e_op "{\"ok\":false,\"err\":\"unsupported_op\"}"
+text nm_e_sig "{\"ok\":false,\"err\":\"sign_failed\"}"
+
+text nm_j_af1 "{\"ok\":true,\"origin\":\""
+text nm_j_af2 "\",\"username\":\""
+text nm_j_af3 "\",\"password\":\""
+text nm_j_end "\"}"
+text nm_j_tp1 "\",\"code\":\""
+text nm_j_tp2 "\",\"period\":30,\"digits\":6}"
+text nm_j_pk1 "\",\"rpId\":\""
+text nm_j_pk2 "\",\"alg\":\""
+text nm_j_pk3 "\",\"signCount\":"
+text nm_j_pk4 ",\"authenticatorData\":\""
+text nm_j_pk5 "\",\"clientDataJSON\":\""
+text nm_j_pk6 "\",\"signature\":\""
+text nm_j_pk7 "\",\"publicKey\":\""
+text nm_alg_es "ES256"
+text nm_alg_ed "EdDSA"
+text nm_cd_1 "{\"type\":\"webauthn.get\",\"challenge\":\""
+text nm_cd_2 "\",\"origin\":\""
+
+global nm_state ulong 2
+global nm_sc ulong 2
+global nm_in uchar 8200
+global nm_in_len ulong 1
+global nm_out uchar 8200
+global nm_recs uchar 512
+global nm_omdk uchar 112
+global nm_vault uchar 624
+global nm_totp_sec uchar 64
+global nm_totp_len ulong 1
+global nm_p256_priv uchar 32
+global nm_p256_pub uchar 65
+global nm_ed_seed uchar 32
+global nm_ed_pub uchar 32
+
+global nm_q_orig uchar 512
+global nm_q_rpid uchar 512
+global nm_q_chal uchar 512
+global nm_q_lens ulong 4
+global nm_v_auth uchar 37
+global nm_v_sig uchar 64
+global nm_v_pub uchar 65
+global nm_v_meta ulong 4
+global nm_jk uchar 512
+global nm_jv uchar 512
+
+note ---- Native Messaging Framing I/O (4-byte LE uint32 length + JSON, max 8192 B) ----
+
+fn nm_read_exact fd int dst edit uchar * n ulong to long
+  got = ulong 0
+  while lt got n bound 16384
+    k = read fd dst got sub n got
+    if eq k 0
+      if eq got 0
+        ret 0
+      end
+      ret -1
+    end
+    if lt k 0
+      ret -1
+    end
+    got = add got ulong k
+  end
+  ret long got
+end
+
+fn nm_write_all fd int src view uchar * n ulong to bool
+  sent = ulong 0
+  while lt sent n bound 16384
+    k = write fd src sent sub n sent
+    if le k 0
+      ret false
+    end
+    sent = add sent ulong k
+  end
+  ret true
+end
+
+fn nm_send_frame payload view uchar * n ulong to bool
+  hdr = new uchar 4 0
+  put hdr 0 uchar and n 255
+  put hdr 1 uchar and shr n 8 255
+  put hdr 2 uchar and shr n 16 255
+  put hdr 3 uchar and shr n 24 255
+  if not nm_write_all 1 hdr 4
+    ret false
+  end
+  ret nm_write_all 1 payload n
+end
+
+fn nm_send_out n ulong to bool
+  buf = new uchar 4096 0
+  if gt n 4096
+    ret false
+  end
+  for i ulong n bound 4096
+    put buf i get nm_out i
+  end
+  ret nm_send_frame part buf 0 n n
+end
+
+fn nm_read_frame to long
+  hdr = new uchar 4 0
+  r = nm_read_exact 0 hdr 4
+  if eq r 0
+    ret 0
+  end
+  if ne r 4
+    ret -1
+  end
+  flen = ulong get hdr 0
+  flen = or flen shl ulong get hdr 1 8
+  flen = or flen shl ulong get hdr 2 16
+  flen = or flen shl ulong get hdr 3 24
+  if or eq flen 0 gt flen NM_MAX_FRAME
+    ret -2
+  end
+  buf = new uchar 8192 0
+  rb = nm_read_exact 0 buf flen
+  if ne rb long flen
+    ret -1
+  end
+  for i ulong flen bound 8192
+    put nm_in i get buf i
+  end
+  put nm_in_len 0 flen
+  ret 1
+end
+
+note ---- Output Buffer Builders ----
+
+fn nm_app pos ulong s view uchar * to ulong
+  n = len s
+  for i ulong n bound 2048
+    if lt add pos i 8192
+      put nm_out add pos i get s i
+    end
+  end
+  ret add pos n
+end
+
+fn nm_app_hex pos ulong src view uchar * n ulong to ulong
+  p = pos
+  for i ulong n bound 512
+    v = ulong get src i
+    put nm_out p get nm_hex_tab shr v 4
+    put nm_out add p 1 get nm_hex_tab and v 15
+    p = add p 2
+  end
+  ret p
+end
+
+fn nm_app_u64 pos ulong v ulong to ulong
+  d = new uchar 24 0
+  nd = ulong 0
+  x = v
+  while true bound 24
+    put d nd uchar add 48 rem x 10
+    nd = add nd 1
+    x = div x 10
+    if eq x 0
+      break
+    end
+  end
+  for i ulong nd bound 24
+    put nm_out add pos i get d sub sub nd 1 i
+  end
+  ret add pos nd
+end
+
+fn nm_app_digits6 pos ulong code ulong to ulong
+  d = new uchar 6 0
+  x = code
+  for i ulong 6
+    put d sub 5 i uchar add 48 rem x 10
+    x = div x 10
+  end
+  for i ulong 6
+    put nm_out add pos i get d i
+  end
+  ret add pos 6
+end
+
+note ---- Strict Flat JSON Parser over global nm_in[0..nm_in_len) ----
+
+fn nm_skip_ws pos ulong lim ulong to ulong
+  p = pos
+  while lt p lim bound 8192
+    c = get nm_in p
+    if and ne c 32 and ne c 9 and ne c 10 ne c 13
+      ret p
+    end
+    p = add p 1
+  end
+  ret p
+end
+
+fn nm_read_qstr pos ulong lim ulong dst edit uchar 512 end_out edit ulong 1 to long
+  if ge pos lim
+    ret -1
+  end
+  if ne get nm_in pos 34
+    ret -1
+  end
+  p = add pos 1
+  w = ulong 0
+  while lt p lim bound 8192
+    c = get nm_in p
+    if eq c 34
+      put end_out 0 add p 1
+      ret long w
+    end
+    if or lt c 32 eq c 92
+      ret -1
+    end
+    if ge w 512
+      ret -1
+    end
+    put dst w c
+    w = add w 1
+    p = add p 1
+  end
+  ret -1
+end
+
+fn nm_read_num pos ulong lim ulong dst edit uchar 512 end_out edit ulong 1 to long
+  p = pos
+  w = ulong 0
+  while lt p lim bound 32
+    c = get nm_in p
+    if or lt c 48 gt c 57
+      break
+    end
+    put dst w c
+    w = add w 1
+    p = add p 1
+  end
+  if eq w 0
+    ret -1
+  end
+  put end_out 0 p
+  ret long w
+end
+
+fn nm_read_val pos ulong lim ulong dst edit uchar 512 st edit ulong 2 to long
+  ep = new ulong 1 0
+  if ge pos lim
+    ret -1
+  end
+  if eq get nm_in pos 34
+    vl = nm_read_qstr pos lim dst ep
+    put st 0 get ep 0
+    put st 1 1
+    ret vl
+  end
+  vl = nm_read_num pos lim dst ep
+  put st 0 get ep 0
+  put st 1 2
+  ret vl
+end
+
+fn nm_read_kv_step pos ulong lim ulong st edit ulong 4 to long
+  ep = new ulong 1 0
+  kbuf = new uchar 512 0
+  vbuf = new uchar 512 0
+  vst = new ulong 2 0
+  kl = nm_read_qstr pos lim kbuf ep
+  if lt kl 0
+    ret -1
+  end
+  p = nm_skip_ws get ep 0 lim
+  if ge p lim
+    ret -1
+  end
+  if ne get nm_in p 58
+    ret -1
+  end
+  vl = nm_read_val nm_skip_ws add p 1 lim lim vbuf vst
+  if lt vl 0
+    ret -1
+  end
+  for i ulong ulong kl bound 512
+    put nm_jk i get kbuf i
+  end
+  for i ulong ulong vl bound 512
+    put nm_jv i get vbuf i
+  end
+  put st 0 get vst 0
+  put st 1 get vst 1
+  put st 2 ulong kl
+  put st 3 ulong vl
+  ret 0
+end
+
+fn nm_jk_eq key view uchar * kl ulong to bool
+  if ne kl len key
+    ret false
+  end
+  d = ulong 0
+  for i ulong kl bound 512
+    d = or d xor ulong get nm_jk i ulong get key i
+  end
+  ret eq d 0
+end
+
+note Parse nm_in JSON strictly; extract key into val_out, kind_out[0] = 1(str)/2(num).
+note Returns >= 0 (len) if found, -2 if valid JSON & absent, -1 if invalid JSON.
+fn nm_json_get key view uchar * val_out edit uchar 512 kind_out edit ulong 1 to long
+  lim = get nm_in_len 0
+  p = nm_skip_ws 0 lim
+  if ge p lim
+    ret -1
+  end
+  if ne get nm_in p 123
+    ret -1
+  end
+  p = nm_skip_ws add p 1 lim
+  st = new ulong 4 0
+  found = ulong 0
+  flen = long -2
+  if lt p lim
+    if eq get nm_in p 125
+      if ne nm_skip_ws add p 1 lim lim
+        ret -1
+      end
+      ret -2
+    end
+  end
+  while lt p lim bound 64
+    if lt nm_read_kv_step p lim st 0
+      ret -1
+    end
+    if nm_jk_eq key get st 2
+      if ne found 0
+        ret -1
+      end
+      for i ulong get st 3 bound 512
+        put val_out i get nm_jv i
+      end
+      put kind_out 0 get st 1
+      found = 1
+      flen = long get st 3
+    end
+    p = nm_skip_ws get st 0 lim
+    if ge p lim
+      ret -1
+    end
+    if eq get nm_in p 125
+      if ne nm_skip_ws add p 1 lim lim
+        ret -1
+      end
+      ret flen
+    end
+    if ne get nm_in p 44
+      ret -1
+    end
+    p = nm_skip_ws add p 1 lim
+  end
+  ret -1
+end
+
+fn nm_parse_u64 b view uchar * n ulong out_v edit ulong 1 to bool
+  if or eq n 0 gt n 19
+    ret false
+  end
+  v = ulong 0
+  for i ulong n bound 20
+    c = get b i
+    if or lt c 48 gt c 57
+      ret false
+    end
+    v = add mul v 10 sub ulong c 48
+  end
+  put out_v 0 v
+  ret true
+end
+
+note ---- Validation & Vault Lifecycle (using src/vault/vault_store.om) ----
+
+fn nm_valid_https_origin orig view uchar * to bool
+  n = len orig
+  if or lt n 10 gt n 63
+    ret false
+  end
+  if not vt_ct_eq part orig 0 8 nm_pfx_https 8
+    ret false
+  end
+  for i ulong sub n 8 bound 64
+    c = get orig add 8 i
+    if or le c 32 or eq c 47 or eq c 63 or eq c 35 eq c 64
+      ret false
+    end
+  end
+  ret true
+end
+
+fn nm_valid_b64url s view uchar * to bool
+  n = len s
+  if or lt n 16 gt n 128
+    ret false
+  end
+  for i ulong n bound 128
+    c = get s i
+    ok = or and ge c 65 le c 90 and ge c 97 le c 122
+    ok = or ok or and ge c 48 le c 57 or eq c 45 eq c 95
+    if not ok
+      ret false
+    end
+  end
+  ret true
+end
+
+fn nm_fill_rec0 recs edit uchar 512 to void
+  put recs 16 1
+  put recs 17 uchar len nm_syn_o1
+  put recs 18 uchar len nm_syn_u1
+  put recs 19 uchar len nm_syn_p1
+  for i ulong len nm_syn_o1
+    put recs add 20 i get nm_syn_o1 i
+  end
+  for i ulong len nm_syn_u1
+    put recs add 84 i get nm_syn_u1 i
+  end
+  for i ulong len nm_syn_p1
+    put recs add 148 i get nm_syn_p1 i
+  end
+end
+
+fn nm_fill_rec1 recs edit uchar 512 to void
+  base = VT_REC_SZ
+  put recs add base 16 1
+  put recs add base 17 uchar len nm_syn_o2
+  put recs add base 18 uchar len nm_syn_u2
+  put recs add base 19 uchar len nm_syn_p2
+  for i ulong len nm_syn_o2
+    put recs add add base 20 i get nm_syn_o2 i
+  end
+  for i ulong len nm_syn_u2
+    put recs add add base 84 i get nm_syn_u2 i
+  end
+  for i ulong len nm_syn_p2
+    put recs add add base 148 i get nm_syn_p2 i
+  end
+end
+
+fn nm_wipe_secrets to void
+  for i ulong NM_REC_BYTES
+    put nm_recs i 0
+  end
+  for i ulong 64
+    put nm_totp_sec i 0
+  end
+  put nm_totp_len 0 0
+  for i ulong 32
+    put nm_p256_priv i 0
+    put nm_ed_seed i 0
+  end
+  put nm_state 0 VT_STATE_LOCKED
+  cpufence
+end
+
+fn nm_seal_demo to bool
+  vmk = new uchar 32 0
+  omdk = new uchar 112 0
+  recs = new uchar 512 0
+  vault = new uchar 624 0
+  dev_sec = new uchar 32 0
+  for i ulong 32
+    put vmk i uchar add 17 i
+    put dev_sec i get nm_syn_sec i
+  end
+  for i ulong 16
+    put omdk add 8 i get nm_syn_dev i
+    put omdk add 32 i uchar add 33 i
+  end
+  vt_put_u64 omdk 24 1
+  for i ulong 12
+    put omdk add 48 i uchar add 65 i
+  end
+  if ne vt_omdk_seal vmk nm_syn_pw dev_sec omdk VT_RC_OK
+    ret false
+  end
+  nm_fill_rec0 recs
+  nm_fill_rec1 recs
+  meta = new ulong 3 0
+  put meta 0 1
+  put meta 1 2
+  put meta 2 0
+  for i ulong 16
+    put vault add 32 i uchar add 97 i
+  end
+  for i ulong 12
+    put vault add 80 i uchar add 113 i
+  end
+  if ne vt_vault_seal meta vmk recs vault VT_RC_OK
+    ret false
+  end
+  for i ulong 112
+    put nm_omdk i get omdk i
+  end
+  for i ulong 624
+    put nm_vault i get vault i
+  end
+  vt_wipe vmk 32
+  vt_wipe recs 512
+  vt_wipe dev_sec 32
+  ret true
+end
+
+fn nm_unlock_demo_vault to bool
+  omdk = new uchar 112 0
+  vault = new uchar 624 0
+  di = new uchar 56 0
+  vmk_u = new uchar 32 0
+  recs_u = new uchar 512 0
+  mout = new ulong 3 0
+  for i ulong 112
+    put omdk i get nm_omdk i
+  end
+  for i ulong 624
+    put vault i get nm_vault i
+  end
+  for i ulong 16
+    put di i get nm_syn_dev i
+  end
+  for i ulong 32
+    put di add 16 i get nm_syn_sec i
+  end
+  vt_put_u64 di 48 1
+  if ne vt_omdk_open omdk nm_syn_pw di vmk_u VT_RC_OK
+    ret false
+  end
+  if ne vt_vault_open vault vmk_u recs_u mout VT_RC_OK
+    vt_wipe vmk_u 32
+    ret false
+  end
+  for i ulong 512
+    put nm_recs i get recs_u i
+  end
+  vt_wipe vmk_u 32
+  vt_wipe recs_u 512
+  ret true
+end
+
+fn nm_init_auth_keys to bool
+  tsec = new uchar 64 0
+  tl = otp_base32_decode nm_syn_t1 tsec
+  if le tl 0
+    ret false
+  end
+  for i ulong ulong tl bound 64
+    put nm_totp_sec i get tsec i
+  end
+  put nm_totp_len 0 ulong tl
+  ppriv = new uchar 32 0
+  ppub = new uchar 65 0
+  eseed = new uchar 32 0
+  epub = new uchar 32 0
+  for i ulong 32
+    put ppriv i uchar add 5 mul i 3
+    put eseed i uchar add 9 mul i 5
+  end
+  if ne pk_p256_pubkey ppriv ppub 0
+    ret false
+  end
+  ues_pubkey eseed epub
+  for i ulong 32
+    put nm_p256_priv i get ppriv i
+    put nm_ed_seed i get eseed i
+    put nm_ed_pub i get epub i
+  end
+  for i ulong 65
+    put nm_p256_pub i get ppub i
+  end
+  put nm_state 0 VT_STATE_UNLOCKED
+  put nm_state 1 2
+  put nm_sc 0 0
+  put nm_sc 1 0
+  ret true
+end
+
+fn nm_init_vault unlock_now bool to bool
+  if not nm_seal_demo
+    ret false
+  end
+  if not unlock_now
+    nm_wipe_secrets
+    ret true
+  end
+  if not nm_unlock_demo_vault
+    ret false
+  end
+  ret nm_init_auth_keys
+end
+
+note ---- Native Messaging Operation Handlers ----
+
+fn nm_handle_status to bool
+  if eq get nm_state 0 VT_STATE_UNLOCKED
+    ret nm_send_frame nm_r_unlocked len nm_r_unlocked
+  end
+  ret nm_send_frame nm_r_locked len nm_r_locked
+end
+
+fn nm_handle_lock to bool
+  nm_wipe_secrets
+  ret nm_send_frame nm_r_locked len nm_r_locked
+end
+
+fn nm_find_user orig view uchar * user_out edit uchar 64 to ulong
+  recs = new uchar 512 0
+  for i ulong 512
+    put recs i get nm_recs i
+  end
+  olen = len orig
+  ulen = ulong 0
+  for i ulong 2
+    base = mul i VT_REC_SZ
+    if eq ulong get recs add base 17 olen
+      if vt_ct_eq part recs add base 20 olen orig olen
+        ulen = ulong get recs add base 18
+        for j ulong ulen bound 64
+          put user_out j get recs add add base 84 j
+        end
+      end
+    end
+  end
+  vt_wipe recs 512
+  ret ulen
+end
+
+fn nm_handle_autofill to bool
+  if ne get nm_state 0 VT_STATE_UNLOCKED
+    ret nm_send_frame nm_e_locked len nm_e_locked
+  end
+  orig = new uchar 512 0
+  kd = new ulong 1 0
+  ol = nm_json_get nm_k_origin orig kd
+  if or lt ol 0 ne get kd 0 1
+    ret nm_send_frame nm_e_orig len nm_e_orig
+  end
+  if not nm_valid_https_origin part orig 0 ulong ol
+    ret nm_send_frame nm_e_orig len nm_e_orig
+  end
+  st_rc = new ulong 2 0
+  put st_rc 0 get nm_state 0
+  put st_rc 1 get nm_state 1
+  recs = new uchar 512 0
+  for i ulong 512
+    put recs i get nm_recs i
+  end
+  sec = new uchar 96 0
+  sl = vt_manual_signin st_rc recs part orig 0 ulong ol sec
+  vt_wipe recs 512
+  if lt sl 0
+    ret nm_send_frame nm_e_nomatch len nm_e_nomatch
+  end
+  user = new uchar 64 0
+  ulen = nm_find_user part orig 0 ulong ol user
+  p = nm_app 0 nm_j_af1
+  p = nm_app p part orig 0 ulong ol
+  p = nm_app p nm_j_af2
+  p = nm_app p part user 0 ulen
+  p = nm_app p nm_j_af3
+  p = nm_app p part sec 0 ulong sl
+  p = nm_app p nm_j_end
+  vt_wipe sec 96
+  ret nm_send_out p
+end
+
+fn nm_compute_totp ts_u ulong to long
+  tsec = new uchar 64 0
+  tlen = get nm_totp_len 0
+  for i ulong tlen bound 64
+    put tsec i get nm_totp_sec i
+  end
+  cfg = new ulong 4 0
+  put cfg 0 OTP_ALG_SHA1
+  put cfg 1 ts_u
+  put cfg 2 30
+  put cfg 3 6
+  code = otp_totp cfg part tsec 0 tlen
+  vt_wipe tsec 64
+  ret code
+end
+
+fn nm_handle_totp to bool
+  if ne get nm_state 0 VT_STATE_UNLOCKED
+    ret nm_send_frame nm_e_locked len nm_e_locked
+  end
+  orig = new uchar 512 0
+  tsb = new uchar 512 0
+  kd = new ulong 1 0
+  ol = nm_json_get nm_k_origin orig kd
+  if or lt ol 0 ne get kd 0 1
+    ret nm_send_frame nm_e_orig len nm_e_orig
+  end
+  if not nm_valid_https_origin part orig 0 ulong ol
+    ret nm_send_frame nm_e_orig len nm_e_orig
+  end
+  if ne ulong ol len nm_syn_o1
+    ret nm_send_frame nm_e_nomatch len nm_e_nomatch
+  end
+  if not vt_ct_eq part orig 0 ulong ol nm_syn_o1 len nm_syn_o1
+    ret nm_send_frame nm_e_nomatch len nm_e_nomatch
+  end
+  ts_v = new ulong 1 0
+  tl = nm_json_get nm_k_ts tsb kd
+  if eq tl -2
+    put ts_v 0 div ulong realns 1000000000
+  else
+    if lt tl 0
+      ret nm_send_frame nm_e_ts len nm_e_ts
+    end
+    if not nm_parse_u64 part tsb 0 ulong tl ulong tl ts_v
+      ret nm_send_frame nm_e_ts len nm_e_ts
+    end
+  end
+  code = nm_compute_totp get ts_v 0
+  if lt code 0
+    ret nm_send_frame nm_e_ts len nm_e_ts
+  end
+  p = nm_app 0 nm_j_af1
+  p = nm_app p part orig 0 ulong ol
+  p = nm_app p nm_j_tp1
+  p = nm_app_digits6 p ulong code
+  p = nm_app p nm_j_tp2
+  ret nm_send_out p
+end
+
+fn nm_build_cdj_q dst edit uchar 512 to ulong
+  cl = get nm_q_lens 2
+  ol = get nm_q_lens 0
+  p = ulong 0
+  for i ulong len nm_cd_1
+    put dst p get nm_cd_1 i
+    p = add p 1
+  end
+  for i ulong cl bound 128
+    put dst p get nm_q_chal i
+    p = add p 1
+  end
+  for i ulong len nm_cd_2
+    put dst p get nm_cd_2 i
+    p = add p 1
+  end
+  for i ulong ol bound 64
+    put dst p get nm_q_orig i
+    p = add p 1
+  end
+  for i ulong len nm_j_end
+    put dst p get nm_j_end i
+    p = add p 1
+  end
+  ret p
+end
+
+fn nm_sign_slot slot ulong auth view uchar 37 cdh view uchar 32 sig edit uchar 64 pub edit uchar 65 to ulong
+  priv = new uchar 32 0
+  seed = new uchar 32 0
+  if eq slot 0
+    for i ulong 32
+      put priv i get nm_p256_priv i
+    end
+    for i ulong 65
+      put pub i get nm_p256_pub i
+    end
+    rc = pk_sign_es256 priv auth cdh sig
+    vt_wipe priv 32
+    if or ne rc PK_RC_OK ne pk_verify_assert_sig PK_ALG_ES256 pub auth cdh sig PK_RC_OK
+      ret 0
+    end
+    ret 65
+  end
+  for i ulong 32
+    put seed i get nm_ed_seed i
+    put pub i get nm_ed_pub i
+  end
+  rc = pk_sign_eddsa seed auth cdh sig
+  vt_wipe seed 32
+  if or ne rc PK_RC_OK ne pk_verify_assert_sig PK_ALG_EDDSA pub auth cdh sig PK_RC_OK
+    ret 0
+  end
+  ret 32
+end
+
+fn nm_app_q_orig pos ulong to ulong
+  ol = get nm_q_lens 0
+  for i ulong ol bound 512
+    put nm_out add pos i get nm_q_orig i
+  end
+  ret add pos ol
+end
+
+fn nm_app_q_rpid pos ulong to ulong
+  rl = get nm_q_lens 1
+  for i ulong rl bound 512
+    put nm_out add pos i get nm_q_rpid i
+  end
+  ret add pos rl
+end
+
+fn nm_app_v_auth pos ulong to ulong
+  p = pos
+  for i ulong 37
+    v = ulong get nm_v_auth i
+    put nm_out p get nm_hex_tab shr v 4
+    put nm_out add p 1 get nm_hex_tab and v 15
+    p = add p 2
+  end
+  ret p
+end
+
+fn nm_app_v_sig pos ulong to ulong
+  p = pos
+  for i ulong 64
+    v = ulong get nm_v_sig i
+    put nm_out p get nm_hex_tab shr v 4
+    put nm_out add p 1 get nm_hex_tab and v 15
+    p = add p 2
+  end
+  ret p
+end
+
+fn nm_app_v_pub pos ulong plen ulong to ulong
+  p = pos
+  for i ulong plen bound 65
+    v = ulong get nm_v_pub i
+    put nm_out p get nm_hex_tab shr v 4
+    put nm_out add p 1 get nm_hex_tab and v 15
+    p = add p 2
+  end
+  ret p
+end
+
+fn nm_app_cdj_b64 pos ulong to ulong
+  cdj = new uchar 512 0
+  cdlen = nm_build_cdj_q cdj
+  b64cd = new uchar 768 0
+  b64len = pk_b64url_encode part cdj 0 cdlen b64cd
+  ret nm_app pos part b64cd 0 b64len
+end
+
+fn nm_emit_pk_json slot ulong sc ulong plen ulong to bool
+  p = nm_app 0 nm_j_af1
+  p = nm_app_q_orig p
+  p = nm_app p nm_j_pk1
+  p = nm_app_q_rpid p
+  p = nm_app p nm_j_pk2
+  if eq slot 0
+    p = nm_app p nm_alg_es
+  else
+    p = nm_app p nm_alg_ed
+  end
+  p = nm_app p nm_j_pk3
+  p = nm_app_u64 p sc
+  p = nm_app p nm_j_pk4
+  p = nm_app_v_auth p
+  p = nm_app p nm_j_pk5
+  p = nm_app_cdj_b64 p
+  p = nm_app p nm_j_pk6
+  p = nm_app_v_sig p
+  p = nm_app p nm_j_pk7
+  p = nm_app_v_pub p plen
+  p = nm_app p nm_j_end
+  ret nm_send_out p
+end
+
+fn nm_sign_and_emit slot ulong to bool
+  cdj = new uchar 512 0
+  cdlen = nm_build_cdj_q cdj
+  cdh = new uchar 32 0
+  if ne sha2_digest 256 part cdj 0 cdlen cdh 32
+    ret nm_send_frame nm_e_sig len nm_e_sig
+  end
+  sc = add get nm_sc slot 1
+  put nm_sc slot sc
+  rpid = new uchar 512 0
+  rl = get nm_q_lens 1
+  for i ulong rl bound 512
+    put rpid i get nm_q_rpid i
+  end
+  auth = new uchar 37 0
+  pk_build_assert_authdata part rpid 0 rl or PK_FLAG_UP PK_FLAG_UV sc auth
+  sig = new uchar 64 0
+  pub = new uchar 65 0
+  plen = nm_sign_slot slot auth cdh sig pub
+  if eq plen 0
+    ret nm_send_frame nm_e_sig len nm_e_sig
+  end
+  for i ulong 37
+    put nm_v_auth i get auth i
+  end
+  for i ulong 64
+    put nm_v_sig i get sig i
+  end
+  for i ulong 65
+    put nm_v_pub i get pub i
+  end
+  ret nm_emit_pk_json slot sc plen
+end
+
+fn nm_pk_match_slot ol ulong rl ulong to ulong
+  orig = new uchar 512 0
+  rpid = new uchar 512 0
+  for i ulong ol bound 512
+    put orig i get nm_q_orig i
+  end
+  for i ulong rl bound 512
+    put rpid i get nm_q_rpid i
+  end
+  if eq ol len nm_syn_o1
+    if vt_ct_eq part orig 0 ol nm_syn_o1 len nm_syn_o1
+      if eq rl len nm_syn_rp1
+        if vt_ct_eq part rpid 0 rl nm_syn_rp1 len nm_syn_rp1
+          ret 0
+        end
+      end
+      ret 98
+    end
+  end
+  if eq ol len nm_syn_o2
+    if vt_ct_eq part orig 0 ol nm_syn_o2 len nm_syn_o2
+      if eq rl len nm_syn_rp2
+        if vt_ct_eq part rpid 0 rl nm_syn_rp2 len nm_syn_rp2
+          ret 1
+        end
+      end
+      ret 98
+    end
+  end
+  ret 99
+end
+
+fn nm_handle_passkey to bool
+  if ne get nm_state 0 VT_STATE_UNLOCKED
+    ret nm_send_frame nm_e_locked len nm_e_locked
+  end
+  tmp = new uchar 512 0
+  kd = new ulong 1 0
+  ol = nm_json_get nm_k_origin tmp kd
+  if or lt ol 0 ne get kd 0 1
+    ret nm_send_frame nm_e_orig len nm_e_orig
+  end
+  if not nm_valid_https_origin part tmp 0 ulong ol
+    ret nm_send_frame nm_e_orig len nm_e_orig
+  end
+  for i ulong ulong ol bound 512
+    put nm_q_orig i get tmp i
+  end
+  put nm_q_lens 0 ulong ol
+  rl = nm_json_get nm_k_rpid tmp kd
+  if or lt rl 0 ne get kd 0 1
+    ret nm_send_frame nm_e_rpid len nm_e_rpid
+  end
+  for i ulong ulong rl bound 512
+    put nm_q_rpid i get tmp i
+  end
+  put nm_q_lens 1 ulong rl
+  cl = nm_json_get nm_k_chal tmp kd
+  if or lt cl 0 ne get kd 0 1
+    ret nm_send_frame nm_e_chal len nm_e_chal
+  end
+  if not nm_valid_b64url part tmp 0 ulong cl
+    ret nm_send_frame nm_e_chal len nm_e_chal
+  end
+  for i ulong ulong cl bound 512
+    put nm_q_chal i get tmp i
+  end
+  put nm_q_lens 2 ulong cl
+  slot = nm_pk_match_slot ulong ol ulong rl
+  if eq slot 98
+    ret nm_send_frame nm_e_rpid len nm_e_rpid
+  end
+  if eq slot 99
+    ret nm_send_frame nm_e_nomatch len nm_e_nomatch
+  end
+  ret nm_sign_and_emit slot
+end
+
+fn nm_dispatch to bool
+  op = new uchar 512 0
+  kd = new ulong 1 0
+  ol = nm_json_get nm_k_op op kd
+  if eq ol -1
+    ret nm_send_frame nm_e_json len nm_e_json
+  end
+  if or lt ol 0 ne get kd 0 1
+    ret nm_send_frame nm_e_op len nm_e_op
+  end
+  if eq ulong ol len nm_op_status
+    if vt_ct_eq part op 0 ulong ol nm_op_status len nm_op_status
+      ret nm_handle_status
+    end
+  end
+  if eq ulong ol len nm_op_lock
+    if vt_ct_eq part op 0 ulong ol nm_op_lock len nm_op_lock
+      ret nm_handle_lock
+    end
+  end
+  if eq ulong ol len nm_op_autofill
+    if vt_ct_eq part op 0 ulong ol nm_op_autofill len nm_op_autofill
+      ret nm_handle_autofill
+    end
+  end
+  if eq ulong ol len nm_op_totp
+    if vt_ct_eq part op 0 ulong ol nm_op_totp len nm_op_totp
+      ret nm_handle_totp
+    end
+  end
+  if eq ulong ol len nm_op_pk
+    if vt_ct_eq part op 0 ulong ol nm_op_pk len nm_op_pk
+      ret nm_handle_passkey
+    end
+  end
+  ret nm_send_frame nm_e_op len nm_e_op
+end
+
+note ---- Standalone Assertion Verifier CLI Mode (positive & tampered-challenge negative controls) ----
+
+fn nm_hex_val c uchar to long
+  if and ge c 48 le c 57
+    ret long sub c 48
+  end
+  if and ge c 97 le c 102
+    ret add 10 long sub c 97
+  end
+  if and ge c 65 le c 70
+    ret add 10 long sub c 65
+  end
+  ret -1
+end
+
+fn nm_hex_dec src view uchar * dst edit uchar * nbytes ulong to bool
+  if ne len src mul nbytes 2
+    ret false
+  end
+  for i ulong nbytes bound 128
+    hi = nm_hex_val get src mul i 2
+    lo = nm_hex_val get src add mul i 2 1
+    if or lt hi 0 lt lo 0
+      ret false
+    end
+    put dst i uchar or shl ulong hi 4 ulong lo
+  end
+  ret true
+end
+
+fn nm_vrf_load_text to ulong
+  tmp = new uchar 512 0
+  ol = argread 3 tmp 0 512
+  if le ol 0
+    ret 2
+  end
+  for i ulong ulong ol bound 512
+    put nm_q_orig i get tmp i
+  end
+  put nm_q_lens 0 ulong ol
+  rl = argread 4 tmp 0 512
+  if le rl 0
+    ret 2
+  end
+  for i ulong ulong rl bound 512
+    put nm_q_rpid i get tmp i
+  end
+  put nm_q_lens 1 ulong rl
+  cl = argread 5 tmp 0 512
+  if le cl 0
+    ret 2
+  end
+  for i ulong ulong cl bound 512
+    put nm_q_chal i get tmp i
+  end
+  put nm_q_lens 2 ulong cl
+  ret 0
+end
+
+fn nm_vrf_load_alg to ulong
+  hx = new uchar 16 0
+  al = argread 2 hx 0 16
+  if le al 0
+    ret 2
+  end
+  alg = ulong 0
+  if eq ulong al len nm_alg_es
+    if vt_ct_eq part hx 0 ulong al nm_alg_es len nm_alg_es
+      alg = PK_ALG_ES256
+    end
+  end
+  if eq ulong al len nm_alg_ed
+    if vt_ct_eq part hx 0 ulong al nm_alg_ed len nm_alg_ed
+      alg = PK_ALG_EDDSA
+    end
+  end
+  if eq alg 0
+    ret 6
+  end
+  put nm_v_meta 0 alg
+  ret 0
+end
+
+fn nm_vrf_load_bins to ulong
+  rc = nm_vrf_load_alg
+  if ne rc 0
+    ret rc
+  end
+  hx = new uchar 160 0
+  auth = new uchar 37 0
+  sig = new uchar 64 0
+  pub = new uchar 65 0
+  n = argread 6 hx 0 160
+  if le n 0
+    ret 3
+  end
+  if not nm_hex_dec part hx 0 ulong n auth 37
+    ret 3
+  end
+  n = argread 7 hx 0 160
+  if le n 0
+    ret 4
+  end
+  if not nm_hex_dec part hx 0 ulong n sig 64
+    ret 4
+  end
+  n = argread 8 hx 0 160
+  if le n 0
+    ret 5
+  end
+  if eq get nm_v_meta 0 PK_ALG_ES256
+    if not nm_hex_dec part hx 0 ulong n pub 65
+      ret 5
+    end
+  else
+    if not nm_hex_dec part hx 0 ulong n part pub 0 32 32
+      ret 5
+    end
+  end
+  for i ulong 37
+    put nm_v_auth i get auth i
+  end
+  for i ulong 64
+    put nm_v_sig i get sig i
+  end
+  for i ulong 65
+    put nm_v_pub i get pub i
+  end
+  ret 0
+end
+
+fn nm_vrf_check_auth prev_sc ulong to ulong
+  auth = new uchar 37 0
+  rpid = new uchar 512 0
+  for i ulong 37
+    put auth i get nm_v_auth i
+  end
+  rl = get nm_q_lens 1
+  for i ulong rl bound 512
+    put rpid i get nm_q_rpid i
+  end
+  sc_out = new ulong 1 0
+  arc = pk_check_auth_base auth part rpid 0 rl or PK_FLAG_UP PK_FLAG_UV sc_out
+  if ne arc PK_RC_OK
+    ret add 20 arc
+  end
+  if le get sc_out 0 prev_sc
+    ret add 20 PK_RC_SIGN_COUNT_REPLAY
+  end
+  ret 0
+end
+
+fn nm_vrf_check_sig to ulong
+  auth = new uchar 37 0
+  sig = new uchar 64 0
+  pub = new uchar 65 0
+  for i ulong 37
+    put auth i get nm_v_auth i
+  end
+  for i ulong 64
+    put sig i get nm_v_sig i
+  end
+  for i ulong 65
+    put pub i get nm_v_pub i
+  end
+  cdj = new uchar 512 0
+  cdlen = nm_build_cdj_q cdj
+  cdh = new uchar 32 0
+  if ne sha2_digest 256 part cdj 0 cdlen cdh 32
+    ret 7
+  end
+  vrc = pk_verify_assert_sig get nm_v_meta 0 pub auth cdh sig
+  if ne vrc PK_RC_OK
+    ret add 20 vrc
+  end
+  ret 0
+end
+
+fn nm_cli_verify_assert to int
+  if lt argcnt 10
+    ret 2
+  end
+  rc1 = nm_vrf_load_text
+  if ne rc1 0
+    ret int rc1
+  end
+  rc2 = nm_vrf_load_bins
+  if ne rc2 0
+    ret int rc2
+  end
+  pcb = new uchar 32 0
+  pcl = argread 9 pcb 0 32
+  prev_sc = new ulong 1 0
+  if le pcl 0
+    ret 2
+  end
+  if not nm_parse_u64 part pcb 0 ulong pcl ulong pcl prev_sc
+    ret 2
+  end
+  rc3 = nm_vrf_check_auth get prev_sc 0
+  if ne rc3 0
+    ret int rc3
+  end
+  ret int nm_vrf_check_sig
+end
+
+fn nm_serve_loop to int
+  while true bound 256
+    rr = nm_read_frame
+    if eq rr 0
+      nm_wipe_secrets
+      ret 0
+    end
+    if eq rr -2
+      ok = nm_send_frame nm_e_frame len nm_e_frame
+      nm_wipe_secrets
+      ret 40
+    end
+    if lt rr 0
+      nm_wipe_secrets
+      ret 41
+    end
+    if not nm_dispatch
+      nm_wipe_secrets
+      ret 42
+    end
+  end
+  nm_wipe_secrets
+  ret 0
+end
+
+fn main to int
+  a1 = new uchar 32 0
+  unlock_now = false
+  if ge argcnt 2
+    n1 = argread 1 a1 0 32
+    if gt n1 0
+      if eq n1 long len nm_arg_vrf
+        if vt_ct_eq part a1 0 ulong n1 nm_arg_vrf len nm_arg_vrf
+          ret nm_cli_verify_assert
+        end
+      end
+      if eq n1 long len nm_arg_unl
+        if vt_ct_eq part a1 0 ulong n1 nm_arg_unl len nm_arg_unl
+          unlock_now = true
+        end
+      end
+    end
+  end
+  if not nm_init_vault unlock_now
+    ret 10
+  end
+  ret nm_serve_loop
+end

@@ -1,0 +1,12 @@
+{
+  "name": "com.omega.mandate.host",
+  "description": "Omega Mandate Pure-OM-2 Native Messaging Autofill & Passkey Host",
+  "path": "__MANDATE_NM_HOST_PATH__",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://__CHROME_EXTENSION_ID__/"
+  ],
+  "allowed_extensions": [
+    "mandate-autofill@omega.local"
+  ]
+}
