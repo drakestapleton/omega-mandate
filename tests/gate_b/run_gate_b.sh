@@ -6,7 +6,6 @@ set -euo pipefail
 
 OUT="${1:-build/linux-recheck}"
 DUAL_HOST="${GATE_B_DUAL_HOST:-1}"
-SPARK_IP="${GATE_B_SPARK_IP:-192.168.1.108}"
 MAC_HOST="${GATE_B_MAC_HOST:-mac}"
 
 BIN="$(cd "$OUT" && pwd)"

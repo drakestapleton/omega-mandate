@@ -2,7 +2,7 @@
 
 This document specifies the Pure Seeded Omega (OM-2) release provenance format (`OMREL01`), signed withdrawal format (`OMWDR01`), clean-directory restore verification, emergency withdrawal drill, and clean-room `Apache-2.0 WITH LLVM-exception` license inventory for Omega Mandate.
 
-> **Private pilot notice:** Omega Mandate remains a strictly private repository until M. Drake Stapleton explicitly chooses to publish it. While the codebase is now 100% clean-room aligned under `Apache-2.0 WITH LLVM-exception` with zero `AGPL-3.0` files remaining, do NOT push or mirror this repository publicly without explicit owner authorization.
+> **Public pilot release notice:** M. Drake Stapleton explicitly authorized public release of Omega Mandate on 2026-12-13 under `Apache-2.0 WITH LLVM-exception` + `NOTICE` (Interplane + public GitHub mirror). All included fixtures and drills use synthetic test seeds only (`tests/gate_a/run_gate_a.sh`); an offline owner Mac root signing key is still required before any non-pilot production deployment.
 
 ## 1. Signed Release Manifest (`OMREL01`) and Withdrawal (`OMWDR01`)
 
@@ -17,7 +17,7 @@ Each release manifest binds all provenance inputs in canonical ASCII key-value l
 | `MAGIC=OMREL01` | Fixed format version marker. |
 | `RELEASE_ID=<id>` | Unique private pilot or release identifier. |
 | `GIT_COMMIT=<40-hex>` | Exact git commit SHA of the source tree. |
-| `COMPILER_PIN_LINUX=<64-hex>` | Pinned Linux AArch64 `omc` SHA-256 (`34d611ca0415eab1728d3234911d90e74af17ba9ab0c581d559f48274d7ca6d3`). |
+| `COMPILER_PIN_LINUX=<64-hex>` | Pinned Linux AArch64 `omc` SHA-256 (`6ac2b1e7bd9b37f8800a0199960f9cb8170707d9fc58f51f3f00125a2d070173`). |
 | `COMPILER_PIN_MAC=<64-hex>` | Pinned macOS ARM64 `omc` SHA-256 (`31e72871859828e19493d7395b9c70ff52e6f318bf1a8739863536d1897e2a72`). |
 | `PROOF_INVENTORY_SHA256=<64-hex>` | SHA-256 digest over the pinned Lean 4 proof inventory (`proofs/Ledger.lean`, `proofs/Reject.lean`, `proofs/Distributed.lean`, `proofs/Recovery.lean`). |
 | `LICENSE_MANIFEST_SHA256=<64-hex>` | SHA-256 digest over root `LICENSE`, `NOTICE`, `NOTICE.md`, and vendor license files (`vendor/halo/LICENSE`, `vendor/halo/NOTICE`). |
@@ -75,16 +75,16 @@ The former `baseline/` directory (which contained `AGPL-3.0-only` authority code
 
 | Path / Tree | Provenance & Pinned Source | License Terms | Boundary & Distribution Constraint |
 | --- | --- | --- | --- |
-| Root `LICENSE`, `NOTICE`, `NOTICE.md`, `src/`, `mac/`, `agent/`, `tests/`, `proofs/`, `docs/` | First-party Pure-OM-2 & Lean 4 work by M. Drake Stapleton | **Apache-2.0 WITH LLVM-exception** (`LICENSE` SHA-256 `c4cdd93ac70fe25b664c71dff5380032ad3d6b0b4474c43ad4d0edf7c7881fb2` + `NOTICE` reserving 9 marks) | **Zero AGPL-3.0 dependencies.** Repository remains private until Drake chooses to publish. |
+| Root `LICENSE`, `NOTICE`, `NOTICE.md`, `src/`, `mac/`, `agent/`, `tests/`, `proofs/`, `docs/` | First-party Pure-OM-2 & Lean 4 work by M. Drake Stapleton | **Apache-2.0 WITH LLVM-exception** (`LICENSE` SHA-256 `c4cdd93ac70fe25b664c71dff5380032ad3d6b0b4474c43ad4d0edf7c7881fb2` + `NOTICE` reserving 9 marks) | **Zero AGPL-3.0 dependencies.** Publicly released 2026-12-13 per explicit owner authorization (synthetic pilot fixtures only; offline owner Mac root key required for non-pilot production signing). |
 | `vendor/halo/*.om` (`sha256`, `sha512`, `ed25519`, `ed_sign`, `chacha`, `halo_enroll_policy`, `halo_science_shard`) | Pinned `vendor/halo/REVISION` (`tests/frozen/vendor-halo.sha256`) | **Apache-2.0 WITH LLVM-exception** (`vendor/halo/LICENSE`, `vendor/halo/NOTICE`) | Permissive; retain `LICENSE` and `NOTICE`. `ed_sign.om` is linked only into offline test/provenance tools. |
-| `vendor/omega/chacha.om`, `vendor/omega/json.om`, `vendor/omega/driver.om`, `mac/ng.units`, `PIN` | `omega-mv` at `6c562dd1` (`tests/frozen/omega-libraries.sha256`) | **Apache-2.0 WITH LLVM-exception** | Permissive; retain compiler manifest pins and SHA-256 verification. |
+| `vendor/omega/chacha.om`, `vendor/omega/json.om`, `vendor/omega/driver.om`, `mac/ng.units`, `PIN` | `vendor/omega/*` & `mac/ng.units` from `omega-mv` `6c562dd1` (`tests/frozen/omega-libraries.sha256`); `PIN` synced to `67a26bb1b` (Linux `omc` `6ac2b1e7...`, Mac `31e72871...`) | **Apache-2.0 WITH LLVM-exception** | Permissive; retain compiler manifest pins and SHA-256 verification. |
 | `vendor/omega/vectors/*` | RFC 8439 & Project Wycheproof test vectors | `vendor/omega/vectors/RFC8439.NOTICE`, `vendor/omega/vectors/WYCHEPROOF.LICENSE` (Apache-2.0) | Test vectors only; retain RFC and Wycheproof notices. |
 
-### Remaining Owner Actions Before Any Public Release
+### Owner Publication Status and Non-Pilot Deployment Requirements
 
-1. Cut release signing keys strictly on Drake's offline owner hardware key (Mac root key); never reuse the synthetic drill seeds from `tests/gate_a/run_gate_a.sh`.
-2. Archive the signed `OMREL01` manifest, `SHA256SUMS.txt`, and offline-verifiable restore bundle before authorizing any non-pilot deployment.
-3. Explicitly authorize public publication when ready (no automated publish is permitted).
+1. **Public pilot release authorized (2026-12-13):** M. Drake Stapleton explicitly authorized public publication of this pilot repository under `Apache-2.0 WITH LLVM-exception` + `NOTICE`. All test seeds in `tests/gate_a/run_gate_a.sh` remain synthetic test-only values.
+2. **Non-pilot production signing:** Cut production release signing keys strictly on Drake's offline owner hardware key (Mac root key); never reuse the synthetic drill seeds from `tests/gate_a/run_gate_a.sh`.
+3. **Non-pilot release archival:** Archive the owner-signed `OMREL01` manifest, `SHA256SUMS.txt`, and offline-verifiable restore bundle before authorizing any non-pilot production deployment.
 
 ## 5. Reproduction Commands
 

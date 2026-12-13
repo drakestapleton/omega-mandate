@@ -1,6 +1,6 @@
 # Omega Mandate
 
-**Private Mac pilot for fictional exercises only. Keep 1Password and your existing recovery path.** The program takes no live export, uses no personal login, joins no network and spends no money. Its example cryptographic material is deliberately public.
+**Public pilot release (explicitly authorized by M. Drake Stapleton on 2026-12-13 under `Apache-2.0 WITH LLVM-exception` + `NOTICE`; Interplane + public GitHub mirror) for fictional/synthetic exercises only. Keep 1Password and your existing recovery path.** The program takes no live 1Password export, uses no personal login, joins no network in the core pilot, spends no real money, and ships no owner signing key. Its example cryptographic material is deliberately public synthetic test material.
 
 Mandate asks what a particular droid may do for a particular person. Scout can renew a domain once. The owner keeps control of the account. A service can check a job without receiving the owner's vault. A lost reply keeps part of the budget on hold until the original result is known.
 
@@ -22,7 +22,7 @@ Open **Omega Mandate Pilot.app** on the Apple Silicon development Mac. In **Perm
 - [Evidence index and limitations](evidence/README.md) and [critical review](evidence/Review.md)
 - [Test service and Halo](docs/verification-profile.md), [exchange rehearsal](docs/exchange.md) and [proof scope](proofs/Scope.md)
 - [Approved design](docs/approved-design.md), [original plan](docs/approved-plan.tsv) and [initial release tests](docs/acceptance.md)
-- [License](LICENSE), [trademark notice](NOTICE), and [private use and licensing](NOTICE.md)
+- [License](LICENSE), [trademark notice](NOTICE), and [pilot scope and licensing](NOTICE.md)
 
 ## Reproduce on the development Mac
 
@@ -34,13 +34,13 @@ make -j2 OUT=build/recheck verify
 
 Use a fresh output directory. `verify` assembles the actual Omega units, exercises the agent channels, test consoles and native UI, verifies the proof and its negative cases, and checks the private app bundle. `make OUT=build/preview pilot` only builds the app. `make check` runs the portable fixture subset. The separate pinned Linux runs, Lean MCP and Wolfram records are preserved in [evidence](evidence/README.md). Make does not call these services.
 
-The app is signed locally with an ad hoc signature. It has no distribution identity or notarization. No personal data, real 1Password export, real signing key, or real money belongs in this project. Keep the repository strictly private (`0700`, backed up only to private storage).
+The app is signed locally with an ad hoc signature. It has no distribution identity or notarization. No personal data, real 1Password export, real owner signing key, or real money belongs in this public repository; all included fixtures and seeds are synthetic test exercises only.
 
 ## Unified Spark + Mac Verification Status (Milestones 0-7)
 
 All Pure Seeded Omega (OM-2) modules across Gates A through G and the daily-driver bridges compile with the pinned `omega-mv` `67a26bb1b` compiler on Spark Linux (`6ac2b1e7...`) and Mac arm64 (`31e72871...`, `target a64macos`, `codesign --verify --strict`, using `mac/ng.units` from `NG_REV` `6c562dd1` during the Linux/Mac PIN split), pass `omega-inspector scan --strict --json`, and link against `omega-halo` (`91f775e`, `OM_WAIST_V1.1`, `104/104` Lean 4, `24/24` `OMEV01`) in closed-realm LAN mode only:
 
-- **20/24 work items `EXERCISED`** (`M01-M12`, `M14-M15`, `M17-M19`, `M21-M22`, `M24`), including dual-host Spark <-> Mac weight-bound `OMDI01-V2` (`weights_sha256`, 1 TiB streaming Merkle) identity, external witness (`OMWT01`), atomic budget (`OMMB01` / `OMMB01-HOLD-V1`, 160 B), live provider (`OMMC01` / `OMMC01-CHAL-V1`, 144 B), `OMVT01` Argon2id/HKDF/ChaCha20 vault + real kernel `mlock`/`MADV_DONTDUMP`, 2-of-3 Shamir recovery, Halo closed-realm `OMEN01`/`OMTN01`/`OMHC01` (`OMHC01-RCPT-V1`) + `reconcile3`, M14 parity, M15 zero-disk CXF/1PUX migration, M17 conformance, M18 unlinkable membership proofs, M19 USD sandbox + live RFC 8446 TLS 1.3 HTTPS payee & HMAC-SHA256 webhooks, M21 household roles/recurrence, M22 8/8 operational drills, M03 22/22 sealed unseen suite, and M24 `OMREL01`/`OMWDR01` provenance + restore + withdrawal drills (100% clean-room `Apache-2.0 WITH LLVM-exception`, `0` AGPL files remaining; repository stays private until Drake chooses to publish).
+- **20/24 work items `EXERCISED`** (`M01-M12`, `M14-M15`, `M17-M19`, `M21-M22`, `M24`), including dual-host Spark <-> Mac weight-bound `OMDI01-V2` (`weights_sha256`, 1 TiB streaming Merkle) identity, external witness (`OMWT01`), atomic budget (`OMMB01` / `OMMB01-HOLD-V1`, 160 B), live provider (`OMMC01` / `OMMC01-CHAL-V1`, 144 B), `OMVT01` Argon2id/HKDF/ChaCha20 vault + real kernel `mlock`/`MADV_DONTDUMP`, 2-of-3 Shamir recovery, Halo closed-realm `OMEN01`/`OMTN01`/`OMHC01` (`OMHC01-RCPT-V1`) + `reconcile3`, M14 parity, M15 zero-disk CXF/1PUX migration, M17 conformance, M18 unlinkable membership proofs, M19 USD sandbox + live RFC 8446 TLS 1.3 HTTPS payee & HMAC-SHA256 webhooks, M21 household roles/recurrence, M22 8/8 operational drills, M03 22/22 sealed unseen suite, and M24 `OMREL01`/`OMWDR01` provenance + restore + withdrawal drills (100% clean-room `Apache-2.0 WITH LLVM-exception`, `0` AGPL files remaining; public release explicitly authorized by M. Drake Stapleton on 2026-12-13 for Interplane and public GitHub mirror).
 - **Daily-driver & TLS 1.3 bridges (`docs/Daily-driver-bridges.md`):** Native macOS Keychain + `LAContext` Touch ID custody (`src/mac_custody/`), Browser Native-Messaging autofill/TOTP/passkey host (`src/browser_bridge/` + zero-tracker `extensions/mandate-autofill/`), and live RFC 8446 TLS 1.3 HTTPS payee + HMAC-SHA256 webhooks (`src/tls_payee/`).
 - **4/24 honestly human/external-gated** (100% of automated technical prerequisites verified): `M13` (`CLOSED_REALM_EXERCISED / BLOCKED_ON_OWNER_DECISION`), `M16` (`SYNTHETIC_CANARY_EXERCISED / BLOCKED_ON_OWNER_CONSENT`), `M20` (`SANDBOX_SUSPENSION_EXERCISED / BLOCKED_ON_EXTERNAL_PROVIDER_AND_OWNER_CONSENT`), and `M23` (`AUTOMATED_A11Y_EXERCISED / READY_FOR_HUMAN_TRIAL`, with `setNextKeyView:` tab-order + `setAccessibilityRole:`/`setAccessibilityHelp:` VoiceOver polish).
 - **Lean 4 formal gate (`make check-all-proofs`):** All 12 files (`Ledger`, `Agent`, `Distributed`, `Recovery`, `HaloMandate`, `Household` + 6 `*Reject` suites) verify **121/121** theorems and **31/31** refuted broken models:

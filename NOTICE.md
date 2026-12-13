@@ -1,6 +1,6 @@
-# Origin, Private Pilot Status, and Licensing
+# Origin, Pilot Scope, and Licensing
 
-This repository remains a **private evaluation project** for M. Drake Stapleton until Drake explicitly chooses to publish it. Do NOT mirror, publish, or push this repository to any public forge or remote without explicit owner authorization.
+This repository is **publicly released** per M. Drake Stapleton's explicit 2026-12-13 publication authorization under `Apache-2.0 WITH LLVM-exception` (`LICENSE`) + `NOTICE` (reserving M. Drake Stapleton's nine trademarks) for Interplane and public GitHub mirroring. It contains zero private secrets and uses synthetic public conformance fixtures only.
 
 ## License Alignment (`Apache-2.0 WITH LLVM-exception`)
 
