@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note tests/gate_e/gate_e_features.om: Portable Pure-OM-2 Gate E M14 CLI (Spark Linux + Mac a64macos):
 note   - self-test: pwgen (unbiased CSPRNG pw/passphrase + entropy floor), exact-origin autofill,

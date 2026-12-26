@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Clean-room macOS AppKit & Foundation runtime symbol/class/selector names
 note for Omega Mandate Pilot (strictly local desktop UI, zero web/network APIs).
 

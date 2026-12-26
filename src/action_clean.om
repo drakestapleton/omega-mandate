@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Clean-room Pure-OM-2 bounded action-lifecycle state machine for Omega Mandate.
 note
 note Record layout (32 x ulong):

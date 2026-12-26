@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note tests/crypto/test_pbkdf2.om: RFC 6070/8018 PBKDF2-HMAC-SHA256 & SHA512 KATs + negative controls + OpenSSL live cross-check.
 

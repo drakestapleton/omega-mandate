@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note src/gate_d/omen_mac_tcp.om
 note Pure-OM-2 macOS ARM64 Native Binary OMEN01 TCP Transceiver (target macos via pinned ng).
 note Uses direct Darwin libSystem dlsym calls (socket/connect/read/write/close) - zero C, zero nc, zero Python.

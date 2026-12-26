@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note src/gate_d/reconcile3.om
 note Omega Mandate M13: Independent 3-Way Owner/Broker/Issuer Ledger Reconciler (Pure Seeded OM-2).
 note Portable across Spark (a64linux) and Mac (a64macos) pinned omc compilers.

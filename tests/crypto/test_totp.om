@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note tests/crypto/test_totp.om: SHA-1 KATs + ALL 10 RFC 4226 App D HOTP + ALL 18 RFC 6238 App B TOTP
 note (SHA1/SHA256/SHA512) + Base32 + otpauth://totp|hotp URI parser + 8 negative controls.

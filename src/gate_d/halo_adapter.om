@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note src/gate_d/halo_adapter.om
 note Omega Mandate M12: Isolated Live OMEN01 Mandate Adapter (Pure Seeded OM-2).
 note Portable across Spark (a64linux) and Mac (a64macos) pinned omc compilers.

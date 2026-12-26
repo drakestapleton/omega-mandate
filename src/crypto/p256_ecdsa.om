@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note p256.om: ECDSA over NIST P-256 with SHA-256, signing with the RFC 6979 deterministic nonce and
 note verification, written to match the spark-rsi judge signer byte for byte (RustCrypto p256 0.14.0,
 note ecdsa 0.17.0, rfc6979 0.6.0): the signature is over SHA-256(message), r||s 64 bytes big endian,

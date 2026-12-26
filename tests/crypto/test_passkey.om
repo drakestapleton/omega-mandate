@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note tests/crypto/test_passkey.om: Full WebAuthn/FIDO2 Passkey suite (ES256 P-256 + EdDSA Ed25519):
 note   - CTAP2 canonical CBOR COSE_Key encode/decode + non-canonical & off-curve rejection

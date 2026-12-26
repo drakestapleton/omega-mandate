@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note src/gate_d/omen_linux_tcp.om
 note Pure-OM-2 Linux AArch64 Native Binary OMEN01 TCP Transceiver (pinned omc-linux).
 note Identical stdin/stdout contract to omen_mac_tcp.om (zero C, zero nc, zero Python).

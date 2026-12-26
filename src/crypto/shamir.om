@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note
 note src/crypto/shamir.om: Pure Seeded OM-2 constant-time GF(2^8) Shamir k-of-n threshold secret

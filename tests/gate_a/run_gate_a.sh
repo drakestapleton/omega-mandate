@@ -108,7 +108,7 @@ run_m24_suite() {
 
   local GIT_SHA PROOF_SHA LIC_SHA H1 H2 H3 H4 H5
   GIT_SHA="$(git rev-parse HEAD)"
-  test "$(sha256sum LICENSE | cut -d' ' -f1)" = "c4cdd93ac70fe25b664c71dff5380032ad3d6b0b4474c43ad4d0edf7c7881fb2"
+  test "$(sha256sum LICENSE | cut -d' ' -f1)" = "610fb442aefb71c9272d5b4b2cf484107e033c31d0c9fb7607cb2ec59e97f6cb"
   test ! -e baseline
   PROOF_SHA="$(sha256sum proofs/Ledger.lean proofs/Reject.lean proofs/Distributed.lean proofs/Recovery.lean | sha256sum | cut -d' ' -f1)"
   LIC_SHA="$(sha256sum LICENSE NOTICE NOTICE.md vendor/halo/LICENSE vendor/halo/NOTICE | sha256sum | cut -d' ' -f1)"

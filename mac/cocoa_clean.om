@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Clean-room Objective-C runtime bridge & AppKit styling helpers for Omega Mandate Pilot.
 
 fn p64 off ulong val ulong to void

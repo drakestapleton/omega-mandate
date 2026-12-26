@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Clean-room AppKit window, theme, VoiceOver accessibility, and keyboard tab-order
 note engine for Omega Mandate Pilot (strictly local desktop UI, zero network calls).
 

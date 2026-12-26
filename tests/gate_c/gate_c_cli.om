@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note tests/gate_c/gate_c_cli.om: Portable Pure-OM-2 Gate C CLI (compiles identically on Linux a64
 note and macOS a64macos) exercising M10 (OMVT01 + OMDK01 + exact-origin sign-in, droids OFF)

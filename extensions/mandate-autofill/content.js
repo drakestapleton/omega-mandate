@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// SPDX-License-Identifier: MIT
 // Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 // Zero-tracker explicit-action exact-origin content script (top frame HTTPS only).
 

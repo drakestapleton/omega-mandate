@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Clean-room 1024x1024 top-origin 32-bit BGRA Targa icon generator for Omega Mandate Pilot.
 
 fn i_abs a ulong b ulong to ulong

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-License-Identifier: MIT
 # Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 #
 # Gate E Live Dual-Host Drill (M14 Owner Feature Parity + M15 2-Provider Synthetic CXF/1PUX

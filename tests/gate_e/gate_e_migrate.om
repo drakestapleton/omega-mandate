@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note tests/gate_e/gate_e_migrate.om: Portable Pure-OM-2 Gate E M15/M16 In-Memory Migration &
 note Synthetic Canary Rollback CLI (compiles identically on Spark Linux + Mac a64macos).

@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note
 note tests/gate_b/weight_prov_cli.om: Portable Pure-OM-2 Weight Provenance CLI (Linux + macOS a64macos).

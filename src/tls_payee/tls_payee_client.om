@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note
 note src/tls_payee/tls_payee_client.om: Pure Seeded OM-2 Outbound TLS 1.3 HTTPS Payee Client

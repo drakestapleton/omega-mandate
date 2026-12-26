@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Clean-room assertion and stdout formatting primitives for Omega Mandate.
 
 fn md_print msg view uchar * to void

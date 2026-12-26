@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note Adapted from src/crypto/argon2id.om and omega-mv/protocol/omnet/om/{blake2b,argon2} (Apache-2.0).
 note

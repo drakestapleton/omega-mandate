@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note Copyright 2026 M. Drake Stapleton (Omega Mandate — Private Evaluation)
 note tests/crypto/test_shamir.om: GF(256) algebra + 2-of-3 / 3-of-5 reconstruction + all fail-closed negative controls.
 
