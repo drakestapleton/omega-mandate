@@ -2,7 +2,7 @@
 
 This document specifies the Pure Seeded Omega (OM-2) release provenance format (`OMREL01`), signed withdrawal format (`OMWDR01`), clean-directory restore verification, emergency withdrawal drill, and clean-room `Apache-2.0 WITH LLVM-exception` license inventory for Omega Mandate.
 
-> **Public pilot release notice:** M. Drake Stapleton explicitly authorized public release of Omega Mandate on 2026-12-13 under `Apache-2.0 WITH LLVM-exception` + `NOTICE` (Interplane + public GitHub mirror). All included fixtures and drills use synthetic test seeds only (`tests/gate_a/run_gate_a.sh`); an offline owner Mac root signing key is still required before any non-pilot production deployment.
+> **Public pilot release notice:** M. Drake Stapleton explicitly authorized public release of Omega Mandate on 2026-12-13 under `Apache-2.0 WITH LLVM-exception` + `NOTICE` (public GitHub release). All included fixtures and drills use synthetic test seeds only (`tests/gate_a/run_gate_a.sh`); an offline owner Mac root signing key is still required before any non-pilot production deployment.
 
 ## 1. Signed Release Manifest (`OMREL01`) and Withdrawal (`OMWDR01`)
 

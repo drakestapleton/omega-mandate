@@ -16,9 +16,9 @@ The most useful point of integration is the service's last opportunity to refuse
 
 ## What changed in Halo
 
-The Interplane and Spark main branches and local checkout agreed on `b2999fb3e932e1df786cc8423f344fa436bcf1b3`. The original review covered `d187a5b`. That one change touched 36 files. It added self-service OMEN01 admission, a signed directory, work verification and synchronization. The repository's `docs/evidence/live_m2_6seed_enroll_receipt.txt` records a Base enrollment, Express promotion and quarantine checks across six exits. These are the project's observations from a specific run. This review did not repeat a public enrollment.
+The Forge and Spark main branches and local checkout agreed on `b2999fb3e932e1df786cc8423f344fa436bcf1b3`. The original review covered `d187a5b`. That one change touched 36 files. It added self-service OMEN01 admission, a signed directory, work verification and synchronization. The repository's `docs/evidence/live_m2_6seed_enroll_receipt.txt` records a Base enrollment, Express promotion and quarantine checks across six exits. These are the project's observations from a specific run. This review did not repeat a public enrollment.
 
-The [Halo portal](https://interplane.io/halo/) lists M2 as live. The repository roadmap in `docs/ROADMAP.md` still calls it next. Its later goals encompass multi-path hosting, privacy, portable execution and verifiable compute. **Put installation, evidence of actual effects and recovery first.** Expanding the number of routes or droids multiplies the number of places where an ambiguous outcome could be mistaken for success.
+The [Halo portal](https://github.com/drakestapleton/omega-halo) lists M2 as live. The repository roadmap in `docs/ROADMAP.md` still calls it next. Its later goals encompass multi-path hosting, privacy, portable execution and verifiable compute. **Put installation, evidence of actual effects and recovery first.** Expanding the number of routes or droids multiplies the number of places where an ambiguous outcome could be mistaken for success.
 
 | Halo decision | Evidence at the pinned revision | Acceptance test |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ The [Halo portal](https://interplane.io/halo/) lists M2 as live. The repository 
 | Account for credits and routes | A signed lease states what a node was issued. A working route and a credited job have separate evidence. | Verify one credit per eligible job, reject a duplicate, record actual consumption and reconcile between nodes before expanding scope. |
 | Keep account authority separate | The pilot verifies a private Base transcript using [Halo policy](../vendor/halo/REVISION). | A closed provider independently verifies the named actor, exact request and one resulting lease. A valid lease grants no vault, routing change or payment permission. |
 
-**Published files checked.** The [three downloads](../evidence/host/halo-distribution.out) matched the [release manifest](https://interplane.io/halo/SHA256SUMS.txt). All 19 binaries and the controllers matched the checkout. The Mac archive ships a controller under `scripts/`, while the menu defaults to `~/.local/bin/omega-halo-ctl`. The separate app packager copies only the menu binary. Three commands correctly refused missing inputs. No downloaded program ran or changed a network setting.
+**Published files checked.** The [three downloads](../evidence/host/halo-distribution.out) matched the [release manifest](https://github.com/drakestapleton/omega-halo). All 19 binaries and the controllers matched the checkout. The Mac archive ships a controller under `scripts/`, while the menu defaults to `~/.local/bin/omega-halo-ctl`. The separate app packager copies only the menu binary. Three commands correctly refused missing inputs. No downloaded program ran or changed a network setting.
 
 See `scripts/package-macos-app.sh` lines 5–11, `scripts/omega-halo-ctl` lines 99–150 and 295–342, and `src/halo_menubar_macos.om` lines 117–148. An independently installed controller could differ.
 

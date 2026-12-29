@@ -123,7 +123,7 @@ The [1Password export guide](https://support.1password.com/export/) distinguishe
 
 ## 6. Omega integration record
 
-Interplane sources were read at the revisions listed in [versions.txt](receipts/versions.txt). Use the indicated paths to verify the following decisions.
+Forge sources were read at the revisions listed in [versions.txt](receipts/versions.txt). Use the indicated paths to verify the following decisions.
 
 | Project | Evidence | Recommendation |
 | --- | --- | --- |
